@@ -62,6 +62,13 @@ _POLITE = re.compile(
 # Apps a voice command never quits (the desktop itself, Freefall).
 NEVER_QUIT = frozenset({"finder", "freefall", "dock", "loginwindow", "systemuiserver", "windowserver"})
 
+# "close the tab", "close this tab in Chrome", "close the current tab of iCloud.com"
+_CLOSE_TAB = re.compile(
+    r"^(?:the\s+|this\s+|that\s+|current\s+|the\s+current\s+|my\s+)?(?:browser\s+)?tab"
+    r"(?:\s+(?:in|of|on)\s+(?:the\s+)?(?:chrome|google\s+chrome|safari|arc|firefox|edge|brave|browser)){0,1}$",
+    re.I,
+)
+
 # What people say for an app whose real name differs.
 _APP_ALIASES = {"settings": "System Settings", "system preferences": "System Settings", "chrome": "Google Chrome"}
 
@@ -202,6 +209,7 @@ class Intent:
     count: int = 1
     scale: float = 1.0  # repeat: 1 = again, 0.5 = a little more
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
+    user_close: bool = False  # the user asked for this close shortcut: no confirmation
 
 
 def _quoted(s: str) -> str | None:
@@ -303,6 +311,9 @@ def match(
             return None
         return Intent("type", text=body)
 
+    if verb == "close" and _CLOSE_TAB.match(rest) and platform in (None, "macos", "darwin"):
+        # The user asked to close the tab in front: run cmd+w now, no countdown.
+        return Intent("press", keys=("cmd", "w"), user_close=True)
     if verb in ("close", "quit", "exit") and rest and platform in (None, "macos", "darwin"):
         name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
         name = re.sub(r"\s(app|application|window|windows)$", "", name, flags=re.I).strip()

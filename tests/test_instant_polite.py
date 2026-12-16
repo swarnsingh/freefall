@@ -40,7 +40,7 @@ def test_close_an_app_is_instant(text, name):
 
 
 @pytest.mark.parametrize(
-    "text", ["close Finder", "quit freefall", "close this tab", "close the window", "close it", "close all and shut down"]
+    "text", ["close Finder", "quit freefall", "close the window", "close it", "close all and shut down"]
 )
 def test_close_never_matches_windows_tabs_or_the_desktop(text):
     assert instant.match(text, platform="macos") is None
@@ -48,3 +48,13 @@ def test_close_never_matches_windows_tabs_or_the_desktop(text):
 
 def test_close_is_mac_only():
     assert instant.match("close Notes", platform="windows") is None
+
+
+@pytest.mark.parametrize("text", ["close the tab", "can you close the current tab of Chrome?", "close this tab in Safari"])
+def test_spoken_close_tab_needs_no_countdown(text):
+    i = instant.match(text, platform="macos")
+    assert i.keys == ("cmd", "w") and i.user_close
+
+
+def test_close_a_named_site_tab_goes_to_the_model():
+    assert instant.match("close the tab of iCloud.com in Chrome", platform="macos") is None

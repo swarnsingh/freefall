@@ -1429,6 +1429,10 @@ class Session:
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
+                if getattr(intent, "user_close", False):
+                    # The user said "close the tab" themselves: that is the
+                    # confirmation, so cmd+w runs without a countdown.
+                    b.gate.close_combos = [c for c in b.gate.close_combos if c != {"cmd", "w"}]
                 await self.publish_tasks()
                 await b.raw(lines)
                 failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
@@ -1535,7 +1539,7 @@ class Session:
             from ..live.local_live import LocalLiveAgent
 
             try:
-                agent = LocalLiveAgent(self, silence_ms=max(500, int(cfg.live_silence_ms)))
+                agent = LocalLiveAgent(self, silence_ms=max(1100, int(cfg.live_silence_ms)))
                 await agent.start()
             except Exception as exc:
                 reason = " ".join(redact(f"{type(exc).__name__}: {exc}").split())[:300]

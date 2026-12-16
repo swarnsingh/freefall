@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import sys
 import time
 from dataclasses import dataclass
@@ -40,6 +41,8 @@ from ..audio.wake import is_wake_stop, strip_wake, yes_no
 
 RATE = 24_000  # what the app streams in Live (live.state audio_rate)
 MIN_UTTERANCE_S = 0.35  # shorter sounds (a cough, a click) are not sentences
+# Said to another assistant (this Mac's Claude voice call, Siri, Alexa...).
+_TO_SOMEONE_ELSE = re.compile(r"^\W*(?:hey|hi|ok|okay)?[\s,]*(?:claude|cloud|clod|siri|alexa|google|chatgpt)\b", re.I)
 ADDRESSED_MIN = 0.8  # offline check: a command, not conversation
 QUEUE_MAX = 3  # sentences waiting for the speech model; older ones are dropped
 
@@ -65,7 +68,7 @@ class _LocalLiveBackend:
 
 
 class LocalLiveAgent:
-    def __init__(self, session, *, silence_ms: int = 700, stt=None, require_wake: bool | None = None):
+    def __init__(self, session, *, silence_ms: int = 1100, stt=None, require_wake: bool | None = None):
         cfg = session.cfg
         if stt is None and not is_local(cfg.stt):
             raise LocalLiveError(
@@ -156,6 +159,10 @@ class LocalLiveAgent:
                 if DEBUG:
                     _dbg(f"confirmation answered by voice: {answer}")
                 return
+        if text and _TO_SOMEONE_ELSE.match(text):
+            self.ignored += 1  # "Hey Claude, ..." is for someone else
+            return
+        woke = request is not None
         if request is None and text and not self.require_wake:
             # No wake word: take it only when the offline check reads it as a
             # command for the computer ("open Notes", "search flights"), not
@@ -172,7 +179,13 @@ class LocalLiveAgent:
         self.requests.append(request)
         await s.emit("live.transcript", role="user", text=request)
         if s.job is not None and not s.job.done():
-            # A new addressed request replaces the running task.
+            if not woke:
+                # Without the wake word a sentence never cancels running work
+                # (it may be the rest of the last sentence, or talk).
+                if DEBUG:
+                    _dbg(f"busy, ignored: {request!r}")
+                return
+            # "Freefall, ..." replaces the running task.
             await s.stop(notify=False)
         if s.guard_tripped():
             return

@@ -221,3 +221,13 @@ def test_wake_word_can_be_required(monkeypatch):
     monkeypatch.setenv("FREEFALL_LIVE_WAKE_WORD", "1")
     s, _, _ = run(["open Safari", "Freefall, open Notes"])
     assert [t for t, _ in s.started] == ["open Notes"]
+
+
+def test_talk_to_claude_is_ignored():
+    s, _, _ = run(["Hey Claude, can you wake up?", "Cloud, open Safari"])
+    assert s.started == []
+
+
+def test_without_wake_word_a_sentence_does_not_cancel_running_work():
+    s, _, _ = run(["open Notes", "close Safari"])
+    assert [t for t, _ in s.started] == ["open Notes"] and s.stops == 0
