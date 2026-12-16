@@ -17,6 +17,7 @@ from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Co
 from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
+from ..safety.clipboard import local_clipboard
 from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
 from ..tasks.routines import Recording
 
@@ -137,6 +138,9 @@ class WireGate(SafetyGate):
             confirmations=getattr(session, "confirmations", True),
             platform=getattr(session, "platform", None),
             fast_path=cfg.risk_fast_path,
+            # The brain listens on 127.0.0.1 only, so on a Mac its pasteboard
+            # is the one the app pastes from.
+            clipboard=local_clipboard(getattr(session, "platform", None)),
         )
 
         self.held = session.held

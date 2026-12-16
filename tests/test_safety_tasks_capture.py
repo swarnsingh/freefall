@@ -1135,7 +1135,8 @@ def test_run_logs_are_owner_only(tmp_path):
     t.close()
     assert (tmp_path / "runs").stat().st_mode & 0o777 == 0o700
     assert t.path.stat().st_mode & 0o777 == 0o600
-    assert read_run(t.path)[0]["text"] == "typed secret"
+    # Typed text is logged as its length only (FREEFALL_LOG_TYPED=1 keeps it).
+    assert read_run(t.path)[0]["text"] == "<12 chars>"
 
 
 def test_fit_and_downscale():

@@ -77,6 +77,7 @@ from ..decide.base import Answer, Decider, MalformedDecision
 from ..decide.local import BACKS_OUT, LocalDecider, normalize, readings, risky
 from ..platforms import resolve_platform
 from ..types import Frame
+from .clipboard import CLIPBOARD_CAP, ClipboardUnreadable
 from .terminal import ask_line
 
 # Running a script straight from the network, however it is spelled:
@@ -1693,6 +1694,12 @@ WINDOWS_SAFE_COMBOS = [{"control", key} for key in ("l", "t", "f", "c", "a", "z"
     {"control", "shift", "tab"},
     {"control", "shift", "t"},
 ]
+# Paste shortcuts. With a clipboard reader (safety/clipboard.py) the gate
+# checks the pasted text like typed text: the deny and agent rules, and a line
+# break asks, since pasting it into a terminal or chat runs or sends it.
+PASTE_COMBOS = [{"cmd", "v"}]
+WINDOWS_PASTE_COMBOS = [{"control", "v"}, {"control", "shift", "v"}, {"shift", "insert"}]
+PASTE_NOTE = " (pasted text)"
 CHECK_VERBS = {"click", "double", "drag", "type", "press", "el_press", "el_type", "open"}
 # Element commands are gated like the pixel commands they replace: `press #N`
 # like a click (always risk-checked, with the element's role and name in the
@@ -1868,8 +1875,12 @@ class SafetyGate:
         confirmations: bool = True,
         platform: str | None = None,
         fast_path: bool = True,
+        clipboard: Callable[[], str] | None = None,
     ):
         self.fast_path = fast_path
+        # Reads the clipboard's text for the paste check; None: pastes are
+        # risk-scored only (the clipboard is on another machine, or unknown).
+        self.clipboard = clipboard
         # The client's OS (session.create); None: the brain's own OS.
         self.platform = resolve_platform(platform)
         self.decider = decider
@@ -1891,6 +1902,37 @@ class SafetyGate:
         self.system_combos = WINDOWS_SYSTEM_COMBOS if self.platform == "windows" else []
         self.send_combos = WINDOWS_SEND_COMBOS if pc else SEND_COMBOS
         self.safe_combos = WINDOWS_SAFE_COMBOS if pc else SAFE_COMBOS
+        self.paste_combos = WINDOWS_PASTE_COMBOS if pc else PASTE_COMBOS
+
+    def pastes(self, keys: set[str]) -> bool:
+        return any(c <= keys for c in self.paste_combos)
+
+    def pasted_text(self) -> str | None:
+        """The clipboard's text, or None without a reader. Raises
+        ClipboardUnreadable when the reader fails."""
+        if self.clipboard is None:
+            return None
+        return self.clipboard()
+
+    def paste_check(self, keys: set[str]) -> Verdict | None:
+        """The typed-text rules on what a paste shortcut would put in."""
+        if not self.pastes(keys) or self.clipboard is None:
+            return None
+        try:
+            text = self.pasted_text() or ""
+        except ClipboardUnreadable:
+            return Verdict("confirm", "pastes text the gate could not read")
+        if len(text) > CLIPBOARD_CAP:
+            return Verdict("confirm", f"pastes over {CLIPBOARD_CAP} characters, too long to check")
+        v = self.text_rules(text)
+        if v is not None:
+            return Verdict(v.action, v.reason + PASTE_NOTE)
+        line = self.text_rules(self.typed_line + text) if self.typed_line else None
+        if line is not None:
+            return Verdict(line.action, line.reason + TYPED_LINE_NOTE)
+        if has_line_break(text):
+            return Verdict("confirm", "pasted text has a line break, which can run or send it")
+        return None
 
     @property
     def typed_line(self) -> str:
@@ -2014,7 +2056,10 @@ class SafetyGate:
             # A combo fires once a non-modifier key is down with it: holding
             # cmd alone does nothing yet, but cmd joining a held delete
             # repeats as Cmd+Delete.
-            return self._combo(keys)
+            paste = self.paste_check(keys)
+            if paste is not None and paste.action == "deny":
+                return paste
+            return self._combo(keys) or paste
         return None
 
     def needs_risk_check(self, cmd: Command, held: Iterable[str] = ()) -> bool:
@@ -2293,6 +2338,18 @@ class SafetyGate:
             line = self.typed_line + "\n"  # a backslash continues the line
         elif cmd.verb == "press" and cmd.args["keys"] == ["delete"]:
             line = self.typed_line[:-1]
+        elif self.clipboard is not None and self.pastes(self.keys_down(cmd)):
+            # The pasted text joins the line, so the Return that runs it
+            # checks the whole line again.
+            try:
+                pasted = self.pasted_text() or ""
+            except ClipboardUnreadable:
+                self.typed_overflow = True  # unknown text: the next Return asks
+                return
+            line = self.typed_line + pasted
+            rest = line_after(line)
+            if rest is not None:
+                line, self.typed_overflow = rest, False
         else:
             return
         if len(line) > TYPED_LINE_CAP:
