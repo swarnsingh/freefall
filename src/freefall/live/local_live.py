@@ -25,6 +25,9 @@ Based on PR #202 (LocalLiveAgent), with these changes:
 from __future__ import annotations
 
 import asyncio
+import os
+import sys
+import time
 from dataclasses import dataclass
 
 from ..audio.local_speech import is_local
@@ -36,6 +39,14 @@ from ..audio.wake import is_wake_stop, strip_wake
 RATE = 24_000  # what the app streams in Live (live.state audio_rate)
 MIN_UTTERANCE_S = 0.35  # shorter sounds (a cough, a click) are not sentences
 QUEUE_MAX = 3  # sentences waiting for the speech model; older ones are dropped
+
+
+# FREEFALL_LIVE_DEBUG=1 prints audio levels and what was heard to the brain log.
+DEBUG = os.environ.get("FREEFALL_LIVE_DEBUG") == "1"
+
+
+def _dbg(msg: str) -> None:
+    print(f"local-live: {msg}", file=sys.stderr, flush=True)
 
 
 class LocalLiveError(RuntimeError):
@@ -67,6 +78,9 @@ class LocalLiveAgent:
         self.heard = 0  # sentences transcribed
         self.ignored = 0  # sentences without the wake word
         self.requests: list[str] = []  # addressed requests, in order
+        self._dbg_t, self._dbg_bytes, self._dbg_peak = time.monotonic(), 0, -120.0
+        if DEBUG:
+            _dbg(f"local Live on: stt={cfg.stt}")
 
     async def start(self) -> None:
         warm = getattr(self._stt, "warm", None)
@@ -81,6 +95,14 @@ class LocalLiveAgent:
     def feed_audio(self, pcm: bytes) -> None:
         if self._closed or not pcm:
             return
+        if DEBUG:
+            from ..audio.vad import rms_dbfs
+
+            self._dbg_bytes += len(pcm)
+            self._dbg_peak = max(self._dbg_peak, rms_dbfs(pcm))
+            if time.monotonic() - self._dbg_t > 5:
+                _dbg(f"audio {self._dbg_bytes // 48000:.0f}s received, loudest {self._dbg_peak:.0f} dBFS")
+                self._dbg_t, self._dbg_bytes, self._dbg_peak = time.monotonic(), 0, -120.0
         for ev in self.vad.feed(pcm, emit_speech=False):
             if ev.kind == "end" and len(ev.pcm) >= RATE * 2 * MIN_UTTERANCE_S:
                 if self._queue.qsize() >= QUEUE_MAX:
@@ -102,6 +124,8 @@ class LocalLiveAgent:
             return
         text = clean_transcript((await self._stt.transcribe(pcm, RATE)).strip())
         self.heard += 1
+        if DEBUG:
+            _dbg(f"heard: {text!r} -> request {strip_wake(text) if text else None!r}")
         request = strip_wake(text) if text else None
         if request is None:
             self.ignored += 1  # side talk: dropped here, never shown or logged

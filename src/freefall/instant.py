@@ -53,7 +53,27 @@ _TASKY = re.compile(
 )
 _ARTICLE = re.compile(r"^(a|an|the|my|some|this|that|new)\b", re.I)
 _OPEN_NAME = re.compile(r"^[\w .'&+~/-]+$")
-_POLITE = re.compile(r"^(?:please\s+|hey\s+freefall[,\s]+|freefall[,\s]+|can you\s+|could you\s+)+", re.I)
+_POLITE = re.compile(
+    r"^(?:(?:please|kindly|just|uh|um|okay|ok)[,\s]+|(?:hey|hi)?\s*free[\s-]?fall[,\s]+"
+    r"|(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+)?)+",
+    re.I,
+)
+# Spoken filler after the command: "open Notes for me?", "scroll down now please".
+_FILLER_WORDS = ("for me", "now", "quickly", "please")
+
+
+def _drop_filler(request: str) -> str:
+    """Trailing filler and question marks, with string ops (no regex backtracking)."""
+    out = request.rstrip(" \t.!?")
+    while True:
+        low = out.lower()
+        for w in _FILLER_WORDS:
+            head = low[: -len(w)]
+            if low.endswith(w) and head[-1:] in (" ", ","):
+                out = out[: len(head)].rstrip(" \t,")
+                break
+        else:
+            return out if out != request.rstrip(" \t.!") else request
 # For trailing words (also app, folder and key below), match only the last
 # separator and strip the rest. On a miss, \s+ retries at every space in a run.
 _PLEASE_SUFFIX = re.compile(r"\splease[.!]*$", re.I)
@@ -211,6 +231,8 @@ def match(
     request = _POLITE.sub("", text.strip())
     if please := _PLEASE_SUFFIX.search(request):
         request = request[: please.start()].rstrip().removesuffix(",")
+    if not any(q in request for q in "\"'“”‘«»"):
+        request = _drop_filler(request)
     if match_open := re.fullmatch(r"open\s+(.+)", request, re.I):
         rest = match_open[1]
         quoted = _quoted(rest)
