@@ -62,6 +62,9 @@ _POLITE = re.compile(
 # Apps a voice command never quits (the desktop itself, Freefall).
 NEVER_QUIT = frozenset({"finder", "freefall", "dock", "loginwindow", "systemuiserver", "windowserver"})
 
+# What people say for an app whose real name differs.
+_APP_ALIASES = {"settings": "System Settings", "system preferences": "System Settings", "chrome": "Google Chrome"}
+
 _FILLER_WORDS = ("for me", "now", "quickly", "please")
 
 
@@ -302,7 +305,8 @@ def match(
 
     if verb in ("close", "quit", "exit") and rest and platform in (None, "macos", "darwin"):
         name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
-        name = re.sub(r"\s(app|application)$", "", name, flags=re.I).strip()
+        name = re.sub(r"\s(app|application|window|windows)$", "", name, flags=re.I).strip()
+        name = _APP_ALIASES.get(name.lower(), name)
         if (
             name
             and len(name) <= MAX_OPEN_CHARS

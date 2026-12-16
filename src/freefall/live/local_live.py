@@ -116,8 +116,9 @@ class LocalLiveAgent:
                 await self._handle(pcm)
             except asyncio.CancelledError:
                 raise
-            except Exception:
-                pass  # one bad sentence never ends Live
+            except Exception as exc:  # one bad sentence never ends Live
+                if DEBUG:
+                    _dbg(f"request failed: {type(exc).__name__}: {exc}")
 
     async def _handle(self, pcm: bytes) -> None:
         if not heard_speech(pcm, RATE):
@@ -143,6 +144,8 @@ class LocalLiveAgent:
         if s.guard_tripped():
             return
         await s.start(request, user=True)
+        if DEBUG:
+            _dbg(f"started: {request!r}")
 
     # ------------------------------------------------------------ lifecycle
     def cancel_tools(self) -> list:
