@@ -97,7 +97,7 @@ def run(words):
 
 
 def test_side_talk_is_ignored_and_addressed_request_starts_a_task():
-    s, stt, agent = run(["chalo lunch karte hain", "Freefall, open Notes", "yes I'll call you later"])
+    s, stt, agent = run(["chalo lunch karte hain", "Freefall, open Notes", "I'll call you later"])
     assert stt.calls == 3
     assert s.started == [("open Notes", True)]
     # Side talk is never shown: only the request is emitted.
@@ -209,3 +209,15 @@ def test_plain_no_is_enough():
 def test_a_new_request_still_goes_through_while_asking():
     s = run_confirm(["Freefall, open Notes"])
     assert s.answers == [] and s.started == [("open Notes", True)]
+
+
+def test_a_command_needs_no_wake_word():
+    s, _, agent = run(["I think we should order lunch now.", "open Safari", "Are you listening to me?"])
+    assert [t for t, _ in s.started] == ["open Safari"]
+    assert agent.ignored == 2
+
+
+def test_wake_word_can_be_required(monkeypatch):
+    monkeypatch.setenv("FREEFALL_LIVE_WAKE_WORD", "1")
+    s, _, _ = run(["open Safari", "Freefall, open Notes"])
+    assert [t for t, _ in s.started] == ["open Notes"]

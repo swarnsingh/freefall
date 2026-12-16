@@ -34,10 +34,13 @@ from ..audio.local_speech import is_local
 from ..audio.stt import make_stt
 from ..audio.utterance import clean_transcript, heard_speech
 from ..audio.vad import EnergyVAD
+from ..decide.local import LocalDecider
+from ..decide.base import addressed_to_agent
 from ..audio.wake import is_wake_stop, strip_wake, yes_no
 
 RATE = 24_000  # what the app streams in Live (live.state audio_rate)
 MIN_UTTERANCE_S = 0.35  # shorter sounds (a cough, a click) are not sentences
+ADDRESSED_MIN = 0.8  # offline check: a command, not conversation
 QUEUE_MAX = 3  # sentences waiting for the speech model; older ones are dropped
 
 
@@ -62,7 +65,7 @@ class _LocalLiveBackend:
 
 
 class LocalLiveAgent:
-    def __init__(self, session, *, silence_ms: int = 700, stt=None):
+    def __init__(self, session, *, silence_ms: int = 700, stt=None, require_wake: bool | None = None):
         cfg = session.cfg
         if stt is None and not is_local(cfg.stt):
             raise LocalLiveError(
@@ -75,12 +78,25 @@ class LocalLiveAgent:
         self._queue: asyncio.Queue[bytes] = asyncio.Queue()
         self._worker: asyncio.Task | None = None
         self._closed = False
+        # Wake word optional by default; FREEFALL_LIVE_WAKE_WORD=1 requires it.
+        if require_wake is None:
+            require_wake = os.environ.get("FREEFALL_LIVE_WAKE_WORD") == "1"
+        self.require_wake = require_wake
+        self._decider = LocalDecider()
         self.heard = 0  # sentences transcribed
         self.ignored = 0  # sentences without the wake word
         self.requests: list[str] = []  # addressed requests, in order
         self._dbg_t, self._dbg_bytes, self._dbg_peak = time.monotonic(), 0, -120.0
         if DEBUG:
             _dbg(f"local Live on: stt={cfg.stt}")
+
+    async def _addressed(self, text: str) -> float:
+        try:
+            answers = await self._decider.decide([addressed_to_agent()], text=text)
+            probs = [a.probability for a in answers if a.probability is not None]
+            return min(probs) if probs else 0.0
+        except Exception:
+            return 0.0
 
     async def start(self) -> None:
         warm = getattr(self._stt, "warm", None)
@@ -140,6 +156,12 @@ class LocalLiveAgent:
                 if DEBUG:
                     _dbg(f"confirmation answered by voice: {answer}")
                 return
+        if request is None and text and not self.require_wake:
+            # No wake word: take it only when the offline check reads it as a
+            # command for the computer ("open Notes", "search flights"), not
+            # talk ("I think we should order lunch", "are you listening?").
+            if await self._addressed(text) >= ADDRESSED_MIN:
+                request = text
         if request is None:
             self.ignored += 1  # side talk: dropped here, never shown or logged
             return
