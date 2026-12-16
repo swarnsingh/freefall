@@ -59,6 +59,9 @@ _POLITE = re.compile(
     re.I,
 )
 # Spoken filler after the command: "open Notes for me?", "scroll down now please".
+# Apps a voice command never quits (the desktop itself, Freefall).
+NEVER_QUIT = frozenset({"finder", "freefall", "dock", "loginwindow", "systemuiserver", "windowserver"})
+
 _FILLER_WORDS = ("for me", "now", "quickly", "please")
 
 
@@ -296,6 +299,22 @@ def match(
         if not body or len(body) > MAX_TYPE_CHARS or "\n" in body or not body.isprintable():
             return None
         return Intent("type", text=body)
+
+    if verb in ("close", "quit", "exit") and rest and platform in (None, "macos", "darwin"):
+        name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
+        name = re.sub(r"\s(app|application)$", "", name, flags=re.I).strip()
+        if (
+            name
+            and len(name) <= MAX_OPEN_CHARS
+            and len(name.split()) <= 4
+            and _OPEN_NAME.match(name)
+            and not _ARTICLE.match(name)
+            and not _TASKY.search(name)
+            and name.lower() not in NEVER_QUIT
+            and name.lower() not in {"tab", "window", "it", "this", "that", "all", "everything", "this tab", "the tab"}
+        ):
+            return Intent("quit", text=name)
+        return None
 
     if verb == "open" and rest:
         name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()

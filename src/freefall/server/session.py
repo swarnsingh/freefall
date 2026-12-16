@@ -257,6 +257,20 @@ LIVE_TOOL_STOP_WAIT_S = 2.0
 MAX_TALK_S = 120
 
 
+async def _running_app_path(name):
+    """The bundle path of a running app whose name is `name` (any case), or None."""
+    proc = await asyncio.create_subprocess_exec(
+        "/bin/ps", "-axo", "comm=", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+    )
+    out, _ = await proc.communicate()
+    want = name.lower().removesuffix(".app")
+    for line in out.decode(errors="replace").splitlines():
+        head, sep, _ = line.partition(".app/Contents/MacOS/")
+        if sep and "/" in head and head.rsplit("/", 1)[1].lower() == want and ".app/" not in head:
+            return head + ".app"
+    return None
+
+
 class Session:
     def __init__(self, cfg, ws=None, task_ids=None):
         self.ws = ws
@@ -1346,11 +1360,60 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
+    async def _quit_app(self, t, name):
+        """Quit an app the user named, on this Mac, with no model. AppleScript's
+        quit is the app's own Quit: a document with unsaved changes still asks
+        to be saved. Only in an acting mode, and only when the brain runs on
+        the Mac it controls."""
+        refuse = None
+        if self.mode not in ("drive", "background"):
+            refuse = f"{self.mode} mode does not quit apps"
+        elif sys.platform != "darwin" or self.platform not in (None, "macos", "darwin"):
+            refuse = "quitting by name works only on this Mac"
+        if refuse is None:
+            path = await _running_app_path(name)
+            if path is None:
+                refuse = f"{name} is not open"
+        if refuse is None:
+            # By path, so AppleScript never asks "Where is ...?" for a name.
+            script = "on run argv\ntell application (item 1 of argv) to quit\nend run"
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "/usr/bin/osascript", "-e", script, path,
+                    stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                )
+                try:
+                    await asyncio.wait_for(proc.wait(), 10)
+                except TimeoutError:
+                    proc.kill()
+                    raise
+            except (OSError, TimeoutError) as exc:
+                refuse = f"could not quit {name}: {type(exc).__name__}"
+            else:
+                if proc.returncode != 0:
+                    refuse = f"could not quit {name}"
+        if refuse:
+            self.stopped.add(t.id)
+            self.tasks.note(refuse, t.id)
+            await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {refuse}"[:300])
+            return "stopped"
+        self.tasks.note(f"instant: quit {name}", t.id)
+        return "done"
+
     async def run_instant(self, t, intent, decider=None):
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called."""
         b = None
         status = "stopped"
+        if intent.kind == "quit":
+            status = await self._quit_app(t, intent.text)
+            if self.telemetry:
+                self._log_instant(intent.kind, status, ())
+            self.tasks.done(t.id)
+            self.current = None
+            await self.publish_tasks()
+            await self.label("Listening")
+            return
         try:
             async with asyncio.timeout(self.cfg.max_seconds):
                 await self.fresh(allow_held=True)

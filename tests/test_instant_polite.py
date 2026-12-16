@@ -28,3 +28,23 @@ def test_real_tasks_still_go_to_the_model(text):
 
 def test_quoted_text_keeps_its_words():
     assert instant.match('type "for me?"', platform="macos").text == "for me?"
+
+
+@pytest.mark.parametrize(
+    "text, name",
+    [("can you close the notes?", "notes"), ("quit Safari", "Safari"), ("close the Notes app for me", "Notes")],
+)
+def test_close_an_app_is_instant(text, name):
+    i = instant.match(text, platform="macos")
+    assert (i.kind, i.text) == ("quit", name)
+
+
+@pytest.mark.parametrize(
+    "text", ["close Finder", "quit freefall", "close this tab", "close the window", "close it", "close all and shut down"]
+)
+def test_close_never_matches_windows_tabs_or_the_desktop(text):
+    assert instant.match(text, platform="macos") is None
+
+
+def test_close_is_mac_only():
+    assert instant.match("close Notes", platform="windows") is None
