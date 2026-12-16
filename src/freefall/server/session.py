@@ -435,6 +435,8 @@ class Session:
 
     async def request(self, key, kind, timeout, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
+        if kind == "confirm.request":
+            self.voice_confirm = key  # local Live may answer it by voice
         try:
             await self.emit(kind, **data)
             async with asyncio.timeout(timeout):
@@ -443,6 +445,8 @@ class Session:
             return None
         finally:
             self.pending.pop(key, None)
+            if getattr(self, "voice_confirm", None) == key:
+                self.voice_confirm = None
 
     def resolve(self, key, value):
         future = self.pending.get(key)

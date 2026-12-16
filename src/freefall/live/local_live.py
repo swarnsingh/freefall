@@ -34,7 +34,7 @@ from ..audio.local_speech import is_local
 from ..audio.stt import make_stt
 from ..audio.utterance import clean_transcript, heard_speech
 from ..audio.vad import EnergyVAD
-from ..audio.wake import is_wake_stop, strip_wake
+from ..audio.wake import is_wake_stop, strip_wake, yes_no
 
 RATE = 24_000  # what the app streams in Live (live.state audio_rate)
 MIN_UTTERANCE_S = 0.35  # shorter sounds (a cough, a click) are not sentences
@@ -128,10 +128,21 @@ class LocalLiveAgent:
         if DEBUG:
             _dbg(f"heard: {text!r} -> request {strip_wake(text) if text else None!r}")
         request = strip_wake(text) if text else None
+        s = self.session
+        key = getattr(s, "voice_confirm", None)
+        if key and text:
+            # A confirmation is waiting: answer it by voice, no click needed.
+            # "No" works on its own; "yes" needs the wake word, so a "yes"
+            # from someone else in the room never approves a risky step.
+            answer = yes_no(request if request is not None else text)
+            if answer is False or (answer is True and request is not None):
+                s.resolve(key, answer)
+                if DEBUG:
+                    _dbg(f"confirmation answered by voice: {answer}")
+                return
         if request is None:
             self.ignored += 1  # side talk: dropped here, never shown or logged
             return
-        s = self.session
         if is_wake_stop(request):
             await s.stop()
             await s.label("Listening")

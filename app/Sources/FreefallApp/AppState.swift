@@ -223,6 +223,7 @@ final class AppState: ObservableObject {
     /// Live was asked for, but its company is not accepted yet: the
     /// disclosure names it, and accepting turns Live on.
     @Published var wantsLive = false
+    private var autoLiveTried = false
     /// Who receives data right now (with the Live model while Live is on or asked for).
     var shownRecipients: [String] { recipients(includeLive: live || wantsLive) }
     /// Accepted, and the acceptance covers everyone who would receive data now.
@@ -983,6 +984,10 @@ final class AppState: ObservableObject {
                 s.startLive(provider: LiveProviders.forApp(self.liveProvider))
             } else if self.live {
                 self.endLive(notify: false)
+            } else if !self.autoLiveTried, LiveProviders.isLocal(self.liveProvider), self.defaults.bool(forKey: "liveOn") {
+                // Local Live was on when Freefall last quit: turn it back on.
+                self.autoLiveTried = true
+                self.setLive(true)
             }
         }
         s.events.disconnected = { [weak self, weak s] why in
@@ -1300,6 +1305,8 @@ final class AppState: ObservableObject {
     /// the screen and acts through the same safety gate and modes.
     func setLive(_ on: Bool) {
         if on == live { return }
+        // Remembered for the next launch (local Live only starts by itself).
+        defaults.set(on, forKey: "liveOn")
         if !on { wantsLive = false; endLive(notify: true); return }
         // Live streams the mic to its model: refused while the voice stays on
         // this Mac (the brain refuses it too), before asking for any consent.

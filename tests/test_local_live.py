@@ -145,3 +145,67 @@ def test_refuses_cloud_speech():
 def test_cancel_tools_returns_a_list():
     s = StubSession()
     assert LocalLiveAgent(s, stt=StubSTT([])).cancel_tools() == []
+
+
+from freefall.audio.wake import yes_no  # noqa: E402
+
+
+@pytest.mark.parametrize("text", ["yes", "Yes, do it.", "haan", "ha ji", "okay", "go ahead", "हाँ", "theek hai"])
+def test_yes(text):
+    assert yes_no(text) is True
+
+
+@pytest.mark.parametrize("text", ["no", "No, leave it.", "nahi", "cancel", "नहीं", "mat karo"])
+def test_no(text):
+    assert yes_no(text) is False
+
+
+@pytest.mark.parametrize("text", ["yes I'll call you later", "open Notes", "I don't know"])
+def test_not_an_answer(text):
+    assert yes_no(text) is None
+
+
+class ConfirmSession(StubSession):
+    def __init__(self):
+        super().__init__()
+        self.voice_confirm = "k1"
+        self.answers = []
+
+    def resolve(self, key, value):
+        self.answers.append((key, value))
+        self.voice_confirm = None
+
+
+def run_confirm(words):
+    s = ConfirmSession()
+    stt = StubSTT(words)
+
+    async def go():
+        agent = LocalLiveAgent(s, silence_ms=300, stt=stt)
+        await agent.start()
+        for _ in words:
+            for chunk in (SPEECH, QUIET):
+                for off in range(0, len(chunk), 4800):
+                    agent.feed_audio(chunk[off : off + 4800])
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.1)
+        await agent.close()
+
+    asyncio.run(go())
+    return s
+
+
+def test_yes_needs_the_wake_word():
+    s = run_confirm(["yes", "Freefall, yes"])
+    assert s.answers == [("k1", True)]
+    assert s.started == []
+
+
+def test_plain_no_is_enough():
+    s = run_confirm(["no, leave it"])
+    assert s.answers == [("k1", False)]
+
+
+def test_a_new_request_still_goes_through_while_asking():
+    s = run_confirm(["Freefall, open Notes"])
+    assert s.answers == [] and s.started == [("open Notes", True)]

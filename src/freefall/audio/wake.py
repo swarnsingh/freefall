@@ -33,3 +33,25 @@ def strip_wake(text: str) -> str | None:
 
 def is_wake_stop(request: str) -> bool:
     return bool(_STOP.match(request.strip()))
+
+
+_YES = re.compile(
+    r"^(?:yes|yeah|yep|yup|sure|ok|okay|confirm|go\s+ahead|do\s+it|haan?|ha\s*ji|ji\s*haan?|theek\s+hai|kar\s+do"
+    r"|हाँ|हां|हाँ\s*जी|ठीक\s+है|कर\s+दो)(?:[\s,]+(?:please|do\s+it|go\s+ahead|kar\s+do))*[\s.!।]*$",
+    re.IGNORECASE,
+)
+_NO = re.compile(
+    r"^(?:no|nope|nah|don'?t|do\s+not|cancel|leave\s+it|skip|nahi|nahin|mat\s+karo|rehne\s+do|ruko"
+    r"|नहीं|ना|मत\s+करो|रहने\s+दो)(?:[\s,]+(?:thanks|please|don'?t|leave\s+it))*[\s.!।]*$",
+    re.IGNORECASE,
+)
+
+
+def yes_no(text: str) -> bool | None:
+    """True for a spoken yes, False for a no, None for anything else."""
+    t = text.strip()
+    if _YES.match(t):
+        return True
+    if _NO.match(t):
+        return False
+    return None
