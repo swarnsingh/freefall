@@ -1,0 +1,147 @@
+"""Local Live: hands-free with on-device speech, a wake word, and no key."""
+
+import asyncio
+import struct
+from types import SimpleNamespace
+
+import pytest
+
+from freefall.audio.wake import is_wake_stop, strip_wake
+from freefall.live.local_live import RATE, LocalLiveAgent, LocalLiveError
+
+SPEECH = struct.pack("<h", 9000) * int(RATE * 0.6)
+QUIET = b"\x00\x00" * int(RATE * 1.0)
+
+
+@pytest.mark.parametrize(
+    "text, request_",
+    [
+        ("Freefall, open Notes", "open Notes"),
+        ("Hey Freefall open Notes.", "open Notes."),
+        ("Free fall: scroll down", "scroll down"),
+        ("Free-fall, Freefall, type hello", "type hello"),
+        ("फ्रीफॉल, Notes kholo", "Notes kholo"),
+        ("फ्री फॉल नोट्स खोलो", "नोट्स खोलो"),
+        ("I told Freefall to scroll", None),
+        ("Freefalling, open mail", None),
+        ("Freefall's new feature", None),
+        ("open the calendar", None),
+        ("Freefall!", None),
+    ],
+)
+def test_strip_wake(text, request_):
+    assert strip_wake(text) == request_
+
+
+@pytest.mark.parametrize("word", ["stop", "Stop.", "ruko", "bas", "रुको", "बस", "band karo"])
+def test_stop_words(word):
+    assert is_wake_stop(word)
+
+
+def test_open_notes_is_not_stop():
+    assert not is_wake_stop("open Notes")
+
+
+class StubSTT:
+    def __init__(self, words):
+        self.words = list(words)
+        self.calls = 0
+
+    async def transcribe(self, pcm, rate):
+        self.calls += 1
+        return self.words.pop(0)
+
+
+class StubSession:
+    def __init__(self):
+        self.cfg = SimpleNamespace(stt="parakeet:v3", provider="chatgpt:default")
+        self.job = None
+        self.started, self.emitted, self.labels = [], [], []
+        self.stops = 0
+
+    async def emit(self, kind, **data):
+        self.emitted.append((kind, data))
+
+    async def label(self, value):
+        self.labels.append(value)
+
+    async def stop(self, notify=True):
+        self.stops += 1
+        self.job = None
+
+    def guard_tripped(self):
+        return False
+
+    async def start(self, text, user=False):
+        self.started.append((text, user))
+        self.job = asyncio.get_running_loop().create_future()  # a running task
+
+
+def run(words):
+    s = StubSession()
+    stt = StubSTT(words)
+
+    async def go():
+        agent = LocalLiveAgent(s, silence_ms=300, stt=stt)
+        await agent.start()
+        for _ in words:
+            for chunk in (SPEECH, QUIET):
+                for off in range(0, len(chunk), 4800):
+                    agent.feed_audio(chunk[off : off + 4800])
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.1)
+        await agent.close()
+        return agent
+
+    return s, stt, asyncio.run(go())
+
+
+def test_side_talk_is_ignored_and_addressed_request_starts_a_task():
+    s, stt, agent = run(["chalo lunch karte hain", "Freefall, open Notes", "yes I'll call you later"])
+    assert stt.calls == 3
+    assert s.started == [("open Notes", True)]
+    # Side talk is never shown: only the request is emitted.
+    assert [d["text"] for k, d in s.emitted if k == "live.transcript"] == ["open Notes"]
+    assert agent.ignored == 2
+    assert s.stops == 0  # side talk did not cancel the running task
+
+
+def test_new_request_replaces_running_task():
+    s, _, _ = run(["Freefall, open Notes", "Freefall, open Safari"])
+    assert [t for t, _ in s.started] == ["open Notes", "open Safari"]
+    assert s.stops == 1
+
+
+def test_freefall_stop_stops_without_starting():
+    s, _, _ = run(["Freefall, open Notes", "Freefall ruko"])
+    assert [t for t, _ in s.started] == ["open Notes"]
+    assert s.stops == 1
+    assert s.labels[-1] == "Listening"
+
+
+def test_silence_is_never_transcribed():
+    s = StubSession()
+    stt = StubSTT(["Freefall, open Notes"])
+
+    async def go():
+        agent = LocalLiveAgent(s, silence_ms=300, stt=stt)
+        await agent.start()
+        for off in range(0, len(QUIET) * 3, 4800):
+            agent.feed_audio(b"\x00\x00" * 2400)
+        await asyncio.sleep(0.05)
+        await agent.close()
+
+    asyncio.run(go())
+    assert stt.calls == 0
+
+
+def test_refuses_cloud_speech():
+    s = StubSession()
+    s.cfg.stt = "openai:gpt-4o-mini-transcribe"
+    with pytest.raises(LocalLiveError):
+        LocalLiveAgent(s)
+
+
+def test_cancel_tools_returns_a_list():
+    s = StubSession()
+    assert LocalLiveAgent(s, stt=StubSTT([])).cancel_tools() == []

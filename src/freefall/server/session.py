@@ -1462,6 +1462,26 @@ class Session:
                 log(f"refused live.start: {exc}")
                 await self.emit("live.state", on=False, provider=redact(provider[:256]), error=str(exc))
                 raise LiveStartError(str(exc)) from None
+        if split_spec(spec)[0] == "local":
+            # Hands-free on this Mac: on-device speech, a wake word, no key
+            # (live/local_live.py). Allowed with "voice stays on this Mac".
+            from ..live.local_live import LocalLiveAgent
+
+            try:
+                agent = LocalLiveAgent(self, silence_ms=max(500, int(cfg.live_silence_ms)))
+                await agent.start()
+            except Exception as exc:
+                reason = " ".join(redact(f"{type(exc).__name__}: {exc}").split())[:300]
+                print(f"Live startup failed: {reason}", file=sys.stderr, flush=True)
+                await self.emit("live.state", on=False, provider=redact(spec), error=reason)
+                raise LiveStartError(reason) from None
+            self.live = agent
+            self.drop_audio()
+            self.audio_overflow = False
+            await self.emit("live.state", on=True, provider=agent.backend.name, fps=agent.backend.max_fps, audio_rate=24000)
+            if not self.turn_busy():
+                await self.label("Listening")
+            return
         if voice_stays_local(cfg) and split_spec(spec)[0] != "fake":
             # Live streams the microphone to its model; "voice stays on this
             # Mac" (stt = whisper-local) rules that out, so refuse in code.

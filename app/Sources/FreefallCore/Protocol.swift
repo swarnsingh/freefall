@@ -141,7 +141,14 @@ public struct SessionCreate: Codable, Equatable, Sendable {
 /// the offline fake stay reachable from `freefall-client` for development only.
 public enum LiveProviders {
     public static let appDefault = "gemini-live:gemini-live-1"
-    public static let appVendors: Set<String> = ["gemini-live", "gemini", "gemini-duplex", "openai-realtime", "realtime", "openai"]
+    public static let appVendors: Set<String> = ["gemini-live", "gemini", "gemini-duplex", "openai-realtime", "realtime", "openai", "local"]
+    /// Hands-free on this Mac (live/local_live.py): on-device speech and a
+    /// "Freefall" wake word. No key, and the voice never leaves the Mac.
+    public static let local = "local"
+
+    public static func isLocal(_ spec: String?) -> Bool {
+        (spec ?? "").split(separator: ":").first.map { $0.lowercased() } == "local"
+    }
 
     /// `spec` when the app may use it, else the default.
     public static func forApp(_ spec: String?) -> String {
