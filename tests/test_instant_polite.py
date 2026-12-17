@@ -35,8 +35,10 @@ def test_quoted_text_keeps_its_words():
     [("can you close the notes?", "notes"), ("quit Safari", "Safari"), ("close the Notes app for me", "Notes")],
 )
 def test_close_an_app_is_instant(text, name):
-    i = instant.match(text, platform="macos")
-    assert (i.kind, i.text) == ("quit", name)
+    i = instant.match(text, platform="macos", app=name)
+    assert i.keys == ("cmd", "q") and i.expected_app == name
+    assert instant.match(text, platform="macos", app="Mail") is None
+    assert instant.match(text, platform="macos") is None
 
 
 @pytest.mark.parametrize(
@@ -50,11 +52,36 @@ def test_close_is_mac_only():
     assert instant.match("close Notes", platform="windows") is None
 
 
-@pytest.mark.parametrize("text", ["close the tab", "can you close the current tab of Chrome?", "close this tab in Safari"])
-def test_spoken_close_tab_needs_no_countdown(text):
-    i = instant.match(text, platform="macos")
-    assert i.keys == ("cmd", "w") and i.user_close
+@pytest.mark.parametrize(
+    "text, app",
+    [
+        ("close the tab", "Safari"),
+        ("can you close the current tab of Chrome?", "Google Chrome"),
+        ("close this tab in Safari", "Safari"),
+        ("close tab in Edge", "Microsoft Edge"),
+    ],
+)
+def test_spoken_close_tab_targets_only_the_matching_browser(text, app):
+    i = instant.match(text, platform="macos", app=app)
+    assert i.keys == ("cmd", "w") and i.expected_app == app
+
+
+@pytest.mark.parametrize(
+    "text, app",
+    [
+        ("close the tab", "Notes"),
+        ("close the tab", None),
+        ("close tab in Safari", "Google Chrome"),
+        ("close Notes window", "Notes"),
+        ("close all Safari windows", "Safari"),
+        ("close window", "Safari"),
+        ("close Finder", "Finder"),
+        ("quit Freefall", "Freefall"),
+    ],
+)
+def test_wrong_target_or_scope_never_gets_a_close_shortcut(text, app):
+    assert instant.match(text, platform="macos", app=app) is None
 
 
 def test_close_a_named_site_tab_goes_to_the_model():
-    assert instant.match("close the tab of iCloud.com in Chrome", platform="macos") is None
+    assert instant.match("close the tab of iCloud.com in Chrome", platform="macos", app="Google Chrome") is None

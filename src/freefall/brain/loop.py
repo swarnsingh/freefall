@@ -63,6 +63,11 @@ from ..platforms import resolve_platform
 from .prompt import build_context, system_prompt
 from .stream_guard import StreamGuard
 
+
+class PlannerStalled(RuntimeError):
+    """No complete command reached the dispatcher before the deadline."""
+
+
 DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
 # How long a run or batch that ends on an error, a cancel or a closed
 # connection waits for the move back and release that let go of the mouse.
@@ -1896,9 +1901,31 @@ class Brain:
                 if p.verb == "done":
                     done_queued = True
 
+        async def chunks():
+            # Only an empty dispatch queue is safe to retry. Leave time for
+            # confirmation, a slow app, and any command already in flight.
+            budget = getattr(self.provider, "first_command_timeout_s", None)
+            deadline = asyncio.get_running_loop().time() + budget if budget else None
+            while True:
+                try:
+                    if deadline is not None and not n_cmds:
+                        timer = asyncio.timeout_at(deadline)
+                        try:
+                            async with timer:
+                                chunk = await anext(stream)
+                        except TimeoutError as exc:
+                            if timer.expired():
+                                raise PlannerStalled("The planner did not return a command in time") from exc
+                            raise
+                    else:
+                        chunk = await anext(stream)
+                except StopAsyncIteration:
+                    return
+                yield chunk
+
         guard = StreamGuard()
         try:
-            async for raw_chunk in stream:
+            async for raw_chunk in chunks():
                 now = self.clock.now()
                 if self.killswitch.stopped or self.interrupted.is_set():
                     stopped = True
@@ -1923,6 +1950,11 @@ class Brain:
                 if "\n" in chunk:
                     parsed = parser.feed(chunk)
                     handle(parsed, now, line_start)
+                    if done_queued and getattr(self.provider, "first_command_timeout_s", None):
+                        # A completed batch need not wait for the provider's
+                        # closing chatter. Drain its gated commands below.
+                        stopped = True
+                        break
                     line_start = now if parser.buffer.strip() else None
                 else:
                     parser.feed(chunk)
@@ -2177,9 +2209,13 @@ class Brain:
                     no_change = True
                     self.feedback.append(
                         f"No visible screen change after {cmd.as_written}. "
-                        "Verify the target position or try a different control."
+                        "Check whether it already succeeded. Do not repeat a potentially effective click. "
+                        "Use a matching element ID, inspect the area or choose a different control."
                     )
             self._last_mutating_cmd = None
+            # An inspect, wait or done on the next turn has no new action
+            # to settle. Do not spend another timeout on the old one.
+            self._last_dispatch_t = None
         return no_change
 
     async def screen_moved(self) -> bool | None:
@@ -2368,6 +2404,7 @@ class Brain:
         turn = 0
         reread = False  # this turn was already planned again after an unreadable reply (#1060)
         blip_retried = False  # this turn was already planned again after a model blip
+        retried_stall = False  # this turn was already planned again after a planner stall
         while turn < self.cfg.max_turns:
             if self.killswitch.stopped:
                 result.status = "stopped"
@@ -2438,6 +2475,25 @@ class Brain:
             try:
                 n, stopped = await turn_task
             except Exception as exc:
+                if (
+                    isinstance(exc, PlannerStalled)
+                    and not retried_stall
+                    and self._turn_commands == 0
+                    and turn < self.cfg.max_turns
+                    and not self._stopping()
+                    and not self.gate.held
+                    and not self._turn_verbs
+                ):
+                    # The planner never produced a complete command: nothing
+                    # ran, so planning this turn once more is safe.
+                    retried_stall = True
+                    self._log("planner_retry", turn=turn, reason="no command")
+                    self.feedback = feedback_before + [
+                        "The last reply timed out before any command ran. Recheck the latest screen and continue."
+                    ]
+                    self.extra_images = images_before + self.extra_images
+                    turn -= 1  # the same turn again
+                    continue
                 unreadable = self._model_failed and unreadable_reply(exc)
                 if unreadable and not reread and self._turn_commands == 0 and not self.killswitch.stopped:
                     # Public #1060: the model server could not read the

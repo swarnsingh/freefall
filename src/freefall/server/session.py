@@ -257,20 +257,6 @@ LIVE_TOOL_STOP_WAIT_S = 2.0
 MAX_TALK_S = 120
 
 
-async def _running_app_path(name):
-    """The bundle path of a running app whose name is `name` (any case), or None."""
-    proc = await asyncio.create_subprocess_exec(
-        "/bin/ps", "-axo", "comm=", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
-    )
-    out, _ = await proc.communicate()
-    want = name.lower().removesuffix(".app")
-    for line in out.decode(errors="replace").splitlines():
-        head, sep, _ = line.partition(".app/Contents/MacOS/")
-        if sep and "/" in head and head.rsplit("/", 1)[1].lower() == want and ".app/" not in head:
-            return head + ".app"
-    return None
-
-
 class Session:
     def __init__(self, cfg, ws=None, task_ids=None):
         self.ws = ws
@@ -843,6 +829,7 @@ class Session:
                 # The same for the front app's bundle id: a report without
                 # it (another app in front in Private mode) is unknown.
                 self.state.pop("frontmost_bundle", None)
+                self.state.pop("frontmost_app", None)
                 self.state.update(d)
                 self.state_t = time.monotonic()
                 if "drive_consent" in d:
@@ -1137,6 +1124,22 @@ class Session:
             intent = instant.match(
                 text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app
             )
+            if intent is None and user and self.private_capture and (mode or self.mode) != "guide":
+                frame = self.ring.newest()
+                table = self.elements.latest
+                if (
+                    frame
+                    and table
+                    and table.frame_seq == frame.seq
+                    and table.fits(frame.width, frame.height)
+                    and (label := instant.click_label(text))
+                    and (n := instant.exact_button(label, table))
+                ):
+                    intent = instant.Intent("element", element=(table.table, n))
+            if intent and intent.expected_app and (mode or self.mode) == "background" and not self.target_app:
+                # Untargeted Background shortcuts go to the last acted-on PID,
+                # which need not be the app reported in front.
+                intent = None
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user)
         self.require_key(provider or self.cfg.provider)
@@ -1334,6 +1337,7 @@ class Session:
         "open_not_found": "no app or folder by that name",
         "off_target_app": "this session only acts in its target app",
         "stale_target": "the screen changed; try again",
+        "focus_changed": "the intended app is no longer in focus",
         "mode_unavailable": "that mode is not available",
         "guide_mode": "Guide mode never acts; switch to Background or Drive to run it",
     }
@@ -1357,6 +1361,26 @@ class Session:
         self.job = asyncio.create_task(self.run_instant(t, intent, decider))
         return self.describe(t)
 
+    def live_pointer(self):
+        """Sample at the end of speech, before STT. Client state can be
+        tens of points out of date and a previous push-to-talk click is stale."""
+        peer = getattr(self.ws, "remote_address", None)
+        if (
+            sys.platform != "darwin"
+            or resolve_platform(self.platform) != "macos"
+            or not isinstance(peer, tuple)
+            or not peer
+            or peer[0] not in ("127.0.0.1", "::1")
+        ):
+            return None
+        try:
+            from ..capture.displays import cursor_position
+
+            x, y = cursor_position()
+            return _point({"x": x, "y": y})
+        except Exception:
+            return None
+
     def pointer_px(self, frame):
         """The pointer sent with this request (push to talk), in `frame`
         pixels, or None: typed text carries none, so its scrolls land at the
@@ -1364,60 +1388,11 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
-    async def _quit_app(self, t, name):
-        """Quit an app the user named, on this Mac, with no model. AppleScript's
-        quit is the app's own Quit: a document with unsaved changes still asks
-        to be saved. Only in an acting mode, and only when the brain runs on
-        the Mac it controls."""
-        refuse = None
-        if self.mode not in ("drive", "background"):
-            refuse = f"{self.mode} mode does not quit apps"
-        elif sys.platform != "darwin" or self.platform not in (None, "macos", "darwin"):
-            refuse = "quitting by name works only on this Mac"
-        if refuse is None:
-            path = await _running_app_path(name)
-            if path is None:
-                refuse = f"{name} is not open"
-        if refuse is None:
-            # By path, so AppleScript never asks "Where is ...?" for a name.
-            script = "on run argv\ntell application (item 1 of argv) to quit\nend run"
-            try:
-                proc = await asyncio.create_subprocess_exec(
-                    "/usr/bin/osascript", "-e", script, path,
-                    stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
-                )
-                try:
-                    await asyncio.wait_for(proc.wait(), 10)
-                except TimeoutError:
-                    proc.kill()
-                    raise
-            except (OSError, TimeoutError) as exc:
-                refuse = f"could not quit {name}: {type(exc).__name__}"
-            else:
-                if proc.returncode != 0:
-                    refuse = f"could not quit {name}"
-        if refuse:
-            self.stopped.add(t.id)
-            self.tasks.note(refuse, t.id)
-            await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {refuse}"[:300])
-            return "stopped"
-        self.tasks.note(f"instant: quit {name}", t.id)
-        return "done"
-
     async def run_instant(self, t, intent, decider=None):
         """The matched lines go through the same safety gate, mode checks and
         client acknowledgements as a model's lines; no model is called."""
         b = None
         status = "stopped"
-        if intent.kind == "quit":
-            status = await self._quit_app(t, intent.text)
-            if self.telemetry:
-                self._log_instant(intent.kind, status, ())
-            self.tasks.done(t.id)
-            self.current = None
-            await self.publish_tasks()
-            await self.label("Listening")
-            return
         try:
             async with asyncio.timeout(self.cfg.max_seconds):
                 await self.fresh(allow_held=True)
@@ -1433,7 +1408,19 @@ class Session:
                     # The user said "close the tab" themselves: that is the
                     # confirmation, so cmd+w runs without a countdown.
                     b.gate.close_combos = [c for c in b.gate.close_combos if c != {"cmd", "w"}]
+                b.executor.expected_app = intent.expected_app
                 await self.publish_tasks()
+                if intent.element:
+                    latest = self.ring.newest()
+                    table = self.elements.latest
+                    if (
+                        not table
+                        or table.table != intent.element[0]
+                        or not latest
+                        or table.frame_seq != latest.seq
+                        or not table.fits(latest.width, latest.height)
+                    ):
+                        raise instant.InstantError("The button changed before the click. Please try again.")
                 await b.raw(lines)
                 failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
                 ran = not failed and len(b.timings) >= len(lines)
@@ -1536,10 +1523,10 @@ class Session:
         if split_spec(spec)[0] == "local":
             # Hands-free on this Mac: on-device speech, a wake word, no key
             # (live/local_live.py). Allowed with "voice stays on this Mac".
-            from ..live.local_live import LocalLiveAgent
+            from ..live.local_live import LOCAL_PAUSE_MS, LocalLiveAgent
 
             try:
-                agent = LocalLiveAgent(self, silence_ms=max(1100, int(cfg.live_silence_ms)))
+                agent = LocalLiveAgent(self, silence_ms=max(LOCAL_PAUSE_MS, int(cfg.live_silence_ms)))
                 await agent.start()
             except Exception as exc:
                 reason = " ".join(redact(f"{type(exc).__name__}: {exc}").split())[:300]
@@ -1549,7 +1536,9 @@ class Session:
             self.live = agent
             self.drop_audio()
             self.audio_overflow = False
-            await self.emit("live.state", on=True, provider=agent.backend.name, fps=agent.backend.max_fps, audio_rate=24000)
+            await self.emit(
+                "live.state", on=True, provider=agent.backend.name, fps=agent.backend.max_fps, audio_rate=24000
+            )
             if not self.turn_busy():
                 await self.label("Listening")
             return

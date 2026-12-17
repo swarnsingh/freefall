@@ -11,7 +11,7 @@ def test_scrub_command_lines():
     assert scrub('type #4 "4111 1111 1111 1111"') == 'type #4 "<19 chars>"'
     assert scrub("TYPE “secret”") == 'TYPE "<6 chars>"'
     assert scrub('type "a \\" b"') == 'type "<6 chars>"'
-    assert scrub('click 10 20') == 'click 10 20'
+    assert scrub("click 10 20") == "click 10 20"
     assert scrub('say "hello"') == 'say "hello"'
 
 

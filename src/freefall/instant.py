@@ -34,6 +34,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from .act.keys import parse_combo
+from .elements import ElementTable
 from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote
 from .commands import MAX_OPEN_CHARS as MAX_LINK_CHARS
@@ -58,19 +59,30 @@ _POLITE = re.compile(
     r"|(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+)?)+",
     re.I,
 )
-# Spoken filler after the command: "open Notes for me?", "scroll down now please".
 # Apps a voice command never quits (the desktop itself, Freefall).
 NEVER_QUIT = frozenset({"finder", "freefall", "dock", "loginwindow", "systemuiserver", "windowserver"})
 
-# "close the tab", "close this tab in Chrome", "close the current tab of iCloud.com"
+# A site name or a specific tab title needs the screen planner.
 _CLOSE_TAB = re.compile(
     r"^(?:the\s+|this\s+|that\s+|current\s+|the\s+current\s+|my\s+)?(?:browser\s+)?tab"
-    r"(?:\s+(?:in|of|on)\s+(?:the\s+)?(?:chrome|google\s+chrome|safari|arc|firefox|edge|brave|browser)){0,1}$",
+    r"(?:\s+(?:in|of|on)\s+(?:the\s+)?(?P<browser>chrome|google\s+chrome|safari|arc|firefox|edge|brave|browser))?$",
     re.I,
 )
 
 # What people say for an app whose real name differs.
-_APP_ALIASES = {"settings": "System Settings", "system preferences": "System Settings", "chrome": "Google Chrome"}
+_APP_ALIASES = {
+    "settings": "System Settings",
+    "system preferences": "System Settings",
+    "chrome": "Google Chrome",
+    "edge": "Microsoft Edge",
+    "brave": "Brave Browser",
+}
+
+
+def app_name(name: str) -> str:
+    name = " ".join(name.casefold().split()).removesuffix(".app")
+    return _APP_ALIASES.get(name, name).casefold()
+
 
 _FILLER_WORDS = ("for me", "now", "quickly", "please")
 
@@ -87,6 +99,8 @@ def _drop_filler(request: str) -> str:
                 break
         else:
             return out if out != request.rstrip(" \t.!") else request
+
+
 # For trailing words (also app, folder and key below), match only the last
 # separator and strip the rest. On a miss, \s+ retries at every space in a run.
 _PLEASE_SUFFIX = re.compile(r"\splease[.!]*$", re.I)
@@ -209,7 +223,43 @@ class Intent:
     count: int = 1
     scale: float = 1.0  # repeat: 1 = again, 0.5 = a little more
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
-    user_close: bool = False  # the user asked for this close shortcut: no confirmation
+    element: tuple[str, int] | None = None  # table id and element number, never a bare ordinal
+    expected_app: str = ""  # recheck this shortcut target after the gate, before sending
+
+
+_NAMED_CLICK = re.compile(r"(?:click|tap)\s+(?:on\s+)?(?:the\s+)?(.{1,80}?)(?:\s+button)?", re.I)
+_BUTTONS = {"AXButton", "AXMenuButton", "AXPopUpButton"}
+
+
+def click_label(text: str) -> str | None:
+    """A short literal request only. Never drop a second step or a qualifier."""
+    if len(text) > 128 or not text.isprintable():
+        return None
+    request = _drop_filler(_POLITE.sub("", text.strip())).rstrip(" .!?")
+    m = _NAMED_CLICK.fullmatch(request)
+    if not m:
+        return None
+    label = (_quoted(m[1]) or m[1]).strip().casefold()
+    if not label or _TASKY.search(label) or label in {"here", "there", "it", "that", "this", "button"}:
+        return None
+    return label
+
+
+def exact_button(label: str, table: ElementTable) -> int | None:
+    """Ambiguity, a hidden layer or a partial table needs visual reasoning."""
+    if table.truncated:
+        return None
+    layered = any(e.get("layer") for e in table.elements.values())
+    matches = [
+        n
+        for n, e in table.elements.items()
+        if e["role"] in _BUTTONS
+        and (not layered or e.get("layer"))
+        and any(e.get(k, "").strip().casefold() == label for k in ("title", "label", "help"))
+    ]
+    if len(matches) != 1 or table.elements[matches[0]].get("enabled") is False:
+        return None
+    return matches[0]
 
 
 def _quoted(s: str) -> str | None:
@@ -245,7 +295,7 @@ def match(
     request = _POLITE.sub("", text.strip())
     if please := _PLEASE_SUFFIX.search(request):
         request = request[: please.start()].rstrip().removesuffix(",")
-    if not any(q in request for q in "\"'“”‘«»"):
+    if not re.match(r"^type\s", request, re.I) and not any(q in request for q in "\"'“”‘«»"):
         request = _drop_filler(request)
     if match_open := re.fullmatch(r"open\s+(.+)", request, re.I):
         rest = match_open[1]
@@ -311,24 +361,23 @@ def match(
             return None
         return Intent("type", text=body)
 
-    if verb == "close" and _CLOSE_TAB.match(rest) and platform in (None, "macos", "darwin"):
-        # The user asked to close the tab in front: run cmd+w now, no countdown.
-        return Intent("press", keys=("cmd", "w"), user_close=True)
-    if verb in ("close", "quit", "exit") and rest and platform in (None, "macos", "darwin"):
+    if verb in ("close", "quit", "exit") and rest and resolve_platform(platform) == "macos":
+        if not app or app_name(app) in NEVER_QUIT:
+            return None
+        front = app_name(app)
+        if verb == "close" and (tab := _CLOSE_TAB.fullmatch(rest)):
+            browser = tab["browser"]
+            if not is_browser(app) or (browser and browser.lower() != "browser" and app_name(browser) != front):
+                return None
+            return Intent("press", keys=("cmd", "w"), expected_app=app)
         name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
-        name = re.sub(r"\s(app|application|window|windows)$", "", name, flags=re.I).strip()
-        name = _APP_ALIASES.get(name.lower(), name)
-        if (
-            name
-            and len(name) <= MAX_OPEN_CHARS
-            and len(name.split()) <= 4
-            and _OPEN_NAME.match(name)
-            and not _ARTICLE.match(name)
-            and not _TASKY.search(name)
-            and name.lower() not in NEVER_QUIT
-            and name.lower() not in {"tab", "window", "it", "this", "that", "all", "everything", "this tab", "the tab"}
-        ):
-            return Intent("quit", text=name)
+        # Cmd+W can close a tab instead of a window. Let the planner see
+        # the window controls. Never turn a window request into Quit.
+        if re.search(r"\b(?:tabs?|windows?|all|everything|it|this|that)\b", name, re.I):
+            return None
+        name = re.sub(r"\s(app|application)$", "", name, flags=re.I).strip()
+        if name and app_name(name) == front and not _TASKY.search(name):
+            return Intent("press", keys=("cmd", "q"), expected_app=app)
         return None
 
     if verb == "open" and rest:
@@ -449,6 +498,8 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         return [f"scroll {x} {y} {intent.dx} {dy}"]
     if k == "repeat":
         return [f"scroll {x} {y} {_scaled(intent.dx, intent.scale)} {_scaled(intent.dy, intent.scale)}"]
+    if k == "element" and intent.element:
+        return [f"press #{intent.element[1]}"]
     if k == "press":
         return ["press " + "+".join(intent.keys)]
     if k == "type":

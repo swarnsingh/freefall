@@ -1,25 +1,7 @@
-"""Local Live: hands-free voice with no API key and nothing sent off the Mac.
+"""Hands-free commands with on-device transcription and an optional wake word.
 
-Live spec `local` (or `local:<label>`). The microphone stays open while Live
-is on. Freefall's EnergyVAD cuts the stream into sentences, the configured
-on-device speech model (`stt`, e.g. parakeet:v3 or whisper:turbo) turns each
-into text on this Mac, and only a sentence that starts with the wake word
-("Freefall, open Notes") becomes a task for the planner, through the same
-safety gate and modes as a typed request. Everything else (a conversation in
-the room, the TV) is dropped: not shown, not logged, not sent anywhere.
-
-Based on PR #202 (LocalLiveAgent), with these changes:
-- Wake word required (rule from PR #279, plus Hindi spellings, audio/wake.py).
-- Side talk never cancels a running task. "Freefall, stop" does, and a new
-  addressed request replaces the running one.
-- No speculative "vision prefill" request on every speech start (PR #202's
-  speed trick for local llama-server): it sends the screen to the planner each
-  time anyone in the room talks, which would spend a subscription's usage
-  (ChatGPT plan through Codex) or paid tokens. The planner is called only for
-  an addressed request.
-- No partial transcripts: they would show side talk on screen and cost CPU.
-- Refuses to start unless `stt` is an on-device model, so Live never streams
-  the microphone to a cloud speech service.
+Only the final transcript may start a task. The configured planner can receive
+that request and screen frames. Background speech never triggers a prefill.
 """
 
 from __future__ import annotations
@@ -31,9 +13,10 @@ import sys
 import time
 from dataclasses import dataclass
 
+from ..audio.early import EarlyTranscriber, early_enabled
 from ..audio.local_speech import is_local
 from ..audio.stt import make_stt
-from ..audio.utterance import clean_transcript, heard_speech
+from ..audio.utterance import clean_transcript, heard_speech, is_stop
 from ..audio.vad import EnergyVAD
 from ..decide.local import LocalDecider
 from ..decide.base import addressed_to_agent
@@ -44,11 +27,26 @@ MIN_UTTERANCE_S = 0.35  # shorter sounds (a cough, a click) are not sentences
 # Said to another assistant (this Mac's Claude voice call, Siri, Alexa...).
 _TO_SOMEONE_ELSE = re.compile(r"^\W*(?:hey|hi|ok|okay)?[\s,]*(?:claude|cloud|clod|siri|alexa|google|chatgpt)\b", re.I)
 ADDRESSED_MIN = 0.8  # offline check: a command, not conversation
+LOCAL_PAUSE_MS = 750
+TRANSCRIBE_TIMEOUT_S = 12.0
 QUEUE_MAX = 3  # sentences waiting for the speech model; older ones are dropped
 
 
-# FREEFALL_LIVE_DEBUG=1 prints audio levels and what was heard to the brain log.
+# FREEFALL_LIVE_DEBUG=1 prints audio levels and error types only.
 DEBUG = os.environ.get("FREEFALL_LIVE_DEBUG") == "1"
+
+
+@dataclass
+class _Sentence:
+    pcm: bytes
+    early: EarlyTranscriber | None
+    confirmation: str | None
+    pointer: dict | None
+    generation: int
+
+    def discard(self) -> None:
+        if self.early:
+            self.early.cancel()
 
 
 def _dbg(msg: str) -> None:
@@ -68,7 +66,7 @@ class _LocalLiveBackend:
 
 
 class LocalLiveAgent:
-    def __init__(self, session, *, silence_ms: int = 1100, stt=None, require_wake: bool | None = None):
+    def __init__(self, session, *, silence_ms: int = LOCAL_PAUSE_MS, stt=None, require_wake: bool | None = None):
         cfg = session.cfg
         if stt is None and not is_local(cfg.stt):
             raise LocalLiveError(
@@ -78,7 +76,12 @@ class LocalLiveAgent:
         self.backend = _LocalLiveBackend(name=f"local:{cfg.stt}")
         self.vad = EnergyVAD(rate=RATE, start_ms=120, hangover_ms=silence_ms, min_db=-42.0)
         self._stt = stt or make_stt(cfg.stt, cfg)
-        self._queue: asyncio.Queue[bytes] = asyncio.Queue()
+        self._queue: asyncio.Queue[_Sentence] = asyncio.Queue()
+        self._early_enabled = early_enabled(cfg)
+        self._early: EarlyTranscriber | None = None
+        self._confirmation: str | None = None
+        self._generation = 0
+        self._last_error = -float("inf")
         self._worker: asyncio.Task | None = None
         self._closed = False
         # Wake word optional by default; FREEFALL_LIVE_WAKE_WORD=1 requires it.
@@ -105,7 +108,8 @@ class LocalLiveAgent:
         warm = getattr(self._stt, "warm", None)
         if warm is not None:
             try:
-                await warm()  # load the model now, not on the first sentence
+                async with asyncio.timeout(TRANSCRIBE_TIMEOUT_S):
+                    await warm()
             except Exception:
                 pass
         self._worker = asyncio.create_task(self._run())
@@ -123,32 +127,71 @@ class LocalLiveAgent:
                 _dbg(f"audio {self._dbg_bytes // 48000:.0f}s received, loudest {self._dbg_peak:.0f} dBFS")
                 self._dbg_t, self._dbg_bytes, self._dbg_peak = time.monotonic(), 0, -120.0
         for ev in self.vad.feed(pcm, emit_speech=False):
-            if ev.kind == "end" and len(ev.pcm) >= RATE * 2 * MIN_UTTERANCE_S:
+            if ev.kind == "start":
+                self._confirmation = getattr(self.session, "voice_confirm", None)
+                if self._early_enabled and self._queue.empty():
+                    self._early = EarlyTranscriber(self._stt, RATE, noise_db=self.vad.noise_db)
+                return
+            if ev.kind == "end":
+                early, self._early = self._early, None
+                if early:
+                    early.feed(pcm, ev.pcm)
+                snapshot = getattr(self.session, "live_pointer", None)
+                sentence = _Sentence(
+                    ev.pcm, early, self._confirmation, snapshot() if snapshot else None, self._generation
+                )
+                if len(ev.pcm) < RATE * 2 * MIN_UTTERANCE_S:
+                    sentence.discard()
+                    return
                 if self._queue.qsize() >= QUEUE_MAX:
-                    self._queue.get_nowait()  # keep up: drop the oldest
-                self._queue.put_nowait(ev.pcm)
+                    self._queue.get_nowait().discard()
+                self._queue.put_nowait(sentence)
+                return
+        if self._early:
+            self._early.feed(pcm, self.vad.utterance)
 
     async def _run(self) -> None:
         while not self._closed:
-            pcm = await self._queue.get()
+            sentence = await self._queue.get()
             try:
-                await self._handle(pcm)
+                await self._handle(sentence)
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:  # one bad sentence never ends Live
+            except Exception as exc:
+                # Never put microphone transcripts or exception text in logs.
                 if DEBUG:
-                    _dbg(f"request failed: {type(exc).__name__}: {exc}")
+                    _dbg(f"request failed: {type(exc).__name__}")
+                now = time.monotonic()
+                if now - self._last_error >= 10 and not self._closed:
+                    self._last_error = now
+                    try:
+                        await self.session.emit(
+                            "error", code="local_live", message="Voice request failed. Still listening, please repeat."
+                        )
+                    except Exception:
+                        pass
+            finally:
+                sentence.discard()
 
-    async def _handle(self, pcm: bytes) -> None:
+    async def _handle(self, sentence: _Sentence) -> None:
+        pcm = sentence.pcm
         if not heard_speech(pcm, RATE):
             return
-        text = clean_transcript((await self._stt.transcribe(pcm, RATE)).strip())
+        async with asyncio.timeout(TRANSCRIBE_TIMEOUT_S):
+            transcript = await sentence.early.take() if sentence.early else None
+            if not transcript:
+                transcript = await self._stt.transcribe(pcm, RATE)
+        if self._closed or sentence.generation != self._generation:
+            return
+        text = clean_transcript(transcript)
         self.heard += 1
-        if DEBUG:
-            _dbg(f"heard: {text!r} -> request {strip_wake(text) if text else None!r}")
         request = strip_wake(text) if text else None
         s = self.session
         key = getattr(s, "voice_confirm", None)
+        # A queued answer cannot approve a prompt that appeared later or
+        # replace a task when the original prompt has already gone away.
+        if yes_no(request or text) is not None and key != sentence.confirmation:
+            return
         if key and text:
             # A confirmation is waiting: answer it by voice, no click needed.
             # "No" works on its own; "yes" needs the wake word, so a "yes"
@@ -167,38 +210,47 @@ class LocalLiveAgent:
             # No wake word: take it only when the offline check reads it as a
             # command for the computer ("open Notes", "search flights"), not
             # talk ("I think we should order lunch", "are you listening?").
-            if await self._addressed(text) >= ADDRESSED_MIN:
+            if is_stop(text) or is_wake_stop(text) or await self._addressed(text) >= ADDRESSED_MIN:
                 request = text
         if request is None:
             self.ignored += 1  # side talk: dropped here, never shown or logged
             return
-        if is_wake_stop(request):
+        if is_wake_stop(request) or is_stop(request):
             await s.stop()
             await s.label("Listening")
             return
-        self.requests.append(request)
-        await s.emit("live.transcript", role="user", text=request)
         if s.job is not None and not s.job.done():
             if not woke:
-                # Without the wake word a sentence never cancels running work
-                # (it may be the rest of the last sentence, or talk).
-                if DEBUG:
-                    _dbg(f"busy, ignored: {request!r}")
+                self.ignored += 1
                 return
-            # "Freefall, ..." replaces the running task.
+            # Only a deliberate, addressed request supersedes active work.
             await s.stop(notify=False)
-        if s.guard_tripped():
+        if s.guard_tripped() or self._closed:
             return
+        generation = self._generation
+        await s.emit("live.transcript", role="user", text=request)
+        if self._closed or generation != self._generation or s.guard_tripped():
+            return
+        s.request_pointer = sentence.pointer
         await s.start(request, user=True)
-        if DEBUG:
-            _dbg(f"started: {request!r}")
+        self.requests.append(request)
+        del self.requests[:-20]
 
     # ------------------------------------------------------------ lifecycle
     def cancel_tools(self) -> list:
-        return []  # local Live runs no tools of its own; tasks stop via the session
+        # Stop invalidates even a final that is still inside the recognizer.
+        self._generation += 1
+        if self._early:
+            self._early.cancel()
+            self._early = None
+        self.vad.flush()
+        while not self._queue.empty():
+            self._queue.get_nowait().discard()
+        return []
 
     async def close(self) -> None:
         self._closed = True
+        self.cancel_tools()
         if self._worker is not None:
             self._worker.cancel()
             try:

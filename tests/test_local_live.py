@@ -126,7 +126,7 @@ def test_silence_is_never_transcribed():
     async def go():
         agent = LocalLiveAgent(s, silence_ms=300, stt=stt)
         await agent.start()
-        for off in range(0, len(QUIET) * 3, 4800):
+        for _off in range(0, len(QUIET) * 3, 4800):
             agent.feed_audio(b"\x00\x00" * 2400)
         await asyncio.sleep(0.05)
         await agent.close()

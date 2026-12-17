@@ -56,8 +56,9 @@ def codex(tmp_path, monkeypatch):
     exe.parent.mkdir()
     settings = tmp_path / "stub-settings.json"
     log = tmp_path / "codex.jsonl"
+    # Resolve .venv's symlink so the shebang avoids paths with spaces.
     exe.write_text(
-        f"#!{sys.executable}\nimport json, os, runpy\n"
+        f"#!{os.path.realpath(sys.executable)}\nimport json, os, runpy\n"
         f"os.environ.update(json.load(open({str(settings)!r}, encoding='utf-8')))\n"
         f"runpy.run_path({str(STUB)!r}, run_name='__main__')\n",
         encoding="utf-8",

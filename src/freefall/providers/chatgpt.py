@@ -764,6 +764,9 @@ class ChatGPTProvider:
         self._argv = argv
         self._factory = transport_factory
         self.turn_timeout_s = turn_timeout_s
+        # The brain can safely re-observe once if the CLI stalls before
+        # returning its first command. Later commands keep the normal limit.
+        self.first_command_timeout_s = 20.0
         self.timing = StreamTiming()
 
     def _launch(self) -> list[str]:

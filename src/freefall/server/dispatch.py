@@ -8,13 +8,22 @@ from contextlib import suppress
 from io import BytesIO
 
 from PIL import Image
-from .. import draw
+from .. import draw, instant
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
 from ..brain.loop import STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
-from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
-from ..elements import _clean_text
+from ..commands import (
+    NORM1000,
+    COORD_VERBS,
+    ELEMENT_REF_VERBS,
+    GUIDE_VERBS,
+    MUTATING,
+    Command,
+    describe_command,
+    parse_line,
+)
+from ..elements import MAX_ELEMENTS, _clean_text, parse_table
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
 from ..safety.clipboard import local_clipboard
@@ -269,6 +278,7 @@ class WireSink(Executor):
         # Set when a scripted planner drives this sink: its lines never leave dry-run.
         self.scripted = scripted
         self.clipboard_said = False
+        self.expected_app = ""
         # The brain's stop check (SessionBrain sets it): asked again after the
         # last await before a line is posted.
         self.stopping = lambda: False
@@ -330,6 +340,11 @@ class WireSink(Executor):
             # A hold can arrive during the gate, confirmation or label. Even
             # after recovery this line still belongs to its pre-hold frame.
             return ExecResult(cmd, error=s.held_message())
+        if self.expected_app:
+            # A confirmation can stay open while the user switches apps.
+            recipient = s.target_app if s.mode == "background" else s.state.get("frontmost_app")
+            if not isinstance(recipient, str) or instant.app_name(recipient) != instant.app_name(self.expected_app):
+                return ExecResult(cmd, error="focus_changed")
         s.sent_cmd_id = s.cmd_id
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
         if not reply or reply.get("ok") is not True:
@@ -425,6 +440,56 @@ class SessionBrain(Brain):
         if isinstance(self.executor, WireSink):
             self.executor.stopping = self._stopping
             self.executor.releasing = lambda: self._releasing
+
+    async def ground_target(self, utterance, frame):
+        """Give the first screenshot an exact AX hint, never a guessed click.
+
+        Full-screen AX results have no stable handles. Only send a matching
+        centre, never the other windows' text, and let vision check occlusion.
+        """
+        await super().ground_target(utterance, frame)
+        s = self.executor.s
+        if s.local or s.target_app or "ax.query" not in s.capabilities or self.cfg.guide:
+            return
+        label = instant.click_label(utterance)
+        front = self.frontmost_app()
+        if not label or not front:
+            return
+        key = "ax_" + uuid.uuid4().hex
+        reply = await s.request(key, "ax.query", 0.35, query_id=key)
+        if (
+            not isinstance(reply, dict)
+            or reply.get("app") != front
+            or self.frontmost_app() != front
+            or reply.get("frame") != [frame.width, frame.height]
+            or s.ring.newest() is not frame
+        ):
+            return
+        rows = reply.get("elements")
+        if not isinstance(rows, list) or len(rows) > MAX_ELEMENTS or not all(isinstance(e, dict) for e in rows):
+            return
+        try:
+            table = parse_table(
+                dict(
+                    table=key,
+                    frame_seq=frame.seq,
+                    frame=reply["frame"],
+                    elements=[dict(e, n=i) for i, e in enumerate(rows, 1)],
+                )
+            )
+        except ValueError:
+            return
+        n = instant.exact_button(label, table)
+        if n is None:
+            return
+        el = table.elements[n]
+        x, y = el["x"] + el["w"] // 2, el["y"] + el["h"] // 2
+        if self.space == NORM1000:
+            x, y = round(x * 1000 / frame.width), round(y * 1000 / frame.height)
+        self.feedback.append(
+            f"An exact accessibility label match is centred at {x} {y} on this screenshot. "
+            "Use it only if the intended control is visible, enabled and unobstructed."
+        )
 
     def frontmost_app(self):
         """The client's last report (client.state); None in Private mode when
