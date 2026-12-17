@@ -1513,6 +1513,7 @@ class Brain:
             # post time, seq and change count always describe that one line.
             self._last_dispatch_t = timing.dispatched_t
             self._last_dispatch_client_t = res.posted_client_t
+            self._table_at_dispatch = self.elements.latest if self.elements is not None else None
             if res.error is None:
                 self._ever_mutated = True
                 self._last_mutating_cmd, self._changes_at_mutation = cmd, changes0
@@ -2246,10 +2247,8 @@ class Brain:
         when each frame was captured, that frame counts (ring.shows_after)."""
         no_change = False
         if not self.cfg.dry_run and self._last_dispatch_t is not None:
-            changed = await self.ring.wait_change_after(
-                self._last_dispatch_t, self.cfg.app_response_timeout_s, client_t=self._last_dispatch_client_t
-            )
-            moved = self._moved_since_mutation(self._last_posted_client_t)
+            changed, table_moved = await self._wait_reaction()
+            moved = table_moved or self._moved_since_mutation(self._last_posted_client_t)
             if changed is None and not moved and self._last_mutating_cmd is not None:
                 cmd = self._last_mutating_cmd
                 if cmd.verb == "press" and "return" in cmd.args.get("keys", []):
@@ -2296,6 +2295,39 @@ class Brain:
             return True
         newest = self.ring.newest()
         return False if newest is not None and newest.seq > self._seq_at_mutation else None
+
+    async def _wait_reaction(self) -> tuple[object | None, bool]:
+        """Wait (bounded) for the screen OR the app's element table to react
+        to the last action. A field filling in or a list updating can show in
+        the accessibility table before any changed frame (or without one, for
+        a window behind others), so the wait ends at whichever comes first
+        instead of always spending the full timeout. Returns (changed frame or
+        None, whether the table's contents changed since the action)."""
+        frame_wait = asyncio.ensure_future(
+            self.ring.wait_change_after(
+                self._last_dispatch_t, self.cfg.app_response_timeout_s, client_t=self._last_dispatch_client_t
+            )
+        )
+        store, before = self.elements, getattr(self, "_table_at_dispatch", None)
+        if store is None or before is None:
+            return await frame_wait, False
+        if store.latest is not before:
+            frame_wait.cancel()
+            await asyncio.gather(frame_wait, return_exceptions=True)
+            return None, True
+        table_wait = asyncio.ensure_future(store.next_table(before))
+        try:
+            done, _ = await asyncio.wait({frame_wait, table_wait}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for t in (frame_wait, table_wait):
+                if not t.done():
+                    t.cancel()
+            await asyncio.gather(frame_wait, table_wait, return_exceptions=True)
+        if frame_wait in done and not frame_wait.cancelled() and frame_wait.exception() is None:
+            if frame_wait.result() is not None:
+                return frame_wait.result(), store.latest is not before
+            # The frame wait timed out; a table that arrived in the same step still counts.
+        return None, store.latest is not before
 
     async def _until_quiet(self, quiet_s: float, max_s: float = 3.0, loading_max_s: float = 8.0) -> None:
         """Wait until no new changed frame has arrived for `quiet_s` (at most
