@@ -79,6 +79,48 @@ _SITES = {
     "outlook": "https://outlook.live.com",
     "icloud": "https://www.icloud.com",
 }
+_SEARCH_URLS = {
+    "google": "https://www.google.com/search?q=",
+    "youtube": "https://www.youtube.com/results?search_query=",
+    "amazon": "https://www.amazon.com/s?k=",
+    "wikipedia": "https://en.wikipedia.org/w/index.php?search=",
+}
+# "search google for X", "search for X on youtube", "google X", "youtube X".
+# A plain "search for X" stays with the model: it may mean the app in front.
+_SEARCH = re.compile(
+    r"^(?:(?:search|look\s+up|find)\s+(?:on\s+)?(?P<site>google|youtube|amazon|wikipedia)\s+(?:for\s+)?(?P<q>.+)"
+    r"|(?:search|look\s+up|find)\s+(?:for\s+)?(?P<q2>.+?)\s+(?:on|in)\s+(?P<site2>google|youtube|amazon|wikipedia)"
+    r"|(?P<site3>google|youtube)\s+(?P<q3>.+))$",
+    re.I,
+)
+# Window keys every Mac app shares. Only on macOS; the model handles the rest.
+_MAC_WINDOW_KEYS = {
+    "minimize": ("cmd", "m"), "minimise": ("cmd", "m"),
+    "full screen": ("ctrl", "cmd", "f"), "fullscreen": ("ctrl", "cmd", "f"),
+    "new window": ("cmd", "n"),
+    "copy": ("cmd", "c"), "paste": ("cmd", "v"), "select all": ("cmd", "a"),
+}
+_WINDOW_PHRASE = re.compile(
+    r"^(?:(?:open|make|enter|go)\s+(?:a\s+)?)?(?P<what>minimi[sz]e|full\s?screen|new\s+window|copy|paste|select\s+all)"
+    r"(?:\s+(?:this|the|current|that|it))?(?:\s+(?:window|app|text|page))?(?:\s+mode)?$",
+    re.I,
+)
+
+
+def search_link(text: str) -> str | None:
+    """The search URL a "search <site> for <query>" request names, or None."""
+    from urllib.parse import quote_plus
+
+    m = _SEARCH.match(text.strip())
+    if not m:
+        return None
+    site = (m["site"] or m["site2"] or m["site3"]).lower()
+    q = (m["q"] or m["q2"] or m["q3"]).strip()
+    if not q or len(q) > 200 or not q.isprintable():
+        return None
+    return _SEARCH_URLS[site] + quote_plus(q)
+
+
 _APP_DIRS = ("/Applications", "/System/Applications", "/System/Applications/Utilities", "~/Applications")
 
 
@@ -386,6 +428,27 @@ def match(
                 # bar" must not become `open "find bar"`.
                 return None
             return Intent("press", keys=_shortcut_keys(m.lastgroup, platform))
+
+    if resolve_platform(platform) == "macos" and not any(q in s for q in "\"'“”‘«»"):
+        if (link := search_link(s)) is not None:
+            return Intent("open", text=link)
+        if w := _WINDOW_PHRASE.match(s):
+            key = re.sub(r"\s+", " ", w["what"].lower()).replace("fullscreen", "full screen")
+            return Intent("press", keys=_MAC_WINDOW_KEYS[key])
+        # "switch to Notes", "go to YouTube": an installed app or a known site
+        # only, so "go to the next page" still goes to the model.
+        if sw := re.match(r"^(?:switch|go|jump)\s+(?:back\s+)?to\s+(.+)$", s, re.I):
+            target = re.sub(r"^(the|my)\s+", "", sw[1], flags=re.I).strip()
+            target = re.sub(r"\s(app|application)$", "", target, flags=re.I).strip()
+            low_t = target.lower()
+            if (link := instant_link(target)) and link.startswith("https://"):
+                return Intent("open", text=link)
+            full = next((v for k, v in _APP_ALIASES.items() if k.casefold() == low_t), target)
+            if _installed_app(full) and _OPEN_NAME.match(full):
+                return Intent("open", text=full)
+            if site := _SITES.get(low_t):
+                return Intent("open", text=site)
+            # Anything else ("go to the previous tab") is left to the rules below.
 
     if verb == "type" and rest:
         q = _quoted(rest)

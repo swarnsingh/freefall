@@ -97,3 +97,49 @@ def test_an_installed_app_wins_over_the_website(monkeypatch):
     monkeypatch.setattr(instant, "_installed_app", lambda name: True)
     assert instant.match("open WhatsApp").text == "WhatsApp"
     assert instant.match("open Notes").text == "Notes"
+
+
+MAC = {"platform": "macos", "app": "Google Chrome"}
+
+
+@pytest.mark.parametrize(
+    "said, link",
+    [
+        ("search google for weather in delhi", "https://www.google.com/search?q=weather+in+delhi"),
+        ("google weather in delhi", "https://www.google.com/search?q=weather+in+delhi"),
+        ("search youtube for lofi music", "https://www.youtube.com/results?search_query=lofi+music"),
+        ("search for lofi music on youtube", "https://www.youtube.com/results?search_query=lofi+music"),
+    ],
+)
+def test_web_searches_open_the_results_page_without_the_model(said, link):
+    assert instant.match(said, **MAC).text == link
+
+
+@pytest.mark.parametrize("said", ["search for the file", "search for Jev", "go to the next page", "switch to the other tab"])
+def test_unclear_searches_and_destinations_stay_with_the_model(said, monkeypatch):
+    monkeypatch.setattr(instant, "_installed_app", lambda name: False)
+    assert instant.match(said, **MAC) is None
+
+
+def test_switch_to_an_installed_app_opens_it(monkeypatch):
+    monkeypatch.setattr(instant, "_installed_app", lambda name: name in ("Notes", "Google Chrome"))
+    assert instant.match("switch to Notes", **MAC).text == "Notes"
+    assert instant.match("go to chrome", **MAC).text == "Google Chrome"
+
+
+@pytest.mark.parametrize(
+    "said, keys",
+    [
+        ("minimize this window", ("cmd", "m")),
+        ("enter full screen", ("ctrl", "cmd", "f")),
+        ("open a new window", ("cmd", "n")),
+        ("select all", ("cmd", "a")),
+    ],
+)
+def test_mac_window_keys_run_without_the_model(said, keys):
+    assert instant.match(said, **MAC).keys == keys
+
+
+def test_window_keys_and_searches_are_mac_only():
+    assert instant.match("minimize this window", platform="windows", app="Google Chrome") is None
+    assert instant.match("search google for cats", platform="windows", app="Google Chrome") is None
