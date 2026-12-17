@@ -324,6 +324,7 @@ def build_context(
     elements_truncated: bool = False,
     elements_app: str = "",
     frontmost: str | None = None,
+    elements_source: bool = True,
     guide: bool = False,
     app_notes: tuple[str, list[str]] | None = None,
 ) -> str:
@@ -373,6 +374,12 @@ def build_context(
                 "screenshot may not show it. The elements above are its live controls: act with press/type/focus #N "
                 f"and read results from their values. Do not open {quote_app(app)} again."
             )
+    elif not elements_source:
+        # The session can never deliver a table (the client shares no single
+        # app): say so, or the model blind-clicks without a signal (#1726).
+        lines.append(
+            "No accessibility element table this session: #N element commands do not exist; aim clicks by their X Y pixel coordinates."
+        )
     lines.append(f"Held modifiers: {held}")
     lines.append("Confirmed commands: " + ("; ".join(confirmed[-12:]) if confirmed else "none"))
     if feedback:

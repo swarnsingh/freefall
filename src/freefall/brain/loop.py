@@ -1823,6 +1823,7 @@ class Brain:
             elements_truncated=bool(table and table.truncated),
             elements_app=table.app if table else "",
             frontmost=front,
+            elements_source=self.elements is not None,
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app(front)) if self.app_notes else None,
         )
