@@ -213,6 +213,10 @@ class Config:
     # screenshot: a page load or an app switch shows a first change (a menu
     # closing) long before its result. 0 = off.
     settle_quiet_s: float = 0.0
+    # After a turn that acted, step_done may end the task without another
+    # planner turn. False: the planner always gets that turn, so a question
+    # ("what is on my list?") gets its answer and a task gets its summary.
+    early_done: bool = True
     coordinate_space: str = "auto"  # how the planner writes X Y: auto (per provider) | pixels | norm1000
 
     # safety

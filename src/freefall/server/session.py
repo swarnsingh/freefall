@@ -1030,6 +1030,7 @@ class Session:
                 frames_per_turn=cfg.frames_per_turn,
                 app_response_timeout_s=cfg.app_response_timeout_s,
                 settle_quiet_s=cfg.settle_quiet_s,
+                early_done_threshold=BrainConfig.early_done_threshold if cfg.early_done else None,
                 coordinate_space=cfg.coordinate_space,
                 language=cfg.stt_language,
                 guide=guide,
