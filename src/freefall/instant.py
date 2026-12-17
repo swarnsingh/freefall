@@ -54,6 +54,46 @@ _TASKY = re.compile(
 )
 _ARTICLE = re.compile(r"^(a|an|the|my|some|this|that|new)\b", re.I)
 _OPEN_NAME = re.compile(r"^[\w .'&+~/-]+$")
+
+# Well-known websites people name like apps ("open YouTube"). Used only when
+# no installed app has the name, so a YouTube or WhatsApp app still wins.
+_SITES = {
+    "youtube": "https://www.youtube.com",
+    "gmail": "https://mail.google.com",
+    "google": "https://www.google.com",
+    "google drive": "https://drive.google.com",
+    "google docs": "https://docs.google.com",
+    "google sheets": "https://sheets.google.com",
+    "google maps": "https://maps.google.com",
+    "github": "https://github.com",
+    "linkedin": "https://www.linkedin.com",
+    "facebook": "https://www.facebook.com",
+    "instagram": "https://www.instagram.com",
+    "twitter": "https://x.com",
+    "reddit": "https://www.reddit.com",
+    "wikipedia": "https://www.wikipedia.org",
+    "netflix": "https://www.netflix.com",
+    "amazon": "https://www.amazon.com",
+    "chatgpt": "https://chatgpt.com",
+    "whatsapp": "https://web.whatsapp.com",
+    "outlook": "https://outlook.live.com",
+    "icloud": "https://www.icloud.com",
+}
+_APP_DIRS = ("/Applications", "/System/Applications", "/System/Applications/Utilities", "~/Applications")
+
+
+def _installed_app(name: str) -> bool:
+    """An app bundle with this name (any case) in the usual folders."""
+    import os
+
+    want = name.lower() + ".app"
+    for d in _APP_DIRS:
+        try:
+            if any(f.lower() == want for f in os.listdir(os.path.expanduser(d))):
+                return True
+        except OSError:
+            continue
+    return False
 _POLITE = re.compile(
     r"^(?:(?:please|kindly|just|uh|um|okay|ok)[,\s]+|(?:hey|hi)?\s*free[\s-]?fall[,\s]+"
     r"|(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+)?)+",
@@ -394,6 +434,9 @@ def match(
             or name.lower() in {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab"}
         ):
             return None
+        # "open YouTube" means the website when no app has that name.
+        if (site := _SITES.get(name.lower())) and not _installed_app(name):
+            return Intent("open", text=site)
         return Intent("open", text=name)
 
     m = _SCROLL.match(low)

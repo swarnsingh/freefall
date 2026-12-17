@@ -85,3 +85,15 @@ def test_wrong_target_or_scope_never_gets_a_close_shortcut(text, app):
 
 def test_close_a_named_site_tab_goes_to_the_model():
     assert instant.match("close the tab of iCloud.com in Chrome", platform="macos", app="Google Chrome") is None
+
+
+def test_open_known_site_without_an_app_opens_the_website(monkeypatch):
+    monkeypatch.setattr(instant, "_installed_app", lambda name: False)
+    assert instant.match("open YouTube").text == "https://www.youtube.com"
+    assert instant.match("please open gmail").text == "https://mail.google.com"
+
+
+def test_an_installed_app_wins_over_the_website(monkeypatch):
+    monkeypatch.setattr(instant, "_installed_app", lambda name: True)
+    assert instant.match("open WhatsApp").text == "WhatsApp"
+    assert instant.match("open Notes").text == "Notes"
