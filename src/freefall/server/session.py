@@ -10,7 +10,7 @@ import unicodedata
 import uuid
 from collections import deque
 from contextlib import AsyncExitStack, contextmanager, suppress
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from io import BytesIO
 
 from PIL import Image
@@ -48,6 +48,31 @@ HEADER = struct.Struct(">BdI")
 OVERLAY_CHARS = 40  # the app's overlay label (CompanionNotice.limit)
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
+RESUME_WINDOW_S = 60.0  # a paused task resumes only this soon after the pause
+RESUMED_NOTE = (
+    "The user moved the mouse, which paused you; they have stopped and you are resuming. "
+    "The screen may have changed: check the new screenshot and continue the task from where it is now."
+)
+
+
+@dataclass
+class PausedTask:
+    """A task the user paused by moving the mouse."""
+
+    task: int
+    at: float
+    progress: tuple[list[str], str | None] | None = None  # (lines that ran, line in flight)
+
+    def note(self) -> str:
+        done, unsure = self.progress or ([], None)
+        parts = [RESUMED_NOTE]
+        if done:
+            parts.append("Already done before the pause (do not repeat these): " + " | ".join(done[-8:]) + ".")
+        if unsure:
+            parts.append(
+                f"Unknown whether this last action took effect: {unsure}. Check the screen before doing it again."
+            )
+        return " ".join(parts)
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 # Planners with a local process to start before the first request (Codex's
 # app-server). HTTP providers already reuse one pooled connection.
@@ -374,6 +399,9 @@ class Session:
         self.guide_history = []  # Guide mode: (question, what was said and shown), oldest first
         self.planning = None  # the Brain of the running task, for draw.event feedback
         self.draw_notes = []  # draw.event feedback that arrived between tasks (next task's hints)
+        # (task id, when) of the task the user paused by moving the mouse; the
+        # app asks to resume it once the pointer is still (task.resume).
+        self.paused_by_move: PausedTask | None = None
         self.guard_refresh = None
         self.guard_stopped = False
         # The user's local memory (recent tasks, stated preferences), sent by
@@ -854,9 +882,30 @@ class Session:
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
                     self.resolve(d["confirm_id"], d["approved"] is True)
             case "computer.input.nack":
-                await self.stop()
+                paused = self.current if d.get("scope") == "user-input" and d.get("pause") is True else None
+                progress = self.progress_note() if paused is not None else None
+                await self.stop()  # also forgets any earlier pause
+                if paused is not None and self.tasks.get(paused):
+                    self.paused_by_move = PausedTask(paused, self.clock.now(), progress)
+                    await self.label("Paused: stop moving the mouse to continue")
                 if d.get("scope") == "escape":
                     await self.live_stop()  # Esc twice ends the live session too
+            case "task.resume":
+                # Only the task a mouse move paused, only soon after, and only
+                # when nothing else started since.
+                # Only the latest pause, only soon after, once, and only when
+                # nothing started or stopped since: start and stop forget the
+                # pause, so a late resume never restarts an older task.
+                paused, self.paused_by_move = self.paused_by_move, None
+                if paused is None:
+                    return
+                if self.clock.now() - paused.at > RESUME_WINDOW_S:
+                    return
+                if (self.job and not self.job.done()) or not self.tasks.get(paused.task):
+                    return
+                # The note reaches the resumed task's planner as a hint (start: draw_notes).
+                self.draw_notes = (self.draw_notes + [paused.note()])[-4:]
+                await self.start(self.tasks.get(paused.task).title, key=paused.task, user=paused.task in self.user_tasks)
             case "routines.set":
                 if "routines" not in self.capabilities:
                     raise ValueError("routines unavailable")
@@ -1107,11 +1156,20 @@ class Session:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0], self.platform)
 
+    def progress_note(self) -> tuple[list[str], str | None] | None:
+        """The running task's action lines that ran, and the one in flight."""
+        b = self.planning
+        if b is None:
+            return None
+        done = [line.rsplit(" (", 1)[0] for line in getattr(b, "confirmed", []) if line.endswith(("(ok)", "(ok, simulated)"))]
+        return done, getattr(b, "in_flight", None)
+
     async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not."""
         self.idle()
+        self.paused_by_move = None  # a new task: the earlier pause never resumes
         if not text.strip():
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
@@ -1750,6 +1808,7 @@ class Session:
         return self.job
 
     async def stop(self, notify=True):
+        self.paused_by_move = None  # any stop forgets a pause (a mouse pause sets it again after)
         self.stopping = True
         try:
             cancelled = []

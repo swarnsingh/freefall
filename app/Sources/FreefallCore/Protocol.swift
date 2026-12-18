@@ -9,6 +9,8 @@ public enum EventType {
     public static let commandResults = "computer.command.results"
     public static let inputNack = "computer.input.nack"
     public static let taskActivate = "task.activate"
+    /// Resume the task a mouse move paused (brain: `paused_by_move`).
+    public static let taskResume = "task.resume"
     public static let taskDismiss = "task.dismiss"
     public static let taskFinish = "task.finish"
     public static let confirmReply = "confirm.reply"
@@ -371,12 +373,17 @@ public struct InputNack: Codable, Equatable, Sendable {
     public var scope: NackScope
     public var cmd_ids: [String]
     public var released: [String]
-    public init(scope: NackScope, cmdIDs: [String], released: [String]) {
+    /// Plain mouse motion: the brain keeps the task to resume when the pointer is still.
+    public var pause: Bool? = nil
+    public init(scope: NackScope, cmdIDs: [String], released: [String], pause: Bool? = nil) {
         self.scope = scope
         self.cmd_ids = cmdIDs
         self.released = released
+        self.pause = pause
     }
 }
+
+public struct TaskResume: Codable, Equatable, Sendable { public init() {} }
 
 /// A typed request. `replay: true` (History's "Replay in Dry-run") starts it
 /// as a model task (origin "model"): a replayed title may be model text, so

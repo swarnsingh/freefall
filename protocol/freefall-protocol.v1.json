@@ -72,7 +72,7 @@
       "properties": {
         "type": {"enum": [
           "session.create", "input.text.append", "input.audio.end", "computer.command.results", "computer.input.nack",
-          "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
+          "task.activate", "task.dismiss", "task.finish", "task.resume", "confirm.reply", "client.state", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
@@ -90,6 +90,7 @@
         {"if": {"properties": {"type": {"const": "computer.command.results"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/CommandResults"}}}},
         {"if": {"properties": {"type": {"const": "computer.input.nack"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/InputNack"}}}},
         {"if": {"properties": {"type": {"enum": ["task.activate", "task.dismiss", "task.finish"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/TaskAction"}}}},
+        {"if": {"properties": {"type": {"const": "task.resume"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/TaskResume"}}}},
         {"if": {"properties": {"type": {"const": "confirm.reply"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ConfirmReply"}}}},
         {"if": {"properties": {"type": {"const": "client.state"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ClientState"}}}},
         {"if": {"properties": {"type": {"const": "media.frame.meta"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/FrameMeta"}}}},
@@ -263,9 +264,16 @@
       "properties": {
         "scope": {"enum": ["user-input", "escape", "permission"]},
         "cmd_ids": {"type": "array", "items": {"type": "string"}},
-        "released": {"type": "array", "items": {"type": "string"}}
+        "released": {"type": "array", "items": {"type": "string"}},
+        "pause": {"type": "boolean", "description": "user-input by plain mouse motion: keep the task to resume (task.resume) once the pointer is still"}
       },
-      "examples": [{"scope": "escape", "cmd_ids": ["0003"], "released": []}]
+      "examples": [{"scope": "escape", "cmd_ids": ["0003"], "released": []}, {"scope": "user-input", "cmd_ids": [], "released": [], "pause": true}]
+    },
+    "TaskResume": {
+      "x-events": ["task.resume"], "x-direction": "client-to-brain", "x-swift": "TaskResume",
+      "description": "The pointer has been still after a pause by mouse motion: resume that task (only within 60 s, and only if nothing else started).",
+      "type": "object", "additionalProperties": false, "properties": {},
+      "examples": [{}]
     },
     "TaskAction": {
       "x-events": ["task.activate", "task.dismiss", "task.finish"], "x-direction": "client-to-brain",

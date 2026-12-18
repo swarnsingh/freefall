@@ -312,8 +312,8 @@ public final class ClientSession {
             let t = UserInputTap(clock: clock)
             t.tolerance = config.takeoverTolerance
             t.agentBusy = { [weak self] in self?.acceptsTakeover ?? false }
-            t.onDecision = { [weak self] d, _ in
-                DispatchQueue.main.async { self?.userInput(d) }
+            t.onDecision = { [weak self] d, input in
+                DispatchQueue.main.async { self?.userInput(d, kind: input.kind) }
             }
             t.onEscape = { [weak self] in
                 DispatchQueue.main.async { self?.escapePressed() }
@@ -1472,24 +1472,56 @@ public final class ClientSession {
 
     // MARK: - Stop paths
 
-    func userInput(_ d: InputArbiter.Decision) {
+    func userInput(_ d: InputArbiter.Decision, kind: ObservedInput.Kind? = nil) {
         switch d {
         case .ignore: return
-        case .interrupt: halt(nack: .userInput)
+        case .interrupt:
+            // Plain motion pauses: the task resumes once the pointer is still.
+            // A click, key, scroll or drag is the user taking over: it stops.
+            let pause = kind == .mouseMove && config.mode == .drive
+            halt(nack: .userInput, pause: pause)
+            if pause { watchForStillPointer() } else { resumeTimer?.invalidate(); resumeTimer = nil }
         case .killAll:
+            resumeTimer?.invalidate(); resumeTimer = nil
             halt(nack: .escape)
             stopped = true
             overlay?.model.set(state: .paused, text: "Stopped")
         }
     }
 
+    /// After a pause by mouse motion: ask the brain to resume once the pointer
+    /// has been still for `resumeAfterStill` s, unless the user clicked, typed,
+    /// scrolled or dragged since (they took over) or `resumeGiveUp` s passed.
+    var resumeTimer: Timer?
+
+    func watchForStillPointer() {
+        resumeTimer?.invalidate()
+        let watch = ResumeWatch(since: clock.now())
+        resumeTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] timer in
+            guard let self, let tap = self.tap else { timer.invalidate(); return }
+            let now = self.clock.now()
+            switch watch.step(now: now, lastDeliberate: tap.arbiter.lastDeliberate,
+                              idle: tap.arbiter.idleFor(now: now), stopped: self.stopped) {
+            case .wait: return
+            case .cancel:
+                timer.invalidate(); self.resumeTimer = nil
+            case .resume:
+                timer.invalidate(); self.resumeTimer = nil
+                self.takeoverPending = false
+                self.send(EventType.taskResume, TaskResume())
+                self.events.log("resume after the pointer was still")
+            }
+        }
+    }
+
     public func userStop() {
+        resumeTimer?.invalidate(); resumeTimer = nil
         stopped = true
         halt(nack: .escape)
     }
 
     /// Cancel pending work, release held input, tell the brain.
-    func halt(nack scope: NackScope?) {
+    func halt(nack scope: NackScope?, pause: Bool = false) {
         let interruptPlan = scope == .userInput && config.interruptsOnInput && planning && !takeoverPending
         planning = false
         overlay?.model.cancelPreview()  // nothing previewed runs after a stop
@@ -1510,7 +1542,7 @@ public final class ClientSession {
         guard let scope else { return }
         if interruptPlan || !ids.isEmpty || scope == .escape || !released.isEmpty {
             if scope == .userInput { takeoverPending = true }
-            send(EventType.inputNack, InputNack(scope: scope, cmdIDs: ids, released: released))
+            send(EventType.inputNack, InputNack(scope: scope, cmdIDs: ids, released: released, pause: pause ? true : nil))
             events.log("nack \(scope.rawValue) cmds=\(ids) released=\(released)")
         }
     }

@@ -488,6 +488,7 @@ class Brain:
         self.ax_chain = ax_chain
         self.user_idle = user_idle
         self.confirmed: list[str] = []
+        self.in_flight: str | None = None  # the action line sent and not yet answered
         self.feedback: list[str] = []
         self.transcript: list[str] = []
         self.hints: list[str] = []
@@ -1494,7 +1495,11 @@ class Brain:
             elif refocus_error := await self._still_in_front(cmd):
                 res = ExecResult(cmd, error=refocus_error)
             else:
-                res = await self.executor.execute(cmd, frame)
+                self.in_flight = cmd.as_written
+                try:
+                    res = await self.executor.execute(cmd, frame)
+                finally:
+                    self.in_flight = None
                 if res.error == STOPPED_BEFORE_SEND:
                     self._skip_stopped(cmd, timing, held)
                     return

@@ -104,6 +104,9 @@ public struct InputArbiter: Sendable {
     public var minTravel = 0.0
     private var moves: [(time: Double, x: Double?, y: Double?)] = []
     public private(set) var lastUserInput: Double?
+    /// Last click, key, scroll or drag by the user (not plain motion): taking
+    /// control, which cancels resuming a task the mouse paused.
+    public private(set) var lastDeliberate: Double?
     /// Modifier state from the last untagged `flagsChanged` event that
     /// carried one; nothing held at start.
     public private(set) var lastFlags: UInt64 = 0
@@ -129,6 +132,10 @@ public struct InputArbiter: Sendable {
             let unchanged = f == lastFlags
             lastFlags = f
             if unchanged { return .ignore }
+        }
+        switch e.kind {
+        case .keyDown, .mouseDown, .scroll, .mouseDrag: lastDeliberate = e.time
+        default: break
         }
         if e.kind == .keyDown, e.keyCode == Keys.escapeKeyCode {
             lastUserInput = e.time
@@ -242,5 +249,24 @@ public struct FrameHistory: Sendable {
             if hit { return true }
         }
         return false
+    }
+}
+
+
+/// After a pause by mouse motion: when to ask the brain to resume. Pure, so
+/// tests drive it with made-up times (ClientSession polls it on a timer).
+public struct ResumeWatch: Sendable {
+    public enum Step: Equatable, Sendable { case wait, resume, cancel }
+    public let since: Double
+    public var stillFor = 1.0
+    public var giveUpAfter = 45.0
+    public init(since: Double) { self.since = since }
+
+    /// `lastDeliberate`: the user's last click, key, scroll or drag (they took
+    /// over: cancel). `idle`: seconds since any user input.
+    public func step(now: Double, lastDeliberate: Double?, idle: Double, stopped: Bool) -> Step {
+        if stopped || now - since > giveUpAfter { return .cancel }
+        if let t = lastDeliberate, t > since { return .cancel }
+        return idle >= stillFor ? .resume : .wait
     }
 }
