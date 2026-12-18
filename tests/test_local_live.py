@@ -231,3 +231,61 @@ def test_talk_to_claude_is_ignored():
 def test_without_wake_word_a_sentence_does_not_cancel_running_work():
     s, _, _ = run(["open Notes", "close Safari"])
     assert [t for t, _ in s.started] == ["open Notes"] and s.stops == 0
+
+
+async def _say(agent, quiet_ms):
+    """Speech, then `quiet_ms` of quiet in 100 ms chunks, letting tasks run."""
+    for off in range(0, len(SPEECH), 4800):
+        agent.feed_audio(SPEECH[off : off + 4800])
+        await asyncio.sleep(0)
+    for _ in range(quiet_ms // 100):
+        agent.feed_audio(b"\x00\x00" * 2400)
+        await asyncio.sleep(0.01)
+
+
+def early_run(words, script):
+    s = StubSession()
+    stt = StubSTT(words)
+
+    async def go():
+        agent = LocalLiveAgent(s, silence_ms=750, stt=stt)
+        agent._early_enabled = True
+        await agent.start()
+        await script(agent, s)
+        await asyncio.sleep(0.1)
+        await agent.close()
+        return agent
+
+    return s, asyncio.run(go())
+
+
+def test_a_whole_request_starts_before_the_full_pause():
+    async def script(agent, s):
+        await _say(agent, 600)  # less than the 750 ms pause
+        await asyncio.sleep(0.05)
+        assert s.started == [("open Notes", True)]
+
+    _, agent = early_run(["open Notes"], script)
+    assert agent.early_commits == 1
+
+
+def test_a_request_that_trails_off_waits_for_the_full_pause():
+    async def script(agent, s):
+        await _say(agent, 600)
+        await asyncio.sleep(0.05)
+        assert s.started == []  # "open Chrome and" is not finished
+
+    _, agent = early_run(["open Chrome and", "open Chrome and"], script)
+    assert agent.early_commits == 0
+
+
+def test_going_on_after_an_early_start_plans_the_whole_request_again():
+    async def script(agent, s):
+        await _say(agent, 600)
+        await asyncio.sleep(0.05)
+        await _say(agent, 1000)
+        await asyncio.sleep(0.05)
+
+    s, agent = early_run(["open Chrome", "and search for flights to Delhi"], script)
+    assert s.started == [("open Chrome", True), ("open Chrome and search for flights to Delhi", True)]
+    assert s.stops == 1

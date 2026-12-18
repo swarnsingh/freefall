@@ -30,6 +30,15 @@ ADDRESSED_MIN = 0.8  # offline check: a command, not conversation
 LOCAL_PAUSE_MS = 750
 TRANSCRIBE_TIMEOUT_S = 12.0
 QUEUE_MAX = 3  # sentences waiting for the speech model; older ones are dropped
+# Act before the full pause: once the early transcript of what was said is
+# ready and reads as a whole request, this much quiet ends the sentence
+# instead of LOCAL_PAUSE_MS. A request that trails off ("open Chrome and")
+# keeps the full pause.
+EARLY_COMMIT_MS = 400
+_TRAILING = re.compile(r"(?:\b(?:and|then|or|but|to|for|with|in|on|the|a|an|of|also|plus|from|into)|[,;:])\W*$", re.I)
+# Said right after an early start: the rest of the same request.
+CONTINUE_WINDOW_S = 3.0
+_CONTINUES = re.compile(r"^\W*(?:and|then|also|plus|after\s+that|and\s+then|in|on|with|to|for)\b", re.I)
 
 
 # FREEFALL_LIVE_DEBUG=1 prints audio levels and error types only.
@@ -43,6 +52,7 @@ class _Sentence:
     confirmation: str | None
     pointer: dict | None
     generation: int
+    early_commit: bool = False
 
     def discard(self) -> None:
         if self.early:
@@ -93,6 +103,8 @@ class LocalLiveAgent:
         self.ignored = 0  # sentences without the wake word
         self.requests: list[str] = []  # addressed requests, in order
         self._dbg_t, self._dbg_bytes, self._dbg_peak = time.monotonic(), 0, -120.0
+        self.early_commits = 0
+        self._committed: tuple[float, str] | None = None  # (when, request) of the last early start
         if DEBUG:
             _dbg(f"local Live on: stt={cfg.stt}")
 
@@ -149,6 +161,36 @@ class LocalLiveAgent:
                 return
         if self._early:
             self._early.feed(pcm, self.vad.utterance)
+            self._maybe_commit_early()
+
+    def _maybe_commit_early(self) -> None:
+        """End the sentence now when the early transcript is in, covers all
+        that was said, reads as a whole request, and the speaker has been
+        quiet for EARLY_COMMIT_MS: no need to wait out the full pause."""
+        e = self._early
+        task = e._task if e else None
+        if e is None or task is None or not task.done() or not e._valid or task.cancelled():
+            return
+        if task.exception() is not None or e._silent * 1000 < EARLY_COMMIT_MS * RATE:
+            return
+        text = clean_transcript(task.result() or "")
+        if not text or _TRAILING.search(text):
+            return
+        pcm = self.vad.utterance()
+        if len(pcm) < RATE * 2 * MIN_UTTERANCE_S:
+            return
+        self.vad.flush()
+        self._early = None
+        snapshot = getattr(self.session, "live_pointer", None)
+        sentence = _Sentence(
+            pcm, e, self._confirmation, snapshot() if snapshot else None, self._generation, early_commit=True
+        )
+        if self._queue.qsize() >= QUEUE_MAX:
+            self._queue.get_nowait().discard()
+        self._queue.put_nowait(sentence)
+        self.early_commits += 1
+        if DEBUG:
+            _dbg(f"early start after {e._silent * 1000 // RATE} ms of quiet")
 
     async def _run(self) -> None:
         while not self._closed:
@@ -206,6 +248,27 @@ class LocalLiveAgent:
             self.ignored += 1  # "Hey Claude, ..." is for someone else
             return
         woke = request is not None
+        committed, self._committed = self._committed, None
+        if (
+            committed is not None
+            and time.monotonic() - committed[0] <= CONTINUE_WINDOW_S
+            and s.job is not None
+            and not s.job.done()
+            and (_CONTINUES.match(request or text or "") or (not woke and await self._addressed(text) >= ADDRESSED_MIN))
+            and not (is_wake_stop(request or text or "") or is_stop(request or text or ""))
+        ):
+            # They went on after an early start: one request, planned again
+            # in full (the planner has not acted in this short window).
+            await s.stop(notify=False)
+            request = f"{committed[1]} {request or text}".strip()
+            if s.guard_tripped() or self._closed:
+                return
+            await s.emit("live.transcript", role="user", text=request)
+            s.request_pointer = sentence.pointer
+            await s.start(request, user=True)
+            self.requests.append(request)
+            del self.requests[:-20]
+            return
         if request is None and text and not self.require_wake:
             # No wake word: take it only when the offline check reads it as a
             # command for the computer ("open Notes", "search flights"), not
@@ -233,6 +296,8 @@ class LocalLiveAgent:
             return
         s.request_pointer = sentence.pointer
         await s.start(request, user=True)
+        if sentence.early_commit:
+            self._committed = (time.monotonic(), request)
         self.requests.append(request)
         del self.requests[:-20]
 
