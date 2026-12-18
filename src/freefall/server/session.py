@@ -1131,7 +1131,8 @@ class Session:
             front = self.state.get("frontmost_app")
             app = self.target_app or (front if isinstance(front, str) else None)
             intent = instant.match(
-                text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app
+                text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app,
+                background=(mode or self.mode) == "background",
             )
             if intent is None and user and self.private_capture and (mode or self.mode) != "guide":
                 frame = self.ring.newest()

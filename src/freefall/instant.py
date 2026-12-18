@@ -360,6 +360,7 @@ def match(
     now: float | None = None,
     platform: str | None = None,
     app: str | None = None,
+    background: bool = False,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
 
@@ -437,7 +438,8 @@ def match(
             return Intent("press", keys=_MAC_WINDOW_KEYS[key])
         # "switch to Notes", "go to YouTube": an installed app or a known site
         # only, so "go to the next page" still goes to the model.
-        if sw := re.match(r"^(?:switch|go|jump)\s+(?:back\s+)?to\s+(.+)$", s, re.I):
+        # Background mode never brings an app forward: there a switch is the planner's.
+        if not background and (sw := re.match(r"^(?:switch|go|jump)\s+(?:back\s+)?to\s+(.+)$", s, re.I)):
             target = re.sub(r"^(the|my)\s+", "", sw[1], flags=re.I).strip()
             target = re.sub(r"\s(app|application)$", "", target, flags=re.I).strip()
             low_t = target.lower()

@@ -143,3 +143,8 @@ def test_mac_window_keys_run_without_the_model(said, keys):
 def test_window_keys_and_searches_are_mac_only():
     assert instant.match("minimize this window", platform="windows", app="Google Chrome") is None
     assert instant.match("search google for cats", platform="windows", app="Google Chrome") is None
+
+
+def test_switch_to_is_left_to_the_planner_in_background_mode(monkeypatch):
+    monkeypatch.setattr(instant, "_installed_app", lambda name: True)
+    assert instant.match("switch to Safari", background=True, **MAC) is None
