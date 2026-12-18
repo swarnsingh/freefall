@@ -289,3 +289,43 @@ def test_going_on_after_an_early_start_plans_the_whole_request_again():
     s, agent = early_run(["open Chrome", "and search for flights to Delhi"], script)
     assert s.started == [("open Chrome", True), ("open Chrome and search for flights to Delhi", True)]
     assert s.stops == 1
+
+
+class SteerSession(StubSession):
+    def __init__(self):
+        super().__init__()
+        self.steered = []
+
+    async def steer(self, text):
+        from freefall.server.session import is_steer
+
+        if self.job is None or self.job.done() or not is_steer(text):
+            return False
+        self.steered.append(text)
+        return True
+
+
+def test_a_spoken_update_soon_after_a_request_steers_the_running_task(monkeypatch):
+    s = SteerSession()
+    stt = StubSTT(["open the sales chart", "make it bigger", "open Notes"])
+
+    async def go():
+        agent = LocalLiveAgent(s, silence_ms=300, stt=stt)
+        await agent.start()
+        for _ in range(3):
+            for chunk in (SPEECH, QUIET):
+                for off in range(0, len(chunk), 4800):
+                    agent.feed_audio(chunk[off : off + 4800])
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.1)
+        await agent.close()
+
+    monkeypatch.setattr(LocalLiveAgent, "_addressed", lambda self, text: _async(0.9 if "open" in text else 0.3))
+    asyncio.run(go())
+    assert s.steered == ["make it bigger"]
+    # "open Notes" has no wake word while a task runs: not an update, so ignored as before.
+    assert [t for t, _ in s.started] == ["open the sales chart"]
+
+
+async def _async(value):
+    return value

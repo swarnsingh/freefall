@@ -38,6 +38,9 @@ EARLY_COMMIT_MS = 400
 _TRAILING = re.compile(r"(?:\b(?:and|then|or|but|to|for|with|in|on|the|a|an|of|also|plus|from|into)|[,;:])\W*$", re.I)
 # Said right after an early start: the rest of the same request.
 CONTINUE_WINDOW_S = 3.0
+# Without the wake word, an update ("make it bigger") steers the running task
+# only this soon after the user's last request: later it may be side talk.
+STEER_WINDOW_S = 20.0
 _CONTINUES = re.compile(r"^\W*(?:and|then|also|plus|after\s+that|and\s+then|in|on|with|to|for)\b", re.I)
 
 
@@ -105,6 +108,7 @@ class LocalLiveAgent:
         self._dbg_t, self._dbg_bytes, self._dbg_peak = time.monotonic(), 0, -120.0
         self.early_commits = 0
         self._committed: tuple[float, str] | None = None  # (when, request) of the last early start
+        self._last_request_t = -float("inf")  # when the user's last request started a task here
         if DEBUG:
             _dbg(f"local Live on: stt={cfg.stt}")
 
@@ -215,6 +219,15 @@ class LocalLiveAgent:
             finally:
                 sentence.discard()
 
+    def _steers_running(self, text: str) -> bool:
+        """An update ("make it bigger") to the task the user started here
+        within STEER_WINDOW_S, while it still runs."""
+        from ..server.session import is_steer
+
+        job = getattr(self.session, "job", None)
+        running = job is not None and not job.done()
+        return running and time.monotonic() - self._last_request_t <= STEER_WINDOW_S and is_steer(text)
+
     async def _handle(self, sentence: _Sentence) -> None:
         pcm = sentence.pcm
         if not heard_speech(pcm, RATE):
@@ -275,6 +288,8 @@ class LocalLiveAgent:
             # talk ("I think we should order lunch", "are you listening?").
             if is_stop(text) or is_wake_stop(text) or await self._addressed(text) >= ADDRESSED_MIN:
                 request = text
+            elif self._steers_running(text):
+                request = text  # "make it bigger" right after a request: an update to it
         if request is None:
             self.ignored += 1  # side talk: dropped here, never shown or logged
             return
@@ -283,6 +298,19 @@ class LocalLiveAgent:
             await s.label("Listening")
             return
         if s.job is not None and not s.job.done():
+            steer = getattr(s, "steer", None)
+            recent = time.monotonic() - self._last_request_t <= STEER_WINDOW_S
+            if steer is not None and (
+                woke or recent or _CONTINUES.match(request) or await self._addressed(request) >= ADDRESSED_MIN
+            ):
+                # "keep the chart, but move the legend right": an update to
+                # the running task, planned with what already ran.
+                if await steer(request):
+                    self._committed = None
+                    self._last_request_t = time.monotonic()
+                    self.requests.append(request)
+                    del self.requests[:-20]
+                    return
             if not woke:
                 self.ignored += 1
                 return
@@ -296,6 +324,7 @@ class LocalLiveAgent:
             return
         s.request_pointer = sentence.pointer
         await s.start(request, user=True)
+        self._last_request_t = time.monotonic()
         if sentence.early_commit:
             self._committed = (time.monotonic(), request)
         self.requests.append(request)

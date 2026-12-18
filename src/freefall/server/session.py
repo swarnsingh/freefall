@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import re
 import struct
 import sys
 import time
@@ -53,6 +54,29 @@ RESUMED_NOTE = (
     "The user moved the mouse, which paused you; they have stopped and you are resuming. "
     "The screen may have changed: check the new screenshot and continue the task from where it is now."
 )
+
+
+# Words that make a request an update to the running task, not a new one:
+# "keep the chart, but move the legend right", "actually use the blue one",
+# "no, the second result", "also add a title", "make it bigger".
+STEER = re.compile(
+    r"^\W*(?:keep|but|actually|instead|no\b|nope|not\s+(?:that|this|the)|wait|also|and\s+(?:also|then|make|put|use|change)"
+    r"|make\s+(?:it|that|this|them)|change\s+(?:it|that|this|the)|use\s+(?:the|a|an)\b|rather|only\b|don'?t|do\s+not"
+    r"|the\s+other|try\s+(?:the|again|another)|put\s+(?:it|that|this)|move\s+(?:it|that|this|the)|switch\s+(?:it|that)"
+    r"|skip|leave|undo\s+that|go\s+back\s+and|instead\s+of|in\s+(?:blue|red|green|bold)|bigger|smaller|louder|quieter)",
+    re.I,
+)
+STEER_NOTE = (
+    "The user updated the task while you were working: {update!r}. Follow the update; where it conflicts with "
+    "the earlier plan, the update wins, and drop anything you had planned that it changes. Check the new "
+    "screenshot first."
+)
+
+
+def is_steer(text: str) -> bool:
+    """A follow-up that adjusts the running task rather than starting a new one."""
+    # One word ("no", "wait") is an answer or a pause, not an update.
+    return bool(STEER.match(text or "")) and len(text.split()) >= 2 and len(text) <= 400
 
 
 @dataclass
@@ -711,7 +735,7 @@ class Session:
                 failure = "Heard stop. Could not stop the task."
                 await self.stop()
                 return
-            if not self.guard_tripped():
+            if not self.guard_tripped() and not await self.steer(text):
                 await self.start(text, user=True)  # spoken by the user
         except MissingSTTKey as exc:
             await self.audio_error(
@@ -847,6 +871,8 @@ class Session:
                     await self.heard(d["text"])
                 else:
                     self.request_pointer = _point(d.get("pointer"))
+                    if not replay and await self.steer(d["text"]):
+                        return
                     # Typed by the user, unless it is a History replay: a replayed
                     # title may be model text, so it never becomes a user task.
                     await self.start(d["text"], user=not replay)
@@ -1155,6 +1181,31 @@ class Session:
         if vendor is not None and self.cfg.api_key(vendor) is None:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0], self.platform)
+
+    async def steer(self, text: str) -> bool:
+        """When a task is running and `text` reads as an update to it, stop
+        the queued lines, then plan the same task again with the update and
+        what already ran. True when handled; False: treat `text` as usual."""
+        if not (self.job and not self.job.done()) or self.current is None or not is_steer(text):
+            return False
+        key = self.current
+        task = self.tasks.get(key)
+        if task is None:
+            return False
+        progress = self.progress_note()
+        user = key in self.user_tasks
+        await self.stop(notify=False)
+        note = STEER_NOTE.format(update=text.strip())
+        done, unsure = progress or ([], None)
+        if done:
+            note += " Already done (do not repeat these): " + " | ".join(done[-8:]) + "."
+        if unsure:
+            note += f" Unknown whether this last action took effect: {unsure}."
+        self.draw_notes = (self.draw_notes + [note])[-4:]
+        # The task keeps its title; the planner gets the update as a hint.
+        await self.emit("live.transcript", role="user", text=text.strip())
+        await self.start(task.title, key=key, user=user)
+        return True
 
     def progress_note(self) -> tuple[list[str], str | None] | None:
         """The running task's action lines that ran, and the one in flight."""
