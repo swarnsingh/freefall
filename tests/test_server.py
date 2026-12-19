@@ -354,6 +354,21 @@ def test_http_auth(monkeypatch):
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("token", ["short", "x" * 31, "a" * 20 + " " + "b" * 20, "é" * 40])
+def test_http_refuses_a_weak_token(monkeypatch, token):
+    monkeypatch.setenv("FREEFALL_MCP_TOKEN", token)
+    with pytest.raises(ValueError, match="FREEFALL_MCP_TOKEN"):
+        build(http=True).streamable_http_app()
+
+
+@pytest.mark.parametrize("where", ["0.0.0.0:8766", "192.168.1.5:8766", "localhost:8766"])
+def test_http_listens_on_loopback_only(where):
+    from freefall.mcp import run
+
+    with pytest.raises(ValueError, match="127.0.0.1"):
+        run(where)
+
+
 def test_sdk_tools():
     async def run():
         async with (
