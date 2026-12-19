@@ -77,6 +77,28 @@ _SEARCH_SPELLING = re.compile(
 )
 
 
+def screen_signature(frame) -> bytes | None:
+    """A 32x32 grey thumbnail of a frame, for 'is this the same screen?'. A
+    blinking caret or a JPEG re-encode barely moves it; new content does."""
+    jpeg = getattr(frame, "jpeg", None)
+    if not isinstance(jpeg, (bytes, bytearray)) or not jpeg:
+        return None
+    try:
+        from io import BytesIO
+
+        from PIL import Image
+
+        with Image.open(BytesIO(jpeg)) as im:
+            return im.convert("L").resize((32, 32)).tobytes()
+    except Exception:
+        return None
+
+
+def same_screen(a: bytes, b: bytes, tolerance: float = 3.0) -> bool:
+    """Mean grey-level difference under `tolerance` (0..255)."""
+    return len(a) == len(b) and sum(abs(x - y) for x, y in zip(a, b)) / len(a) < tolerance
+
+
 def planner_task(task: str) -> str:
     """Drop an exact spelling echo from an unquoted search instruction."""
     match = _SEARCH_SPELLING.fullmatch(task.strip())
@@ -564,6 +586,7 @@ class Brain:
         # is the model's prose, and one action has many spellings of it.
         self._turn_keys: list[str] = []
         self._prev_keys: list[str] = []
+        self._prev_end: bytes | None = None  # how the screen looked after the last acting turn
         self._repeat_streak = 0
         self._refused_streak = 0  # turns in a row that ran nothing because every line was refused
         self.replans_skipped = 0  # stale-plan checks the element table answered without a frame upload
@@ -2245,11 +2268,17 @@ class Brain:
         # Counted, not timed: a changed frame pushed during the turn can carry
         # the same clock reading as the turn's start where the clock is coarse.
         moved = changes0 is not None and getattr(self.ring, "changes", changes0) > changes0
-        if self._turn_keys == self._prev_keys and not moved:
+        end = screen_signature(self.ring.newest())
+        # The same actions ending on the same screen as last time made no
+        # progress, even when the screen changed on the way (Calculator: AC,
+        # 1, 2, x, 4, 3, = ends on the same wrong 516 every turn).
+        same_end = end is not None and self._prev_end is not None and same_screen(end, self._prev_end)
+        if self._turn_keys == self._prev_keys and (not moved or same_end):
             self._repeat_streak += 1
         else:
             self._repeat_streak = 0
         self._prev_keys = list(self._turn_keys)
+        self._prev_end = end
         if len(self._repeat_blocked) == len(acts):
             result.status = "stuck"
             result.error = ("skipped a third attempt at the same actions: " + "; ".join(self._repeat_blocked))[:300]

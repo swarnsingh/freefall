@@ -106,3 +106,49 @@ def test_app_skips_just_the_repeated_line_and_finishes_the_check(rest):
             await s.close()
 
     asyncio.run(run())
+
+
+def _jpeg(shade):
+    from io import BytesIO
+
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (320, 208), (shade, shade, shade)).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def _screen_after(brain, picture):
+    """After each action a changed, real JPEG frame arrives: picture(cmd, turn)."""
+    from test_brain import DISPLAY
+
+    run = brain.executor.execute
+    turn = {"n": 0}
+
+    async def execute(cmd, frame):
+        res = await run(cmd, frame)
+        brain.ring.push(Frame(picture(cmd, turn["n"]), 1280, 831, brain.ring.newest().t, display=DISPLAY))
+        if cmd.raw.startswith("click 20 20"):
+            turn["n"] += 1
+        return res
+
+    brain.executor.execute = execute
+
+
+def test_the_same_actions_ending_on_the_same_screen_are_stuck_even_if_it_moved_on_the_way():
+    """Calculator: AC, 1, 2, x, 4, 3, = changes the display on every press but
+    ends on the same wrong result each turn. That is no progress."""
+    pair = "click 1 1\nclick 20 20\n"
+    brain, provider, backend, _ = _live(pair, max_turns=6)
+    _screen_after(brain, lambda cmd, n: _jpeg(40) if cmd.raw.startswith("click 1 1") else _jpeg(200))
+    result = asyncio.run(brain.run("calculate 12 times 34"))
+    assert result.status == "stuck" and result.turns == 3 and _clicks(backend) == 4
+    assert "exactly the same actions" in provider.calls[2]["messages"][1].content
+
+
+def test_the_same_actions_reaching_a_new_screen_each_turn_keep_going():
+    pair = "click 1 1\nclick 20 20\n"
+    brain, _, backend, _ = _live(pair, max_turns=4)
+    _screen_after(brain, lambda cmd, n: _jpeg(40) if cmd.raw.startswith("click 1 1") else _jpeg(90 + 40 * n))
+    result = asyncio.run(brain.run("finish the setup wizard"))
+    assert result.status == "max_turns" and _clicks(backend) == 8
