@@ -294,6 +294,12 @@ class WireSink(Executor):
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
             # The brain refuses these first; this holds even if a caller skips it.
             return ExecResult(cmd, error="guide_mode: Guide never acts")
+        hold = getattr(s, "voice_hold_wait", None)
+        if hold is not None and cmd.verb not in ("say", "task") and await hold():
+            # The user talked over the task (barge-in): after the wait, a stop
+            # or an update may have landed. Then this line is not sent.
+            if self.stopping():
+                return ExecResult(cmd, error=STOPPED_BEFORE_SEND)
         if cmd.verb == "say":
             await s.emit("say", text=cmd.args["text"])
         if cmd.verb == "task":

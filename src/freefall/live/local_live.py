@@ -145,6 +145,7 @@ class LocalLiveAgent:
         for ev in self.vad.feed(pcm, emit_speech=False):
             if ev.kind == "start":
                 self._confirmation = getattr(self.session, "voice_confirm", None)
+                self._hold(True)  # barge-in: a running task waits while they talk
                 if self._early_enabled and self._queue.empty():
                     self._early = EarlyTranscriber(self._stt, RATE, noise_db=self.vad.noise_db)
                 return
@@ -158,6 +159,7 @@ class LocalLiveAgent:
                 )
                 if len(ev.pcm) < RATE * 2 * MIN_UTTERANCE_S:
                     sentence.discard()
+                    self._hold(False)  # a cough or a click: carry on
                     return
                 if self._queue.qsize() >= QUEUE_MAX:
                     self._queue.get_nowait().discard()
@@ -218,6 +220,16 @@ class LocalLiveAgent:
                         pass
             finally:
                 sentence.discard()
+                if self._queue.empty() and not self.vad._active:
+                    self._hold(False)  # handled: the task goes on, or a stop/update took over
+
+    def _hold(self, on: bool) -> None:
+        hold = getattr(self.session, "voice_hold", None)
+        if hold is not None:
+            try:
+                hold(on)
+            except Exception:
+                pass
 
     def _steers_running(self, text: str) -> bool:
         """An update ("make it bigger") to the task the user started here
@@ -340,6 +352,7 @@ class LocalLiveAgent:
         self.vad.flush()
         while not self._queue.empty():
             self._queue.get_nowait().discard()
+        self._hold(False)
         return []
 
     async def close(self) -> None:

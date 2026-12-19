@@ -50,6 +50,9 @@ OVERLAY_CHARS = 40  # the app's overlay label (CompanionNotice.limit)
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
 RESUME_WINDOW_S = 60.0  # a paused task resumes only this soon after the pause
+# Barge-in: while the user talks over a running task, its next action waits
+# until what they said is understood (stop, update, or side talk), never longer.
+VOICE_HOLD_MAX_S = 6.0
 RESUMED_NOTE = (
     "The user moved the mouse, which paused you; they have stopped and you are resuming. "
     "The screen may have changed: check the new screenshot and continue the task from where it is now."
@@ -426,6 +429,10 @@ class Session:
         # (task id, when) of the task the user paused by moving the mouse; the
         # app asks to resume it once the pointer is still (task.resume).
         self.paused_by_move: PausedTask | None = None
+        self._voice_hold_until: float | None = None  # barge-in: actions wait until then
+        self._voice_free = asyncio.Event()
+        self._voice_free.set()
+        self.voice_holds = 0  # actions that waited for the user to finish talking
         self.guard_refresh = None
         self.guard_stopped = False
         # The user's local memory (recent tasks, stated preferences), sent by
@@ -1207,6 +1214,33 @@ class Session:
         await self.start(task.title, key=key, user=user)
         return True
 
+    def voice_hold(self, on: bool) -> None:
+        """Barge-in. on: the user started talking while a task runs, so its
+        next action waits (at most VOICE_HOLD_MAX_S). off: what they said was
+        handled (a stop, an update, or side talk the task ignores)."""
+        if on and self.job is not None and not self.job.done():
+            self._voice_hold_until = time.monotonic() + VOICE_HOLD_MAX_S
+            self._voice_free.clear()
+        elif not on:
+            self._voice_hold_until = None
+            self._voice_free.set()
+
+    async def voice_hold_wait(self) -> bool:
+        """Wait out a barge-in hold before an action is sent. True if it waited."""
+        until = self._voice_hold_until
+        if until is None or self._voice_free.is_set():
+            return False
+        self.voice_holds += 1
+        with suppress(Exception):
+            await self.label("Listening")
+        try:
+            async with asyncio.timeout(max(0.0, until - time.monotonic())):
+                await self._voice_free.wait()
+        except TimeoutError:
+            if self._voice_hold_until == until:
+                self.voice_hold(False)  # never block for longer than the cap
+        return True
+
     def progress_note(self) -> tuple[list[str], str | None] | None:
         """The running task's action lines that ran, and the one in flight."""
         b = self.planning
@@ -1221,6 +1255,7 @@ class Session:
         remember them. Live delegation, MCP clients and model-added tasks are not."""
         self.idle()
         self.paused_by_move = None  # a new task: the earlier pause never resumes
+        self.voice_hold(False)
         if not text.strip():
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
@@ -1860,6 +1895,7 @@ class Session:
 
     async def stop(self, notify=True):
         self.paused_by_move = None  # any stop forgets a pause (a mouse pause sets it again after)
+        self.voice_hold(False)
         self.stopping = True
         try:
             cancelled = []

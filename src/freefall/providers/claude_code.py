@@ -168,7 +168,8 @@ async def _end(proc: asyncio.subprocess.Process) -> None:
         if proc.stdin and not proc.stdin.is_closing():
             proc.stdin.close()
     try:
-        await asyncio.wait_for(proc.wait(), 2)
+        async with asyncio.timeout(2):  # not wait_for: see tests/test_no_wait_for.py
+            await proc.wait()
     except (TimeoutError, asyncio.TimeoutError):
         with contextlib.suppress(ProcessLookupError):
             proc.kill()
@@ -238,14 +239,16 @@ class ClaudeCodeProvider:
             while True:
                 try:
                     timeout = None if got_text else FIRST_TEXT_TIMEOUT_S
-                    line = await asyncio.wait_for(proc.stdout.readline(), timeout)
+                    async with asyncio.timeout(timeout):
+                        line = await proc.stdout.readline()
                 except (TimeoutError, asyncio.TimeoutError) as exc:
                     raise ProviderError("Claude Code did not answer in time", status=504) from exc
                 if not line:
                     err = b""
                     if proc.stderr is not None:
                         with contextlib.suppress(Exception):
-                            err = await asyncio.wait_for(proc.stderr.read(2000), 1)
+                            async with asyncio.timeout(1):
+                                err = await proc.stderr.read(2000)
                     hint = SIGN_IN_HINT if b"login" in err.lower() or b"auth" in err.lower() else ""
                     raise ProviderError(f"Claude Code ended without an answer. {hint}".strip())
                 try:
