@@ -228,9 +228,11 @@ def test_talk_to_claude_is_ignored():
     assert s.started == []
 
 
-def test_without_wake_word_a_sentence_does_not_cancel_running_work():
+def test_without_wake_word_a_new_command_replaces_running_work():
+    # The user never waits on a task that is stuck: a command for the
+    # computer takes over at once (side talk is still dropped, see above).
     s, _, _ = run(["open Notes", "close Safari"])
-    assert [t for t, _ in s.started] == ["open Notes"] and s.stops == 0
+    assert [t for t, _ in s.started] == ["open Notes", "close Safari"] and s.stops == 1
 
 
 async def _say(agent, quiet_ms):
@@ -323,8 +325,8 @@ def test_a_spoken_update_soon_after_a_request_steers_the_running_task(monkeypatc
     monkeypatch.setattr(LocalLiveAgent, "_addressed", lambda self, text: _async(0.9 if "open" in text else 0.3))
     asyncio.run(go())
     assert s.steered == ["make it bigger"]
-    # "open Notes" has no wake word while a task runs: not an update, so ignored as before.
-    assert [t for t, _ in s.started] == ["open the sales chart"]
+    # "open Notes" is not an update but a new command: it replaces the task.
+    assert [t for t, _ in s.started] == ["open the sales chart", "open Notes"]
 
 
 async def _async(value):

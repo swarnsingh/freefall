@@ -642,6 +642,6 @@ def test_claude_plan_limit_falls_back_before_any_command():
 
     brain.provider = Claude()
     result = asyncio.run(brain.run("test"))
-    assert result.status == "done"
+    assert result.status == "done" and result.fell_back_from == "Claude"
     assert brain.provider is terra
     assert len(terra.calls) == 1

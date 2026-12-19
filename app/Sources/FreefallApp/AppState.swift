@@ -245,6 +245,8 @@ final class AppState: ObservableObject {
     /// Live was asked for, but its company is not accepted yet: the
     /// disclosure names it, and accepting turns Live on.
     @Published var wantsLive = false
+    /// Live was on when the connection to the brain dropped: the reconnect turns it back on.
+    var liveBeforeDrop = false
     private var autoLiveTried = false
     /// Who receives data right now (with the Live model while Live is on or asked for).
     var shownRecipients: [String] { recipients(includeLive: live || wantsLive) }
@@ -1021,11 +1023,17 @@ final class AppState: ObservableObject {
                 self.reconnectAttempt = 0
                 self.notify(.reconnected, state: .done)
             }
-            // A reconnect keeps Live on, unless the voice now stays on this Mac.
-            if self.live && (LiveProviders.isLocal(self.liveProvider) || (!self.voiceKeptLocal && !self.voiceStaysLocal)) {
+            // A reconnect keeps Live on, unless the voice now stays on this Mac;
+            // Live that the drop closed comes back on (a restarted brain).
+            let allowed = LiveProviders.isLocal(self.liveProvider) || (!self.voiceKeptLocal && !self.voiceStaysLocal)
+            let resume = LiveResume.afterReconnect(liveNow: self.live, onBeforeDrop: self.liveBeforeDrop, allowed: allowed)
+            self.liveBeforeDrop = false
+            if resume == .keep {
                 s.startLive(provider: LiveProviders.forApp(self.liveProvider))
-            } else if self.live {
+            } else if resume == .off {
                 self.endLive(notify: false)
+            } else if resume == .resume {
+                self.setLive(true)
             } else if !self.autoLiveTried, LiveProviders.isLocal(self.liveProvider), self.defaults.bool(forKey: "liveOn") {
                 // Local Live was on when Freefall last quit: turn it back on.
                 self.autoLiveTried = true
@@ -1041,7 +1049,10 @@ final class AppState: ObservableObject {
             let lost = self.status == .connected || self.reconnectAttempt > 0
             self.status = .unreachable(why)
             self.failPending(why)
-            if self.live { self.endLive(notify: false) }
+            if self.live {
+                self.liveBeforeDrop = lost  // back on when the session returns
+                self.endLive(notify: false)
+            }
             if lost { self.recover(after: why) }
         }
         s.events.liveState = { [weak self, weak s] l in
@@ -1356,6 +1367,7 @@ final class AppState: ObservableObject {
     /// Live on: the mic streams continuously to the live model, which watches
     /// the screen and acts through the same safety gate and modes.
     func setLive(_ on: Bool) {
+        if !on { liveBeforeDrop = false }  // turned off by hand: a reconnect keeps it off
         if on == live { return }
         // Remembered for the next launch (local Live only starts by itself).
         defaults.set(on, forKey: "liveOn")

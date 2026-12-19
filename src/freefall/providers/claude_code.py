@@ -196,6 +196,9 @@ class ClaudeCodeProvider:
         self.model = model or DEFAULT_MODEL
         self.name = f"claude-code:{self.model}"
         self.timing = StreamTiming()
+        # No command by then: the planner drops this reply and plans the turn
+        # once more (brain/loop.py PlannerStalled) instead of sitting there.
+        self.first_command_timeout_s = 25.0
         self._binary: str | None = None
 
     def _bin(self) -> str:

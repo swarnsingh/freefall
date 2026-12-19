@@ -395,6 +395,9 @@ class RunResult:
     # call itself failed (bad key, rate limit, network, a reply that could not
     # be read); "" for any other failure.
     failed_model: str = ""
+    # The planner it switched from when that one ran out of plan usage
+    # ("Claude"): the failure message names both when the fallback fails too.
+    fell_back_from: str = ""
 
 
 class Printer:
@@ -2779,6 +2782,7 @@ class Brain:
                     and self._turn_commands == 0 and not self._stopping() and not self.gate.held
                 ):
                     self.provider = fallback()
+                    result.fell_back_from = "Claude"
                     self._log("planner_fallback", turn=turn, provider=self.provider.name, reason="Claude plan limit")
                     self.feedback = feedback_before + list(self.feedback)
                     self.extra_images = images_before + self.extra_images

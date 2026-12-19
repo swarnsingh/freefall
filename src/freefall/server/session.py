@@ -257,13 +257,35 @@ def timed_out(text: str) -> bool:
     return "Timeout" in text or "timed out" in text or "time limit" in text
 
 
+_LIMIT = re.compile(r"hit your (?:usage )?limit|usage limit|plan limit|subscription limit", re.I)
+_RETRY_AT = re.compile(
+    r"(?:try again (?:at|after)[^.]*?|resets (?:at )?)(\d{1,2}:\d{2}\s*(?:[AP]M)?|\d{1,2}\s*[AP]M)\b", re.I
+)
+
+
+def usage_limit_message(result, reason: str) -> str:
+    """A planner out of plan usage, in plain words: which ones, and when to
+    try again when the error says. "" when it is not a usage limit."""
+    if not _LIMIT.search(reason):
+        return ""
+    model = (getattr(result, "failed_model", "") or "").lower()
+    name = "ChatGPT" if model.startswith(("chatgpt", "codex", "openai")) else "Claude" if "claude" in model else "The model"
+    before = getattr(result, "fell_back_from", "")
+    who = f"{before} and {name} are" if before and before != name else f"{name} is"
+    when = _RETRY_AT.search(reason)
+    tail = f" Try again after {when.group(1).strip()}." if when else " Try again later."
+    return f"{who} out of usage for now.{tail} Quick commands still work."
+
+
 def failure_message(result) -> str:
     """What the user sees when a planned task ends without `done`: the
     status in plain words, plus the error when there is one (keys scrubbed,
     one line). "without verification" is kept for a model that said done
     without the screen showing it."""
     reason = " ".join(redact(result.error or "").split())
-    if result.status == "error":
+    if result.status == "error" and (limit := usage_limit_message(result, reason)):
+        text = limit
+    elif result.status == "error":
         model = getattr(result, "failed_model", "")
         if model:
             text = f"Model call failed ({model})" + (f": {reason}" if reason else "")
@@ -753,7 +775,7 @@ class Session:
                 await self.stop()
                 return
             if not self.guard_tripped() and not await self.steer(text):
-                await self.start(text, user=True)  # spoken by the user
+                await self.start_now(text)  # spoken by the user
         except MissingSTTKey as exc:
             await self.audio_error(
                 _fit(
@@ -892,7 +914,10 @@ class Session:
                         return
                     # Typed by the user, unless it is a History replay: a replayed
                     # title may be model text, so it never becomes a user task.
-                    await self.start(d["text"], user=not replay)
+                    if replay:
+                        await self.start(d["text"], user=False)
+                    else:
+                        await self.start_now(d["text"])
             case "client.state":
                 held = d.get("held", [])
                 if not isinstance(held, list) or not all(isinstance(k, str) for k in held):
@@ -1198,6 +1223,14 @@ class Session:
         if vendor is not None and self.cfg.api_key(vendor) is None:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0], self.platform)
+
+    async def start_now(self, text: str) -> None:
+        """A new command from the user (typed or spoken) that is not an update
+        to the running task: it replaces that task at once instead of being
+        refused as busy, so the user never waits on a stuck task."""
+        if self.turn_busy() and not self.stopping and text.strip():
+            await self.stop(notify=False)
+        await self.start(text, user=True)
 
     async def steer(self, text: str) -> bool:
         """When a task is running and `text` reads as an update to it, stop

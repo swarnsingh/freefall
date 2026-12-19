@@ -75,9 +75,12 @@ public struct CompanionNotice: Equatable, Sendable {
     static let quotaStep = "Wait a minute or pick another model."
     static let slowStep = "Try again, or pick a faster model."
     static let networkStep = "Check your connection or proxy, then try again."
+    static let usageStep = "Try again after the usage resets; quick commands still work."
 
     static func modelProblem(_ lower: String) -> (short: String, step: String)? {
-        if lower.contains("401") || lower.contains("403") || lower.contains("api key") || lower.contains("unauthorized") {
+        if lower.contains("out of usage") || lower.contains("usage limit") || lower.contains("plan limit") {
+            return ("Out of model usage for now", usageStep)
+        } else if lower.contains("401") || lower.contains("403") || lower.contains("api key") || lower.contains("unauthorized") {
             return ("The model refused the key", keyStep)
         } else if lower.contains("429") || lower.contains("quota") || lower.contains("rate limit") {
             return ("The model is busy or out of quota", quotaStep)
@@ -96,7 +99,7 @@ public struct CompanionNotice: Equatable, Sendable {
                      "audio", "audio_busy", "audio_empty", "capture_start"]
         guard !named.contains(code), let step = modelProblem(full.lowercased())?.step else { return full }
         let known = [keyStep, quotaStep, slowStep, networkStep, "Re-enter the key", "Wait a minute",
-                     "Try again in a minute", "Check your connection"]
+                     "Try again in a minute", "Check your connection", "Try again after", "Try again later"]
         if known.contains(where: { full.contains($0) }) { return full }
         return full + (full.hasSuffix(".") ? " " : ". ") + step
     }

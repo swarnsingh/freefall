@@ -273,6 +273,7 @@ class LocalLiveAgent:
             self.ignored += 1  # "Hey Claude, ..." is for someone else
             return
         woke = request is not None
+        commanded = False  # a command for the computer, said without the wake word
         committed, self._committed = self._committed, None
         if (
             committed is not None
@@ -300,6 +301,7 @@ class LocalLiveAgent:
             # talk ("I think we should order lunch", "are you listening?").
             if is_stop(text) or is_wake_stop(text) or await self._addressed(text) >= ADDRESSED_MIN:
                 request = text
+                commanded = True
             elif self._steers_running(text):
                 request = text  # "make it bigger" right after a request: an update to it
         if request is None:
@@ -323,10 +325,11 @@ class LocalLiveAgent:
                     self.requests.append(request)
                     del self.requests[:-20]
                     return
-            if not woke:
+            if not (woke or commanded):
                 self.ignored += 1
                 return
-            # Only a deliberate, addressed request supersedes active work.
+            # A new command replaces the running task at once: the user never
+            # waits on a task that is stuck or no longer wanted.
             await s.stop(notify=False)
         if s.guard_tripped() or self._closed:
             return
