@@ -13,7 +13,7 @@ from PIL import Image
 from .. import draw, instant
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
-from ..brain.loop import STOPPED_BEFORE_SEND, Brain
+from ..brain.loop import STOPPED_BEFORE_SEND, TEXT_ROLES, Brain
 from ..clock import ActionTiming
 from ..commands import (
     NORM1000,
@@ -29,7 +29,15 @@ from ..elements import MAX_ELEMENTS, _clean_text, parse_table
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
 from ..safety.clipboard import local_clipboard
-from ..safety.gate import MODIFIER_KEYS, SafetyGate, Verdict, _unside
+from ..safety.gate import (
+    MODIFIER_KEYS,
+    SafetyGate,
+    Verdict,
+    _unside,
+    has_line_break,
+    leaves_field_at,
+    search_or_address_field,
+)
 from ..tasks.routines import Recording
 
 
@@ -148,8 +156,47 @@ OPENED_WINDOW_VIEWS = ("shown", "covered", "other_display", "off_screen")
 # With confirmations off, a risky line (send, delete, pay) waits this long,
 # cancellable, before it runs.
 RISKY_COUNTDOWN_S = 3.0
+# A focus report read after the line that moved focus, arriving this long
+# after it, settles typing or Return that would otherwise ask (unknown focus).
+FOCUS_LAG_S = 0.5
 # Seconds between actions for each action speed (Settings > Safety).
 ACTION_GAP = {"deliberate": 0.5}
+
+
+def reported_focus(s, lag=None):
+    """The focused element of the target app (the frontmost app without
+    one) from the client's last client.state `ax_focus`: {role, title,
+    context?}, where context is the title and text of the dialog around
+    it. Untrusted app text, read only by the safety gate.
+
+    None when the report may predate the last line that moved focus.
+    `after_cmd` names the last command the client had run when it started
+    reading focus; a focus-moving line with a later id makes the report
+    stale however recently it arrived (a slow read reports old focus).
+    A report without `after_cmd` counts only before any line moved focus.
+    Also, a report counts only once it arrived FOCUS_REPORT_LAG_S after
+    that line ran."""
+    lag = FOCUS_REPORT_LAG_S if lag is None else lag
+    if getattr(s, "state_t", 0.0) < getattr(s, "focus_moved_t", 0.0) + lag:
+        return None
+    f = s.state.get("ax_focus")
+    if not isinstance(f, dict):
+        return None
+    after = _cmd_serial(f.get("after_cmd"))
+    if after < getattr(s, "focus_moved_serial", 0) or after > s.serial:
+        # Older than the last focus move, or naming a command this
+        # session never sent (c_999999999999): not a report to trust.
+        return None
+    role, title, context = (_clean_text(f.get(k)) for k in ("role", "title", "context"))
+    if not role:
+        return None
+    el = {"role": role[:64]}
+    if title:
+        el["title"] = title
+    if context:
+        el["dialog"] = context
+    return el
+
 
 
 class WireGate(SafetyGate):
@@ -229,6 +276,15 @@ class WireGate(SafetyGate):
     async def finalize(self, cmd, v):
         v = self.ordered_verdict(cmd, v)
         s = self.s
+        want = self.focus_that_would_do(cmd, v)
+        if want is not None:
+            # Typing or Return right after a click or Cmd+L, before this
+            # turn's table could name what got focus: the client reports
+            # focus once that line has run. A text input (for text) or a
+            # search or address bar (for Return) there is no reason to ask.
+            el = await self.reported_focus_wait(want)
+            if el is not None:
+                v = Verdict("allow", f"focus is {el['role']} (reported after the last line)", v.risk, v.decision_ms, v.backend)
         await s.emit(
             "computer.safety.finished",
             cmd_id=s.cmd_id,
@@ -240,6 +296,38 @@ class WireGate(SafetyGate):
         if v.action == "allow" and v.countdown and self.live and s.mode != "guide":
             await self.countdown(cmd, v)
         return v
+
+    def focus_that_would_do(self, cmd, v):
+        """For a line asked about only because focus was unknown: a test the
+        reported focus must pass for it to run without asking, else None.
+        Plain text (no line break, Tab or Escape): any text input. A plain
+        Return (Shift at most): a search or address bar, where it loads."""
+        if v.action != "confirm" or v.reason != "the focused element is unknown" or not self.live:
+            return None
+        if v.risk is None or v.risk >= self.threshold:
+            return None
+        if cmd.verb == "type":
+            text = cmd.args.get("text", "")
+            if not has_line_break(text) and leaves_field_at(text) < 0:
+                return lambda el: el.get("role") in TEXT_ROLES
+        elif cmd.verb == "press" and set(cmd.args["keys"]) <= {"return", "shift"} and not self.held_keys():
+            return search_or_address_field
+        return None
+
+    async def reported_focus_wait(self, want, wait_s=None):
+        """The focused element the client reports once the last focus-moving
+        line ran, if it passes `want`; waits (bounded) for that report. The
+        report must say it was read after that line (after_cmd); FOCUS_LAG_S
+        of settling is enough for it, not the full FOCUS_REPORT_LAG_S the
+        gate's own focus checks wait for."""
+        deadline = time.monotonic() + (FOCUS_REPORT_LAG_S + 0.6 if wait_s is None else wait_s)
+        while True:
+            el = reported_focus(self.s, lag=FOCUS_LAG_S)
+            if el is not None:
+                return el if want(el) else None
+            if time.monotonic() >= deadline:
+                return None
+            await asyncio.sleep(0.1)
 
     async def countdown(self, cmd, v):
         """Confirmations are off, so a risky line is not asked about: it runs
@@ -598,38 +686,9 @@ class SessionBrain(Brain):
         s.focus_moved_serial = s.serial
 
     def client_focus(self):
-        """The focused element of the target app (the frontmost app without
-        one) from the client's last client.state `ax_focus`: {role, title,
-        context?}, where context is the title and text of the dialog around
-        it. Untrusted app text, read only by the safety gate.
-
-        None when the report may predate the last line that moved focus.
-        `after_cmd` names the last command the client had run when it started
-        reading focus; a focus-moving line with a later id makes the report
-        stale however recently it arrived (a slow read reports old focus).
-        A report without `after_cmd` counts only before any line moved focus.
-        Also, a report counts only once it arrived FOCUS_REPORT_LAG_S after
-        that line ran."""
-        s = self.executor.s
-        if getattr(s, "state_t", 0.0) < getattr(s, "focus_moved_t", 0.0) + FOCUS_REPORT_LAG_S:
-            return None
-        f = s.state.get("ax_focus")
-        if not isinstance(f, dict):
-            return None
-        after = _cmd_serial(f.get("after_cmd"))
-        if after < getattr(s, "focus_moved_serial", 0) or after > s.serial:
-            # Older than the last focus move, or naming a command this
-            # session never sent (c_999999999999): not a report to trust.
-            return None
-        role, title, context = (_clean_text(f.get(k)) for k in ("role", "title", "context"))
-        if not role:
-            return None
-        el = {"role": role[:64]}
-        if title:
-            el["title"] = title
-        if context:
-            el["dialog"] = context
-        return el
+        """The focused element of the target app from the client's last
+        client.state `ax_focus` (see reported_focus)."""
+        return reported_focus(self.executor.s)
 
     async def _dispatch(self, cmd, timing, frame, assessment=None, plan=None):
         if cmd.verb == "point" or self.refuses(cmd):

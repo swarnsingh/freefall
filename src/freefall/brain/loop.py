@@ -932,6 +932,13 @@ class Brain:
         ]
         return min(hits, key=lambda h: (h[0], h[1]))[2] if hits else None
 
+    def _names(self, cmd: Command) -> str:
+        """` [button "4"]` for a `#N` line: the planner reads what it really
+        pressed next turn, so `press #12` meant as 3 shows as the 4 it was
+        (Calculator, live)."""
+        el = cmd.args.get("element") if cmd.verb in ("el_press", "el_type", "el_focus") else None
+        return f" [{element_describe(el)}]" if isinstance(el, dict) and element_describe(el) else ""
+
     def _under(self, cmd: Command) -> str:
         """For a pixel click, the smallest element of this turn's table under
         the point (`button "Delete selected"`); "" when there is no table, no
@@ -1574,7 +1581,7 @@ class Brain:
             status = "ok, simulated"
         if verdict.action == "confirm":
             status += ", would ask user" if self.cfg.dry_run else ""
-        self.confirmed.append(f"{cmd.as_written} ({status})")
+        self.confirmed.append(f"{cmd.as_written}{self._names(cmd)} ({status})")
         self._report(cmd, res.events, verdict, timing)
         if cmd.verb == "note" and res.error is None:
             self.tasks.note_for(note_task_id, cmd.args["text"])

@@ -1453,7 +1453,8 @@ SINGLE_LINE_ROLES = {"AXTextField", "AXSearchField", "AXComboBox", "field", "com
 # fields): Safari's and Firefox's identifiers, the Chromium browsers' name,
 # and Firefox's placeholder. Compared lowercase.
 ADDRESS_BAR_IDS = frozenset({"web_browser_address_and_search_field", "urlbar-input"})
-ADDRESS_BAR_NAMES = frozenset({"address and search bar", "search or enter address"})
+# "smart search field": Safari's address bar as its focus report names it.
+ADDRESS_BAR_NAMES = frozenset({"address and search bar", "search or enter address", "smart search field"})
 
 
 def presses_return(cmd: Command) -> bool:
