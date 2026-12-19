@@ -4,6 +4,7 @@ import asyncio
 import base64
 import math
 import os
+import time
 import uuid
 from contextlib import suppress
 from io import BytesIO
@@ -135,6 +136,8 @@ OPENED_WINDOW_VIEWS = ("shown", "covered", "other_display", "off_screen")
 # With confirmations off, a risky line (send, delete, pay) waits this long,
 # cancellable, before it runs.
 RISKY_COUNTDOWN_S = 3.0
+# Seconds between actions for each action speed (Settings > Safety).
+ACTION_GAP = {"deliberate": 0.5}
 
 
 class WireGate(SafetyGate):
@@ -305,6 +308,7 @@ class WireSink(Executor):
         # last await before a line is posted.
         self.stopping = lambda: False
         self.releasing = lambda: False
+        self.last_action_t: float | None = None  # for the deliberate speed's gap
 
     async def execute(self, cmd, frame):
         s = self.s
@@ -319,6 +323,16 @@ class WireSink(Executor):
             # or an update may have landed. Then this line is not sent.
             if self.stopping():
                 return ExecResult(cmd, error=STOPPED_BEFORE_SEND)
+        gap = ACTION_GAP.get(getattr(s, "action_speed", "balanced"), 0.0)
+        if gap and cmd.verb not in ("say", "task", "wait", "inspect") and self.last_action_t is not None:
+            # Deliberate speed: actions are spaced so the user can follow.
+            left = gap - (time.monotonic() - self.last_action_t)
+            if left > 0:
+                await asyncio.sleep(left)
+                if self.stopping():
+                    return ExecResult(cmd, error=STOPPED_BEFORE_SEND)
+        if cmd.verb not in ("say", "task", "wait", "inspect"):
+            self.last_action_t = time.monotonic()
         if cmd.verb == "say":
             await s.emit("say", text=cmd.args["text"])
         if cmd.verb == "task":

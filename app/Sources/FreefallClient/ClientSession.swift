@@ -19,6 +19,8 @@ public struct SessionConfig {
     /// Ask before sending, deleting, paying or entering credentials. Off: ask
     /// only before quitting an app or closing a window or tab.
     public var confirmations = true
+    /// Settings > Safety > Action speed.
+    public var actionSpeed: ActionSpeed = .balanced
     /// How long the confirmation pill waits before answering no. The brain's
     /// countdown is a backstop (it keeps the request open longer); Settings
     /// picks this shorter one. 10 matches the old hard cap.
@@ -367,7 +369,8 @@ public final class ClientSession {
     func opened() {
         let displays = Displays.all().map(Displays.info)
         let create = SessionCreate(displays: displays, mode: config.mode, inputBackend: executor.inputBackend, targetApp: config.targetApp,
-                                   capture: config.captureMode, confirmations: config.confirmations, capabilities: capabilities)
+                                   capture: config.captureMode, confirmations: config.confirmations,
+                                   actionSpeed: config.actionSpeed, capabilities: capabilities)
         var data = (try? JSONValue.from(create)) ?? [:]
         if case .object(var o) = data {
             o["drive_consent"] = .bool(config.driveConsent)

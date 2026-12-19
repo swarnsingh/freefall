@@ -143,6 +143,13 @@ struct SettingsView: View {
             }
             LabeledContent("Stop") { Text("Esc twice, always on").foregroundStyle(P.ink2) }
             VStack(alignment: .leading, spacing: 4) {
+                Picker("Action speed", selection: $state.actionSpeed) {
+                    ForEach(ActionSpeed.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text(state.actionSpeed.note).font(T.callout).foregroundStyle(P.ink2)
+            }
+            VStack(alignment: .leading, spacing: 4) {
                 Picker("Pointer tolerance", selection: $state.pointerTolerance) {
                     ForEach(PointerTolerance.allCases, id: \.self) { Text($0.title).tag($0) }
                 }

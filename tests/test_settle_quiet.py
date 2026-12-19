@@ -55,10 +55,12 @@ def test_the_model_is_told_type_appends_and_not_to_retype():
 
 
 def test_the_server_passes_the_setting_to_the_brain():
-    from pathlib import Path
-    import freefall.server.session as session
+    from freefall.config import Config
+    from freefall.server.session import Session
 
-    assert "settle_quiet_s=cfg.settle_quiet_s" in Path(session.__file__).read_text()
+    # Balanced speed (the default) passes the configured value on unchanged.
+    s = Session(Config(provider="fake", decider="fake", settle_quiet_s=0.7))
+    assert s.brain().cfg.settle_quiet_s == 0.7
     from freefall.brain.loop import BrainConfig
 
     assert BrainConfig().settle_quiet_s == 0.0

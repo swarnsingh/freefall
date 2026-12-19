@@ -53,6 +53,11 @@ RESUME_WINDOW_S = 60.0  # a paused task resumes only this soon after the pause
 # Barge-in: while the user talks over a running task, its next action waits
 # until what they said is understood (stop, update, or side talk), never longer.
 VOICE_HOLD_MAX_S = 6.0
+# Settings > Safety > Action speed. Balanced is how Freefall always ran.
+# Deliberate: a short gap between actions and a wait for the screen to go
+# still after Return or open, so the user can follow along. Fast: a shorter
+# wait for a reaction that does not come.
+ACTION_SPEEDS = ("deliberate", "balanced", "fast")
 RESUMED_NOTE = (
     "The user moved the mouse, which paused you; they have stopped and you are resuming. "
     "The screen may have changed: check the new screenshot and continue the task from where it is now."
@@ -380,6 +385,7 @@ class Session:
         # display.
         self.capture_mode = "screen"
         self.confirmations = getattr(cfg, "confirmations", True)
+        self.action_speed = "balanced"
         # True when this session presented the owner token of the app that
         # started the brain (Hub.is_owner, public #958). Only the owner may
         # loosen the brain's own settings; others can only tighten them.
@@ -547,6 +553,10 @@ class Session:
         # Clients from before capture modes limited capture to the target app.
         # ("app" without a target app: the client captures nothing.)
         self.capture_mode = capture or ("app" if self.target_app else "screen")
+        speed = data.get("action_speed")
+        if speed is not None and speed not in ACTION_SPEEDS:
+            raise ValueError("invalid action_speed")
+        self.action_speed = speed or "balanced"
         asked = data.get("confirmations")
         if asked is True:
             self.confirmations = True  # anyone may ask for confirmations
@@ -1110,8 +1120,8 @@ class Session:
                 max_seconds=cfg.max_seconds,
                 max_tokens=cfg.max_tokens,
                 frames_per_turn=cfg.frames_per_turn,
-                app_response_timeout_s=cfg.app_response_timeout_s,
-                settle_quiet_s=cfg.settle_quiet_s,
+                app_response_timeout_s=self.paced(cfg)[0],
+                settle_quiet_s=self.paced(cfg)[1],
                 early_done_threshold=BrainConfig.early_done_threshold if cfg.early_done else None,
                 coordinate_space=cfg.coordinate_space,
                 language=cfg.stt_language,
@@ -1213,6 +1223,15 @@ class Session:
         await self.emit("live.transcript", role="user", text=text.strip())
         await self.start(task.title, key=key, user=user)
         return True
+
+    def paced(self, cfg) -> tuple[float, float]:
+        """(app_response_timeout_s, settle_quiet_s) for the action speed."""
+        wait, quiet = cfg.app_response_timeout_s, cfg.settle_quiet_s
+        if self.action_speed == "deliberate":
+            return max(wait, 2.0), max(quiet, 0.6)
+        if self.action_speed == "fast":
+            return min(wait, 0.8), 0.0
+        return wait, quiet
 
     def voice_hold(self, on: bool) -> None:
         """Barge-in. on: the user started talking while a task runs, so its

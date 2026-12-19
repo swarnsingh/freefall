@@ -118,12 +118,14 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     /// false: the user turned confirmations off; the brain asks only before
     /// quitting an app or closing a window or tab.
     public var confirmations: Bool?
+    /// Settings > Safety > Action speed; nil = balanced.
+    public var action_speed: String?
     /// Optional features this client implements: "ax.query", "live", "voice.out",
     /// "draw" (shapes, ink and the answer card), "draw.visible" (drawings are in the frames).
     public var capabilities: [String]?
 
     public init(client: String = Freefall.clientName, displays: [DisplayInfo], mode: InputMode, inputBackend: String, targetApp: String? = nil,
-                capture: CaptureMode = .defaultMode, confirmations: Bool = true,
+                capture: CaptureMode = .defaultMode, confirmations: Bool = true, actionSpeed: ActionSpeed = .balanced,
                 capabilities: [String]? = Freefall.capabilities) {
         self.client = client
         self.displays = displays
@@ -133,7 +135,29 @@ public struct SessionCreate: Codable, Equatable, Sendable {
         self.target_app = targetApp
         self.capture = capture.rawValue
         self.confirmations = confirmations ? nil : false
+        self.action_speed = actionSpeed == .balanced ? nil : actionSpeed.rawValue
         self.capabilities = capabilities
+    }
+}
+
+/// How quickly Freefall acts (Settings > Safety). Balanced is the old pace.
+public enum ActionSpeed: String, CaseIterable, Sendable {
+    case deliberate, balanced, fast
+
+    public var title: String {
+        switch self {
+        case .deliberate: return "Deliberate"
+        case .balanced: return "Balanced"
+        case .fast: return "Fast"
+        }
+    }
+
+    public var note: String {
+        switch self {
+        case .deliberate: return "A short pause between actions, and a wait for pages to settle, so you can follow along."
+        case .balanced: return "Acts as soon as the screen reacts."
+        case .fast: return "Waits less when the screen does not react. Best for apps you know well."
+        }
     }
 }
 
