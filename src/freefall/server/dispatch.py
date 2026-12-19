@@ -93,6 +93,12 @@ def crop_png(frame, a):
 READS_ITS_FRAME = frozenset({"inspect"})
 
 
+# A target counts as moved when at least STALE_PIXELS pixels of the 17x17
+# box around it changed by more than STALE_LEVELS grey levels.
+STALE_LEVELS = 24
+STALE_PIXELS = 4
+
+
 def stale(cmd, frame, latest, now):
     if cmd.verb in ELEMENT_REF_VERBS:
         return False  # the client re-reads the element itself before acting
@@ -115,9 +121,15 @@ def stale(cmd, frame, latest, now):
 
     def pixels(f):
         with Image.open(BytesIO(f.jpeg)) as im:
-            return im.crop(box).tobytes()
+            return im.convert("L").crop(box).tobytes()
 
-    return pixels(frame) != pixels(latest)
+    # Not an exact match: two JPEGs of the same pixels differ by a level or
+    # two when anything else in the frame changed (the screen-recording badge
+    # in a corner was enough), and every first click after a slow turn was
+    # refused. A real change (a moved button, new text) is far bigger.
+    a, b = pixels(frame), pixels(latest)
+    clear = sum(1 for x, y in zip(a, b) if abs(x - y) > STALE_LEVELS)
+    return len(a) != len(b) or clear >= STALE_PIXELS
 
 
 def _reported_name(name: str) -> str:
