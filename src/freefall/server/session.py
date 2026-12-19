@@ -565,6 +565,7 @@ class Session:
             self.display = data["displays"][0]["id"]
         self.displays = {d["id"]: d for d in displays if isinstance(d, dict) and type(d.get("id")) is int}
         self.capabilities = {c for c in data.get("capabilities", []) if isinstance(c, str)}
+        self.elements.expect_first = "ax.elements" in self.capabilities
         target = data.get("target_app")
         if target is not None and not (isinstance(target, str) and len(target) <= 256 and target.isprintable()):
             raise ValueError("invalid target_app")

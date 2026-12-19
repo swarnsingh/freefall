@@ -24,6 +24,7 @@ from typing import Any
 
 from .commands import element_name, element_role, quote
 
+FIRST_TABLE_WAIT_S = 2.0  # turn 1 waits this long for the client's first table, once
 MAX_ELEMENTS = 150  # what the prompt may carry; the client sends at most this many
 MAX_WIRE_ELEMENTS = 300  # a table longer than this is refused outright
 MAX_TEXT = 200
@@ -196,6 +197,9 @@ class ElementStore:
     def __init__(self) -> None:
         self.latest: ElementTable | None = None
         self._changed = asyncio.Event()  # frame updates, including unchanged tables
+        self._first_waited = False
+        # The client said it sends tables (capability ax.elements): turn 1 may wait for the first.
+        self.expect_first = False
         self._replaced = asyncio.Event()  # Live lookups wait for new contents only
         self.received = 0
 
@@ -236,17 +240,26 @@ class ElementStore:
             await self._replaced.wait()
         return self.latest
 
-    async def wait_for(self, seq: int, width: int, height: int, timeout: float = 0.3) -> ElementTable | None:
+    async def wait_for(
+        self, seq: int, width: int, height: int, timeout: float = 0.3, first: float = FIRST_TABLE_WAIT_S
+    ) -> ElementTable | None:
         """The newest table for this frame size, waiting (bounded) for one
-        read at or after frame `seq` when the newest is older."""
+        read at or after frame `seq` when the newest is older. Before any table
+        arrived, the first call waits up to `first` for one (a task that starts
+        with the client would otherwise plan turn 1 by guessed coordinates);
+        later calls do not, so a client that sends none never slows a turn."""
         loop = asyncio.get_running_loop()
+        waiting_first = self.expect_first and self.received == 0 and not self._first_waited
+        if waiting_first:
+            self._first_waited = True
+            timeout = max(timeout, first)
         end = loop.time() + timeout
         while True:
             t = self.latest
             if t is not None and t.frame_seq >= seq:
                 break
             left = end - loop.time()
-            if left <= 0 or self.received == 0:
+            if left <= 0 or (self.received == 0 and not waiting_first):
                 break
             self._changed.clear()
             try:

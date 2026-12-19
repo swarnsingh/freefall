@@ -162,6 +162,8 @@ point "Click the \\"Apply\\" button"   (one short mouse step: click, double clic
 ELEMENT_PROMPT = """
 Element commands (this turn lists the app's accessibility elements as #N):
 press #N                  (press a button, link, checkbox, tab or menu item; on a text field it focuses it)
+press "Name"              (press the one element named exactly Name. Use it for keys named by numbers or symbols,
+                           e.g. press "4" then press "Multiply": a label like "4" is easy to mix up with its #N)
 type #N "text"            (focus field #N and type into it)
 focus #N                  (focus element #N)
 - Prefer these over coordinates whenever the element you need is in the list: they are faster and do not miss.

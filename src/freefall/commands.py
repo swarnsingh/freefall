@@ -312,6 +312,24 @@ def _label(tail: str) -> str | None:
     return text
 
 
+def _named_element(rest: str, elements) -> int | None:
+    """The id of the one enabled element whose name is exactly the quoted
+    `rest` ("4", "Equals"); None when it is not quoted or not exactly one."""
+    rest = rest.strip()
+    if not (len(rest) >= 3 and rest[0] in "\"'" and rest[-1] == rest[0]):
+        return None
+    want = _unquote(rest).strip()
+    if not want:
+        return None
+    table = getattr(elements, "elements", None)
+    items = table.items() if isinstance(table, dict) else elements.items() if isinstance(elements, dict) else ()
+    hits = [
+        n for n, el in items
+        if isinstance(el, dict) and el.get("enabled") is not False and element_name(el) == want
+    ]
+    return hits[0] if len(hits) == 1 else None
+
+
 def _element_line(verb: str, verb_raw: str, verb_word: str, rest: str, raw: str, index: int, elements) -> Parsed | None:
     """`press #N`, `click #N`, `type #N "text"`, `focus #N`, `point #N "label"`."""
 
@@ -410,6 +428,10 @@ def parse_line(
             return None if verb_word[0].isupper() else bad("ink needs a shape: box, circle, arrow, line, pen, clear...")
         verb, rest = sub_verb, sub.group(2).strip()
 
+    if verb in {"press", "click"} and elements is not None and (n := _named_element(rest, elements)):
+        # press "4": the one element named exactly that. A digit key's
+        # label is never confused with its #N id (Calculator: #12 is "4").
+        return _element_line(verb, verb_raw, m.group(1), f"#{n}", raw, index, elements)
     if verb == "focus" or (verb in {"press", "click", "type", "point"} and rest.startswith("#")):
         return _element_line(verb, verb_raw, m.group(1), rest, raw, index, elements)
 

@@ -5,6 +5,7 @@ TCP on Windows, see ws_test_server) and the test plays the client.
 """
 
 import asyncio
+import time
 import json
 import sys
 from contextlib import asynccontextmanager
@@ -172,7 +173,11 @@ def test_context_says_when_no_element_source_exists():
 def test_store_waits_for_a_table_of_the_frame():
     async def run():
         s = ElementStore()
-        assert await s.wait_for(5, W, H, timeout=0.05) is None  # nothing received: no wait
+        s.expect_first = True
+        assert await s.wait_for(5, W, H, timeout=0.05, first=0.05) is None  # nothing yet: a short first wait
+        t0 = time.monotonic()
+        assert await s.wait_for(5, W, H, timeout=0.05) is None  # and never again
+        assert time.monotonic() - t0 < 0.03
         s.put(table(FIELD, seq=4))
         late = asyncio.get_running_loop().call_later(0.05, s.put, table(SEARCH, table="t2", seq=5))
         got = await s.wait_for(5, W, H, timeout=1)
@@ -185,6 +190,20 @@ def test_store_waits_for_a_table_of_the_frame():
         s.receive(dict(table="old", frame_seq=12, frame=[W, H], unchanged=True))  # not the newest table: ignored
         assert s.latest.frame_seq == 8
         assert (await s.wait_for(8, W, H, timeout=1)).table == "t2"
+
+    asyncio.run(run())
+
+
+def test_turn_one_waits_for_the_first_table():
+    """A task that starts with the client: its first table comes ~2 s later,
+    and turn 1 waits for it instead of planning by guessed coordinates."""
+
+    async def run():
+        s = ElementStore()
+        s.expect_first = True  # the client said it sends tables
+        asyncio.get_running_loop().call_later(0.1, s.put, table(SEARCH, table="first", seq=1))
+        got = await s.wait_for(1, W, H)
+        assert got is not None and got.table == "first"
 
     asyncio.run(run())
 
