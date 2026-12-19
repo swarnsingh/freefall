@@ -161,11 +161,17 @@ def test_held_modifier_runs_without_confirmation_but_delete_asks(monkeypatch):
     asyncio.run(run())
 
 
-def test_confirmations_off_never_asks():
+def test_confirmations_off_never_asks(monkeypatch):
+    from freefall.server import dispatch
+
+    monkeypatch.setattr(dispatch, "RISKY_COUNTDOWN_S", 0.05)
+
     async def run():
         async with client("background", confirmations=False) as (ws, s):
             assert s.confirmations is False and s.capture_mode == "screen"
             work = asyncio.create_task(s.call("act", lines=[DELETE]))
+            # Not asked, but told first: a short countdown the user can stop.
+            assert "Say stop" in (await until(ws, "say"))["text"]
             command = (await until(ws, "computer.commands"))["cmds"][0]
             assert command["line"] == DELETE
             await ack(ws, command)

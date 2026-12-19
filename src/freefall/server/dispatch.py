@@ -1,5 +1,6 @@
 """Per-run bridge from the streaming planner to an acknowledging client."""
 
+import asyncio
 import base64
 import math
 import os
@@ -131,6 +132,11 @@ def _reported_name(name: str) -> str:
 # What the client may say about the window of an app `open` just ran on.
 OPENED_WINDOW_VIEWS = ("shown", "covered", "other_display", "off_screen")
 
+# With confirmations off, a risky line (send, delete, pay) waits this long,
+# cancellable, before it runs.
+RISKY_COUNTDOWN_S = 3.0
+
+
 class WireGate(SafetyGate):
     def __init__(self, session, decider):
         self.s = session
@@ -215,7 +221,20 @@ class WireGate(SafetyGate):
             risk=v.risk,
             reason=v.reason,
         )
-        return await super().finalize(cmd, v)
+        v = await super().finalize(cmd, v)
+        if v.action == "allow" and v.countdown and self.live and s.mode != "guide":
+            await self.countdown(cmd, v)
+        return v
+
+    async def countdown(self, cmd, v):
+        """Confirmations are off, so a risky line is not asked about: it runs
+        after RISKY_COUNTDOWN_S instead of at once. A stop in that time (said,
+        Esc twice, the menu) cancels the task and with it this wait, so the
+        line is never sent."""
+        s = self.s
+        what = describe_command(cmd)
+        await s.emit("say", text=f"In {RISKY_COUNTDOWN_S:g} s: {what}. Say stop or press Esc twice to cancel.")
+        await asyncio.sleep(RISKY_COUNTDOWN_S)
 
 
 class DryRunOnly(ValueError):

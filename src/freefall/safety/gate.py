@@ -1830,6 +1830,9 @@ class Verdict:
     decision_ms: float | None = None
     backend: str = ""
     fast: bool = False  # allowed by the fast path, without a decider call
+    # Allowed only because confirmations are off: a live client runs it after
+    # a short countdown the user can cancel (stop, Esc twice), not at once.
+    countdown: bool = False
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -2306,7 +2309,9 @@ class SafetyGate:
             if closes:
                 # Quit and close shortcuts ask even with confirmations off.
                 return Verdict("confirm", closes, v.risk, v.decision_ms, v.backend)
-            return Verdict("allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend)
+            return Verdict(
+                "allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend, countdown=True
+            )
         return v
 
     def line_check(self, cmd: Command) -> Verdict | None:

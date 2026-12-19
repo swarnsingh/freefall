@@ -1231,8 +1231,8 @@ class Session:
         if until is None or self._voice_free.is_set():
             return False
         self.voice_holds += 1
-        with suppress(Exception):
-            await self.label("Listening")
+        # No label: "Listening" tells the client to drop its commands and let
+        # go of held keys, which a short hold must not do.
         try:
             async with asyncio.timeout(max(0.0, until - time.monotonic())):
                 await self._voice_free.wait()
