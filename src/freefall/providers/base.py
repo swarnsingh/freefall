@@ -73,6 +73,10 @@ class ProviderError(RuntimeError):
         self.retry_after = retry_after
 
 
+class ClaudePlanLimit(ProviderError):
+    """Claude CLI reported that its subscription allowance is exhausted."""
+
+
 # A model blip: the server was busy or failed, or the connection did. Planning
 # the same turn once more usually works (fix for "a single network error ends
 # the task"). Anything else (a refused key, a bad request, a missing model) is

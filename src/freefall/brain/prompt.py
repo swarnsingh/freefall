@@ -144,7 +144,9 @@ BACKGROUND_HINT = (
     "Mode: background. You act inside app windows while the user keeps their own pointer and keyboard focus. "
     "Keys go to the app you last opened or clicked in, so system-wide shortcuts (Spotlight, the app switcher, "
     'Mission Control) do nothing: open an app with open "Name", and click inside a window before typing or '
-    "pressing keys there. An app you open stays behind the window in front in this mode (it never comes to "
+    "pressing keys there. To submit a search, press the visible Search button by element ID when available. "
+    "Use that button instead of Return: the background field may not have keyboard focus. "
+    "An app you open stays behind the window in front in this mode (it never comes to "
     "the front), and keys go to it all the same: never open it again to bring it forward."
 )
 

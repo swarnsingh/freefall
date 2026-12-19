@@ -31,6 +31,9 @@ VENDORS: dict[str, str] = {
     "lmstudio": "openai_compatible",
     "vllm": "openai_compatible",
     "chatgpt": "chatgpt",
+    "claude-terra": "claude_code",
+    "claude-code": "claude_code",
+    "claude-plan": "claude_code",
     "codex": "chatgpt",
     "fake": "fake",
 }
@@ -57,10 +60,16 @@ def instantiate(module: Any, suffix: str, rest: str, config: Config, **extra: An
 def get_provider(spec: str, config: Config | None = None) -> Provider:
     config = config or Config()
     vendor, model = split_spec(spec)
+    if vendor == "claude-terra":
+        from .claude_code import ClaudeCodeProvider
+
+        primary = ClaudeCodeProvider(model or "sonnet")
+        primary.plan_limit_fallback = lambda: get_provider("chatgpt:gpt-6.1-terra", config)
+        return primary
     mod_name = VENDORS.get(vendor)
     if mod_name is None:
         raise ConfigError(f"unknown provider vendor {vendor!r}; known: {', '.join(sorted(VENDORS))}")
-    if not model and vendor not in ("fake", "chatgpt", "codex"):  # chatgpt: = Codex's default model
+    if not model and vendor not in ("fake", "chatgpt", "codex", "claude-code", "claude-plan"):  # chatgpt: = Codex's default model
         raise ConfigError(f"provider spec {spec!r} needs a model, e.g. {vendor}:<model>")
     try:
         module = importlib.import_module(f"{__name__}.{mod_name}")

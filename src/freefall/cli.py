@@ -129,6 +129,9 @@ def _key_vendor(spec: str) -> str | None:
         "whisper-local",
         "chatgpt",
         "codex",
+        "claude-terra",
+        "claude-code",  # the signed-in Claude Code CLI: the Claude plan, no key
+        "claude-plan",
         "parakeet",
         "canary",
         "whisper",

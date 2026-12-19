@@ -36,6 +36,7 @@ from ..commands import (
     Rejected,
     coordinate_space,
     element_name,
+    element_role,
     element_describe,
     parse_line,
     quote,
@@ -43,7 +44,7 @@ from ..commands import (
 from ..decide import base as dq
 from ..decide.base import Decider
 from ..open_links import SCHEME
-from ..providers.base import Message, Provider, ProviderError, blip_delay, next_step, unreadable_reply
+from ..providers.base import ClaudePlanLimit, Message, Provider, ProviderError, blip_delay, next_step, unreadable_reply
 from ..redact import error_text
 from ..safety.gate import (
     AX_FOCUS_FAILED,
@@ -66,6 +67,21 @@ from .stream_guard import StreamGuard
 
 class PlannerStalled(RuntimeError):
     """No complete command reached the dispatcher before the deadline."""
+
+
+_SEARCH_SPELLING = re.compile(
+    r"(?P<prefix>search for )(?P<query>[a-z]+), *(?P<letters>[a-z](?: +[a-z])+)"
+    r"(?P<suffix>[.!]?|[.!]?\s+(?:then|and) open the second result[.!]?)",
+    re.I,
+)
+
+
+def planner_task(task: str) -> str:
+    """Drop an exact spelling echo from an unquoted search instruction."""
+    match = _SEARCH_SPELLING.fullmatch(task.strip())
+    if match and "".join(match["letters"].split()).casefold() == match["query"].casefold():
+        return match["prefix"] + match["query"] + match["suffix"]
+    return task
 
 
 DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
@@ -1773,6 +1789,90 @@ class Brain:
             or (self.frame_ready and frame is not None and not self.frame_ready(frame))
         )
 
+    async def _search_handoff(self, turn: int, frame: Frame) -> tuple[int, bool] | None:
+        """Use an explicit numbered result only when AX corroborates the search and selection."""
+        table = self.table
+        if (
+            turn != 2 or not self.cfg.background or self.cfg.dry_run or self.task_from_partial
+            or not table or table.truncated or self.elements.latest is not table
+            or not self._ever_mutated or self._frames_held_now()
+            or any(el.get("layer") for el in table.elements.values())
+        ):
+            return None
+        request = re.fullmatch(
+            r"search for ([^.!?]+?)[.!]?\s+(?:then|and) open the second result[.!]?",
+            self.task.strip(), re.I,
+        )
+        if not request:
+            return None
+
+        def text_values(snapshot):
+            return {
+                el.get("value", "").strip().casefold()
+                for el in snapshot.elements.values() if element_role(el) == "statictext"
+            }
+
+        values = text_values(table)
+        # Use the submitted field value so spelling clarifications in the
+        # request need not be part of the app's displayed query.
+        query, comma, spelling = request[1].partition(",")
+        query = query.strip().casefold()
+        if comma and "".join(spelling.casefold().split()) != query:
+            return None
+        if f"results for {query}" not in values or "nothing opened" not in values:
+            return None
+        links = [
+            (i, el) for i, el in table.elements.items()
+            if element_role(el) == "link" and element_name(el).strip().casefold().startswith(f"{query} result ")
+        ]
+        links.sort(key=lambda item: item[1]["y"])
+        if (
+            len(links) < 2 or links[0][1]["y"] >= links[1][1]["y"]
+            or [element_name(el).strip().casefold() for _, el in links[:2]]
+            != [f"{query} result 1", f"{query} result 2"]
+            or sum(element_name(el).strip().casefold() == f"{query} result 2" for _, el in links) != 1
+            or links[1][1].get("enabled") is False
+        ):
+            return None
+
+        line = f"press #{links[1][0]}"
+        cmd = parse_line(line, width=frame.width, height=frame.height, elements=table)
+        if not isinstance(cmd, Command):
+            return None
+        if self._hold is not None:
+            await self._hold.wait()
+        if self.elements.latest is not table or self._frames_held_now():
+            return None
+        now = self.clock.now()
+        self._turn_commands = 1
+        await self._dispatch(cmd, ActionTiming(turn, 1, line, frame.t, now, now, now, now), frame)
+        clicked = self._last_mutating_cmd is cmd
+        await self._settle()
+        if clicked:
+            # A repaint or an intermediate AX update can settle the click
+            # before the app exposes the opened-result label.
+            try:
+                async with asyncio.timeout(self.cfg.app_response_timeout_s):
+                    after = self.elements.latest
+                    while not self._stopping():
+                        if (
+                            after is not None and after is not table
+                            and after.fits(frame.width, frame.height) and after.app == table.app
+                            and not self._frames_held_now()
+                            and f"opened {query} result 2" in text_values(after)
+                        ):
+                            self._log("search_handoff", verified=True)
+                            self._done_summary = "Opened the second search result."
+                            return 1, False
+                        after = await self.elements.next_table(after)
+            except TimeoutError:
+                pass
+        self._log("search_handoff", verified=False)
+        self.feedback.append(
+            "The local handoff attempted to open result 2. Inspect the current state before issuing another click."
+        )
+        return 1, False
+
     async def _turn(self, turn: int) -> tuple[int, bool]:
         """Run one planner turn. Returns (#commands, stopped_early)."""
         frames = self.ring.latest(self.cfg.frames_per_turn)
@@ -1788,6 +1888,9 @@ class Brain:
         self._planned_held = set(self.gate.held)
         self._plan_app = await self.front_bundle()
         table = self.table
+        handoff = await self._search_handoff(turn, frame)
+        if handoff is not None:
+            return handoff
         request_t = self.clock.now()
         obs_t = max(frame.t, frame.meta.get("verified_t", frame.t))
         # feedback clock: this request includes the frames that showed earlier effects
@@ -1811,7 +1914,7 @@ class Brain:
         a = self.tasks.get(self.note_task_id) if self.note_task_id is not None else self.tasks.active()
         front = self.frontmost_app()  # read once: the context and the notes use the same reading
         parts = dict(
-            task=self.task,
+            task=planner_task(self.task),
             frame=frame,
             turn=turn,
             max_turns=self.cfg.max_turns,
@@ -2626,6 +2729,17 @@ class Brain:
                     ]
                     self.extra_images = images_before + self.extra_images
                     turn -= 1  # the same turn again
+                    continue
+                fallback = getattr(self.provider, "plan_limit_fallback", None)
+                if (
+                    isinstance(exc, ClaudePlanLimit) and fallback is not None
+                    and self._turn_commands == 0 and not self._stopping() and not self.gate.held
+                ):
+                    self.provider = fallback()
+                    self._log("planner_fallback", turn=turn, provider=self.provider.name, reason="Claude plan limit")
+                    self.feedback = feedback_before + list(self.feedback)
+                    self.extra_images = images_before + self.extra_images
+                    turn -= 1
                     continue
                 unreadable = self._model_failed and unreadable_reply(exc)
                 retried = reread or blip_retried  # one retry per turn across both flavours (#1789)

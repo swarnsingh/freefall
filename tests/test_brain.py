@@ -624,3 +624,24 @@ def test_a_change_stamped_with_the_dispatch_time_still_counts_as_a_change():
     _screen_moves_after_each_action(brain)
     result = asyncio.run(brain.run("submit the form"))
     assert result.status == "done" and result.turns == 1 and len(provider.calls) == 1
+
+
+def test_claude_plan_limit_falls_back_before_any_command():
+    from freefall.providers.base import ClaudePlanLimit
+
+    brain, terra, _, _ = make('done "verified"\n', verify_done=False)
+
+    class Claude:
+        name = "claude-code:sonnet"
+        plan_limit_fallback = staticmethod(lambda: terra)
+
+        async def stream(self, *args, **kwargs):
+            if False:
+                yield ""
+            raise ClaudePlanLimit("Claude plan limit reached", status=429)
+
+    brain.provider = Claude()
+    result = asyncio.run(brain.run("test"))
+    assert result.status == "done"
+    assert brain.provider is terra
+    assert len(terra.calls) == 1
