@@ -56,6 +56,7 @@ class _Sentence:
     pointer: dict | None
     generation: int
     early_commit: bool = False
+    choices: tuple = ()  # the buttons open when speech started
 
     def discard(self) -> None:
         if self.early:
@@ -90,14 +91,26 @@ def pick_choice(text: str, names: list[str]) -> str | None:
     or None. The longest name said wins, so "don't save" is not "save"."""
     said = f" {_norm(text)} "
     norm = {n: _norm(n) for n in names}
-    # "don't save" never picks "Save": a name said after a negation is out.
-    hits = [
-        n for n, k in norm.items()
-        if k and f" {k} " in said and (k.startswith("don't ") or not re.search(rf"\b(?:don't|not|no|never) {re.escape(k)}\b", said))
-    ]
+    # Fail closed: a negation anywhere before a name ("don't click Save",
+    # "I'd rather not save") or two different buttons named ("save or
+    # delete?") means the choice is unclear, so nothing is pressed.
+    hits = [n for n, k in norm.items() if k and f" {k} " in said]
+    negated_name = False
     if hits:
-        return max(hits, key=lambda n: len(norm[n]))
+        longest = max(hits, key=lambda n: len(norm[n]))
+        before = said.split(f" {norm[longest]} ", 1)[0]
+        negated = "don't" in before.split()[-6:] or re.search(r"\b(?:not|never|without|instead)\b", before)
+        rivals = {n for n in hits if n != longest and norm[n] not in norm[longest]}
+        if rivals:
+            return None
+        if not negated or norm[longest].startswith("don't "):
+            return longest
+        # "don't click Save": the name is negated, so only a synonym that is
+        # itself a negation ("don't save" -> Delete) may still answer.
+        negated_name = True
     for phrase, wants in sorted(_CHOICE_SYNONYMS.items(), key=lambda kv: -len(kv[0])):
+        if negated_name and not phrase.startswith("don't "):
+            continue
         if f" {phrase} " in said:
             for want in wants:
                 found = [n for n, k in norm.items() if k == want or k.startswith(want + " ")]
@@ -138,6 +151,7 @@ class LocalLiveAgent:
         self._early_enabled = early_enabled(cfg)
         self._early: EarlyTranscriber | None = None
         self._confirmation: str | None = None
+        self._choices: tuple = ()
         self._generation = 0
         self._last_error = -float("inf")
         self._worker: asyncio.Task | None = None
@@ -190,6 +204,7 @@ class LocalLiveAgent:
         for ev in self.vad.feed(pcm, emit_speech=False):
             if ev.kind == "start":
                 self._confirmation = getattr(self.session, "voice_confirm", None)
+                self._choices = tuple(self.session.open_choice()) if hasattr(self.session, "open_choice") else ()
                 self._hold(True)  # barge-in: a running task waits while they talk
                 if self._early_enabled and self._queue.empty():
                     self._early = EarlyTranscriber(self._stt, RATE, noise_db=self.vad.noise_db)
@@ -200,7 +215,8 @@ class LocalLiveAgent:
                     early.feed(pcm, ev.pcm)
                 snapshot = getattr(self.session, "live_pointer", None)
                 sentence = _Sentence(
-                    ev.pcm, early, self._confirmation, snapshot() if snapshot else None, self._generation
+                    ev.pcm, early, self._confirmation, snapshot() if snapshot else None, self._generation,
+                    choices=self._choices,
                 )
                 if len(ev.pcm) < RATE * 2 * MIN_UTTERANCE_S:
                     sentence.discard()
@@ -234,7 +250,8 @@ class LocalLiveAgent:
         self._early = None
         snapshot = getattr(self.session, "live_pointer", None)
         sentence = _Sentence(
-            pcm, e, self._confirmation, snapshot() if snapshot else None, self._generation, early_commit=True
+            pcm, e, self._confirmation, snapshot() if snapshot else None, self._generation,
+            early_commit=True, choices=self._choices,
         )
         if self._queue.qsize() >= QUEUE_MAX:
             self._queue.get_nowait().discard()
@@ -317,8 +334,14 @@ class LocalLiveAgent:
                 if DEBUG:
                     _dbg(f"confirmation answered by voice: {answer}")
                 return
-        choices = s.open_choice() if hasattr(s, "open_choice") else []
-        if choices and text and (pick := pick_choice(request if request is not None else text, choices)):
+        # Only the buttons that were open when they started speaking count, and
+        # only a clearly addressed answer ("Freefall, save" or a confident
+        # "save"): background speech that happens to name a button is ignored.
+        choices = list(sentence.choices) if sentence.choices and s.open_choice() == list(sentence.choices) else []
+        pick = pick_choice(request if request is not None else text, choices) if choices and text else None
+        if pick and request is None and await self._addressed(text) < ADDRESSED_MIN:
+            pick = None
+        if pick:
             # The app asked after a spoken close ("Save changes?"): press the
             # button they named. Their answer is final.
             await s.emit("live.transcript", role="user", text=text)

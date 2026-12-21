@@ -269,7 +269,7 @@ class WireGate(SafetyGate):
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
         if self.live:
             # Hands-free: say the question; "yes" or "no" answers it.
-            await s.emit("say", text=spoken_question(verdict.reason, target))
+            await s.emit("say", text=spoken_question(verdict.reason, target, cmd.raw))
         try:
             approved = await s.request(
                 key,
@@ -595,12 +595,14 @@ def client_to_session(at, frame):
     return at + (frame.t - client_ts)
 
 
-def spoken_question(reason: str, target: str = "") -> str:
+def spoken_question(reason: str, target: str = "", detail: str = "") -> str:
     """The confirmation, said out loud: what the step does, then yes or no."""
     kind = (reason or "").split(":")[0].strip()
     action = {"deletes": "delete something", "quits or closes": "close it", "sends": "send it"}.get(kind)
     if action:
-        q = f"This will {action}. Go ahead?"
+        # Name what it touches, so a hands-free yes is an informed one.
+        named = " ".join((detail or "").split())[:80]
+        q = f"This will {action}: {named}. Go ahead?" if named else f"This will {action}. Go ahead?"
     elif target and len(target) <= 80:
         q = f"Should I press {target}?"
     else:

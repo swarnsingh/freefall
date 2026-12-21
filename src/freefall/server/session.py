@@ -109,7 +109,11 @@ def spoken_dialog(text: str) -> str:
         return text[:200]
     rest = text[m.end():].lstrip()
     nxt = re.match(r"[^.?!:]{1,160}[.!]", rest)
-    return (m[0] + (" " + nxt[0] if nxt else ""))[:300]
+    # The sentence before the question says what it is about ("Report A will
+    # be deleted."): without it "Are you sure?" could be any dialog.
+    prev = re.search(r"([^.?!\n]{1,200}[.!])\s*$", text[: m.start()].rstrip())
+    lead = (prev[1].strip() + " ") if prev else ""
+    return (lead + m[0] + (" " + nxt[0] if nxt else ""))[:300]
 
 
 def is_correction(text: str) -> bool:
