@@ -187,8 +187,14 @@ struct SettingsView: View {
                     })) {
                         ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
                     }.labelsHidden().frame(width: 110)
-                    TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 130)
-                        .onSubmit { state.brainSettingsChanged() }
+                    Picker("", selection: Binding(get: { state.model }, set: { model in
+                        state.model = model
+                        state.brainSettingsChanged()
+                    })) {
+                        ForEach(BrainLaunch.models(for: BrainLaunch.provider(named: state.provider).vendor, current: state.model), id: \.self) {
+                            Text($0).tag($0)
+                        }
+                    }.labelsHidden().frame(width: 200)
                 }
             }
             ModelPicksNote(provider: state.provider, model: state.model)
