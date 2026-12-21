@@ -11,14 +11,43 @@ public enum ElementReader {
     /// Electron and Chromium apps (Mattermost, Slack, VS Code) build
     /// their accessibility tree only when asked: set AXManualAccessibility once
     /// per process. Other apps ignore the attribute.
-    private static var electronAsked = Set<pid_t>()
+    /// What is known about one process's enable attempts: only a success
+    /// stops the asking; a failure (no permission yet, app still starting)
+    /// is retried, a bounded number of times. A new process that reuses the
+    /// pid has a different launch date and starts over.
+    struct AskState: Equatable {
+        var launch: Date?
+        var enabled = false
+        var tries = 0
+    }
+    static let maxEnableTries = 3
+    private static var electronAsked: [pid_t: AskState] = [:]
     private static let electronLock = NSLock()
-    static func enableElectronAccessibility(_ pid: pid_t) {
+
+    /// Whether to ask this process now, and the state to keep. Pure, so the
+    /// retry and reuse rules are testable.
+    static func nextAsk(_ prior: AskState?, launch: Date?) -> (ask: Bool, state: AskState) {
+        var st = prior ?? AskState(launch: launch)
+        if st.launch != launch { st = AskState(launch: launch) }
+        guard !st.enabled, st.tries < maxEnableTries else { return (false, st) }
+        st.tries += 1
+        return (true, st)
+    }
+
+    static func enableElectronAccessibility(_ app: NSRunningApplication) {
+        let pid = app.processIdentifier
         electronLock.lock()
-        let first = electronAsked.insert(pid).inserted
+        let (ask, state) = nextAsk(electronAsked[pid], launch: app.launchDate)
+        electronAsked[pid] = state
         electronLock.unlock()
-        guard first else { return }
-        AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        guard ask else { return }
+        let err = AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        electronLock.lock()
+        if err == .success, var done = electronAsked[pid] {
+            done.enabled = true
+            electronAsked[pid] = done
+        }
+        electronLock.unlock()
     }
 
     /// Roles the model acts on directly (listed first).
@@ -53,7 +82,7 @@ public enum ElementReader {
     public static func read(of app: NSRunningApplication?, mapping: Mapping?, limit: Int = ElementOrdering.defaultLimit)
         -> (entries: [ElementEntry<AXNode>], truncated: Bool, scan: String?)
     {
-        if let app { enableElectronAccessibility(app.processIdentifier) }
+        if let app { enableElectronAccessibility(app) }
         var scan: String?
         let (_, found) = AXSearch.collect(of: app, mapping: mapping, limit: limit * 3, maxNodes: maxNodes) { scan = $0 }
         let entries: [ElementEntry<AXNode>] = found.compactMap { node, info in
