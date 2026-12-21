@@ -7,6 +7,7 @@ that request and screen frames. Background speech never triggers a prefill.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import re
 import sys
@@ -166,6 +167,8 @@ class LocalLiveAgent:
         self.requests: list[str] = []  # addressed requests, in order
         self._dbg_t, self._dbg_bytes, self._dbg_peak = time.monotonic(), 0, -120.0
         self.early_commits = 0
+        self.dropped = 0  # sentences skipped because transcription fell behind
+        self._overflow = False
         self._committed: tuple[float, str] | None = None  # (when, request) of the last early start
         self._last_request_t = -float("inf")  # when the user's last request started a task here
         if DEBUG:
@@ -223,7 +226,7 @@ class LocalLiveAgent:
                     self._hold(False)  # a cough or a click: carry on
                     return
                 if self._queue.qsize() >= QUEUE_MAX:
-                    self._queue.get_nowait().discard()
+                    self._drop_oldest()
                 self._queue.put_nowait(sentence)
                 return
         if self._early:
@@ -254,15 +257,30 @@ class LocalLiveAgent:
             early_commit=True, choices=self._choices,
         )
         if self._queue.qsize() >= QUEUE_MAX:
-            self._queue.get_nowait().discard()
+            self._drop_oldest()
         self._queue.put_nowait(sentence)
         self.early_commits += 1
         if DEBUG:
             _dbg(f"early start after {e._silent * 1000 // RATE} ms of quiet")
 
+    def _drop_oldest(self) -> None:
+        """Transcription is behind: the oldest queued sentence is skipped.
+        Counted, and said to the user once (PR #1: a silent drop looked like
+        a command that was never heard)."""
+        self._queue.get_nowait().discard()
+        self.dropped += 1
+        self._overflow = True
+
     async def _run(self) -> None:
         while not self._closed:
             sentence = await self._queue.get()
+            if self._overflow:
+                self._overflow = False
+                with contextlib.suppress(Exception):
+                    await self.session.emit(
+                        "error", code="local_live_backlog",
+                        message="Speech was skipped while the speech model caught up. Please repeat that.",
+                    )
             try:
                 await self._handle(sentence)
             except asyncio.CancelledError:

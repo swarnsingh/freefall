@@ -333,3 +333,17 @@ def test_a_spoken_update_soon_after_a_request_steers_the_running_task(monkeypatc
 
 async def _async(value):
     return value
+
+
+def test_a_backlog_drop_is_counted_and_said(monkeypatch):
+    """PR #1: a sentence skipped under backlog is never silent."""
+    import freefall.live.local_live as ll
+
+    agent = ll.LocalLiveAgent.__new__(ll.LocalLiveAgent)
+    agent._queue = asyncio.Queue()
+    agent.dropped = 0
+    agent._overflow = False
+    for _ in range(ll.QUEUE_MAX):
+        agent._queue.put_nowait(type("S", (), {"discard": lambda self: None})())
+    agent._drop_oldest()
+    assert agent.dropped == 1 and agent._overflow
