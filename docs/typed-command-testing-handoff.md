@@ -29,6 +29,8 @@ The route test used Safari because the **typed instruction explicitly named Safa
 
 | CHROME-01 | Type `In the existing Chrome window, open a new tab and search for Jaipur to Bangalore flights. Do not book anything.` with Chrome already running | History: 6 actions, 15.8 s: Opened Google Chrome, cmd+t, typed query, Return, waited 1500 ms, done. Chrome tab list then contained a new Google Search tab for the query, alongside pre-existing tabs. | New tab and query verified. Existing window reuse is strongly suggested by cmd+t; window identity not independently exposed by tab inventory. No booking. |
 
+Freefall was rechecked after the Chrome test: command box showed **Ready**, Live **off**, and History showed the task completed. The Chrome search tab remained open; there was no active Freefall task or stall.
+
 ## Source findings and changes
 
 - `AppState.ask` previously left `answer` unchanged when a new request began; `showAnswer` only updates it on a `say` event. This permits an old card to remain visible throughout a later task. The branch clears `answer` and `answerNote` when a valid typed request is submitted. This prevents stale attribution but does not establish that the brain emits a substantive answer.
