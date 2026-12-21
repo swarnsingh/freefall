@@ -25,6 +25,8 @@ Live count in this handoff: **11 commands run here**, plus **1 prior user-report
 | CONS-01 | Type `What is 2 plus 2?` twice more | Recent durations 3.8 s and 3.5 s. No new Answer card appeared after either completion. | Repetition timing captured; History answer content not re-opened. |
 | ROUTE-01 | Type `In Safari, research train options from Delhi to Jaipur. Do not book anything.` then promptly type `Change of plan: research flights from Jaipur to Bangalore instead. Do not book anything.` | First task stopped after opening Safari: 1 action, 4.2 s. Replacement: 7 actions, 25.1 s; searched `Jaipur to Bangalore flights`, waited 1500 ms twice, reported Jaipur–Bengaluru flight options and no booking. | Correct intent switch in task log; no old-route search action recorded. Fare/dates not independently verified; interruption latency only bounded by first task duration. |
 
+The route test used Safari because the **typed instruction explicitly named Safari**. It does not test default-browser selection. The next browser regression should say `Open my default browser and search for Jaipur to Bangalore flights` and assert Chrome opens when Chrome is the macOS default. Do not change the default setting during the test.
+
 ## Source findings and changes
 
 - `AppState.ask` previously left `answer` unchanged when a new request began; `showAnswer` only updates it on a `say` event. This permits an old card to remain visible throughout a later task. The branch clears `answer` and `answerNote` when a valid typed request is submitted. This prevents stale attribution but does not establish that the brain emits a substantive answer.
