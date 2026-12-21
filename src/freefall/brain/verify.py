@@ -170,3 +170,15 @@ def check(
             return UNKNOWN
         return OK if _windows(after) - _windows(before) == arg else MISMATCH
     return UNKNOWN
+
+
+def step_result(before: ElementTable | None, after: ElementTable | None, acted: dict | None = None) -> tuple[str, dict]:
+    """The planner path's check after one acknowledged action: did the screen
+    show any change? Returns (status, expectation). "ok" when a change was
+    found; "unknown" when none was (or a table is missing or cut short). The
+    planner path has no recorded expectation, so it never reports a mismatch:
+    that needs a skill's `expect` (T7)."""
+    if before is None or after is None:
+        return UNKNOWN, dict(NONE)
+    expect = diff(before, after, acted)
+    return check(expect, before, after), expect

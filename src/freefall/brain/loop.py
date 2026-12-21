@@ -35,8 +35,11 @@ from ..commands import (
     LineParser,
     Rejected,
     action_key,
+    command_element,
     coordinate_space,
+    element_dialog,
     element_name,
+    element_names,
     element_role,
     element_describe,
     parse_line,
@@ -57,12 +60,14 @@ from ..safety.gate import (
     Verdict,
     leaves_field_at,
 )
+from ..safety import critical
 from ..safety.acting import acting
 from ..safety.killswitch import KillSwitch
 from ..tasks import TaskStore
 from ..telemetry import Telemetry
 from ..types import Frame
 from ..platforms import resolve_platform
+from . import verify
 from .prompt import build_context, system_prompt
 from .stream_guard import StreamGuard
 
@@ -506,6 +511,7 @@ class Brain:
         # None = no tables here, coordinates only.
         self.elements = elements
         self.table = None  # the table shown to the model this turn
+        self._verified_cmd = None  # the last line brain/verify.py checked
         # Where the pointer and keyboard focus will be once the lines assessed
         # so far have run (safety gate targets, `_plan`), and where the
         # held mouse button went down.
@@ -1960,6 +1966,29 @@ class Brain:
         )
         return 1, False
 
+    def _verify_last_step(self) -> None:
+        """Check the last acknowledged mutating line against the table now
+        (brain/verify.py): log `verify`, and when a critical step shows no
+        visible result tell the planner it was attempted, not that it failed,
+        so it reads the screen before doing it again."""
+        cmd = self._last_mutating_cmd
+        before, after = getattr(self, "_table_at_dispatch", None), self.table
+        if cmd is None or before is None or after is None or before is after or cmd is self._verified_cmd:
+            return
+        self._verified_cmd = cmd
+        acted = command_element(cmd)
+        status, expect = verify.step_result(before, after, acted)
+        self._log("verify", status=status, line=cmd.raw, expect=next(iter(expect)))
+        if status == verify.OK or acted is None:
+            return
+        if critical.classify(
+            str(acted.get("role") or ""), element_names(acted), element_dialog(acted), secure="secure" in str(acted.get("role")).lower()
+        ):
+            self.feedback.append(
+                f"{cmd.as_written} was sent but nothing on screen shows its result (attempted, result unknown). "
+                "Read the screen before doing it again; do not repeat it blindly."
+            )
+
     async def _turn(self, turn: int) -> tuple[int, bool]:
         """Run one planner turn. Returns (#commands, stopped_early)."""
         frames = self.ring.latest(self.cfg.frames_per_turn)
@@ -1969,6 +1998,7 @@ class Brain:
         # after the frame); none when the client sends no tables or its newest
         # one is for another frame size.
         self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
+        self._verify_last_step()
         # A new turn: lines that move focus have run, and client_focus() reads
         # their time against the client's reports instead.
         self._client_stale = False
