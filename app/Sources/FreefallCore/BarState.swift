@@ -48,6 +48,18 @@ public struct BarSummary: Equatable, Sendable {
     }
 }
 
+extension BarSummary {
+    /// What a finished task says it did: the last note the brain wrote for THAT task
+    /// (its own result line), never the request title and never another task's answer.
+    /// Empty when the task left no result, and the bar then shows only "Done".
+    public static func resultText(notes: [String]) -> String {
+        notes.reversed().first { n in
+            let t = n.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !t.isEmpty && !t.hasPrefix("Using skill")
+        }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+}
+
 public enum BarEvent: Equatable, Sendable {
     case clickPill  // or the hotkey
     case micOrWake

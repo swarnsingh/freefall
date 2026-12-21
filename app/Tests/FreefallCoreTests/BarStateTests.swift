@@ -84,3 +84,15 @@ import Testing
         }
     }
 }
+
+@Suite struct BarResultTextTests {
+    @Test func theLastNoteOfThatTaskIsTheResult() {
+        #expect(BarSummary.resultText(notes: ["Using skill new note", "Notes is open."]) == "Notes is open.")
+        #expect(BarSummary.resultText(notes: ["first", "  second  "]) == "second")
+    }
+
+    @Test func aTaskWithoutAResultShowsNothingNeverItsTitle() {
+        #expect(BarSummary.resultText(notes: []) == "")
+        #expect(BarSummary.resultText(notes: ["Using skill new note", "  "]) == "")
+    }
+}

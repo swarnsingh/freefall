@@ -1846,8 +1846,8 @@ class Verdict:
     checked: str | None = None
     # This assessment saw only ordinary editor text areas and no held keys.
     editor_multiline: bool = False
-    # A critical action (safety/critical.py): it asks even with confirmations
-    # off when the gate's `ask_critical` is on.
+    # A critical action (safety/critical.py): it always asks, even with
+    # confirmations off (YOLO and the legacy `--confirmations off`).
     critical: bool = False
 
 
@@ -1897,10 +1897,6 @@ class SafetyGate:
         clipboard: Callable[[], str] | None = None,
     ):
         self.fast_path = fast_path
-        # True: a critical action (send, delete, pay, credentials, install,
-        # security) still asks when confirmations are off. Off by default:
-        # the legacy `--confirmations off` runs them after a countdown.
-        self.ask_critical = False
         # Single-use approvals for exact targets the user answered by name.
         self.approvals = Approvals()
         # Reads the clipboard's text for the paste check; None: pastes are
@@ -2403,7 +2399,7 @@ class SafetyGate:
             v = Verdict(
                 "confirm", "a key or mouse button is held (fast path withdrawn)", None, v.decision_ms, v.backend
             )
-        if v.action == "confirm" and not self.confirmations and not (self.ask_critical and v.critical):
+        if v.action == "confirm" and not self.confirmations and not v.critical:
             closes = self.closes(cmd)
             if closes:
                 # Quit and close shortcuts ask even with confirmations off.

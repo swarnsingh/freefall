@@ -22,9 +22,8 @@ def el(role="AXButton", title="", dialog="", **kw):
     return {"role": role, "title": title, "x": 10, "y": 10, "w": 20, "h": 20, **({"dialog": dialog} if dialog else {}), **kw}
 
 
-def gate(confirmations=True, ask_critical=False, risk=0):
+def gate(confirmations=True, risk=0):
     g = SafetyGate(FakeDecider({"risk": risk}), confirmations=confirmations, platform="macos", fast_path=False)
-    g.ask_critical = ask_critical
     return g
 
 
@@ -91,17 +90,35 @@ def final(g, e):
 
 def test_yolo_still_asks_pay():
     pay = el(title="Pay now")
-    g = gate(confirmations=False, ask_critical=True)
+    g = gate(confirmations=False)
     v = asyncio.run(g.assess(PRESS(pay), None, "", targets=[pay]))
     assert v.action == "confirm" and v.critical
     v = asyncio.run(g.finalize(PRESS(pay), v))
     assert v.action == "confirm" and not v.countdown  # not turned into a countdown-allow
 
 
-def test_the_legacy_confirmations_off_still_runs_after_a_countdown():
-    pay = el(title="Pay now")
-    v = final(gate(confirmations=False, ask_critical=False), pay)
-    assert v.action == "allow" and v.countdown
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "title,dialog",
+    [("Send", ""), ("Delete", ""), ("Pay now", ""), ("Move to Trash", ""), ("Install", ""),
+     ("Sign in", "Enter your password")],
+)
+def test_critical_actions_ask_with_confirmations_off(title, dialog):
+    """YOLO and the legacy confirmations-off mode never turn a critical ask into a countdown-allow."""
+    target = el(title=title, dialog=dialog)
+    g = gate(confirmations=False)
+    v = asyncio.run(g.assess(PRESS(target), None, "", targets=[target]))
+    v = asyncio.run(g.finalize(PRESS(target), v))
+    assert v.action == "confirm" and v.critical and not v.countdown
+
+
+def test_an_ordinary_risky_step_still_runs_after_a_countdown_with_confirmations_off():
+    other = el(title="Open")
+    g = gate(confirmations=False, risk=1)
+    v = asyncio.run(g.finalize(PRESS(other), asyncio.run(g.assess(PRESS(other), None, "", targets=[other]))))
+    assert v.action == "allow"
 
 
 def test_incomplete_scan_critical_confirms():

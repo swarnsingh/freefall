@@ -62,11 +62,13 @@ final class NewBarModel: ObservableObject {
         guard case .working(let id) = bar, let t = state.tasks.first(where: { $0.id == id }) else { return }
         if t.landed {
             let how = t.notes.contains { $0.hasPrefix("Using skill") } ? "skill" : "planner"
-            send(.done(BarSummary(text: state.answer ?? t.title, how: how, seconds: t.duration)))
+            // The task's own result line, never its title and never another task's answer.
+            send(.done(BarSummary(text: BarSummary.resultText(notes: t.notes), how: how, seconds: t.duration)))
         } else if t.state == "stopped" {
             send(.stop)
         } else {
-            send(.failed(state.answer ?? "The task did not finish."))
+            let why = BarSummary.resultText(notes: t.notes)
+            send(.failed(why.isEmpty ? "The task did not finish, and the brain gave no reason." : why))
         }
     }
 
@@ -257,7 +259,7 @@ struct NewBarView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text(s.how == "stopped" ? "Stopped" : "Done").font(T.headline).foregroundStyle(s.how == "stopped" ? P.hold : P.landed)
-                if s.how != "stopped" { Text(s.text).font(T.body).foregroundStyle(.white).lineLimit(2) }
+                if s.how != "stopped" && !s.text.isEmpty { Text(s.text).font(T.body).foregroundStyle(.white).lineLimit(2) }
                 Spacer(minLength: 0)
                 if s.how != "stopped" { Text(String(format: "%.1f s · %@", s.seconds, s.how)).font(T.caption).foregroundStyle(.secondary) }
             }
