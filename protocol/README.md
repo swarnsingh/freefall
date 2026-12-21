@@ -68,6 +68,9 @@ Wait for `session.created.routines == true` before sending `routines.set`.
 That message replaces the named plans in this session only. An empty list
 clears them. Registration never starts a task or reads another client's files.
 
+On the second success of the same user request, that `task.updated` also carries `offer: true`: ask the user whether to save it,
+answered by words (yes or no), never by a click alone. MCP and model-added tasks never carry it.
+
 In Private mode, the last `task.updated` for a successful, user-started
 planner task can include a `routine` candidate. Offer it for review before
 saving. A done status alone is insufficient. Each step names a role and

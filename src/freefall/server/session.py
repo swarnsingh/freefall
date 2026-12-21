@@ -43,6 +43,7 @@ from ..tasks.routines import Recording
 from ..elements import ElementStore
 from ..types import Frame
 from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
+from ..tasks import skill_book
 from . import ladder, routines, skills_match
 
 HEADER = struct.Struct(">BdI")
@@ -539,6 +540,8 @@ class Session:
         # here; it reaches only the planner prompt.
         self.memory = ""
         self.user_tasks = set()  # task ids the user started in the app (origin "user")
+        self.offers = skill_book.Offers()
+        self.skill_health = skill_book.Health()
         self.routines = {}  # supplied by this client only, never read from another session
         # Rephrased requests may run a saved skill only when the user turned it on (opt-in).
         self.auto_skills = False
@@ -1287,6 +1290,8 @@ class Session:
                 if routine and data["state"] == "done":
                     # Always sent, even when "done" already went out without it.
                     data["routine"] = candidate.payload()
+                    if getattr(self, "_offer_for", None) == t.id:
+                        data["offer"] = True  # the second success: the app asks "save this as a skill?"
                 await self.emit("task.updated", **data)
                 self._published_tasks[t.id] = version
 
@@ -1527,7 +1532,7 @@ class Session:
         acting mode; a tie or a near miss is the planner's."""
         if not self.private_capture or (mode or self.mode) == "guide" or not self.target_app:
             return None
-        found = skills_match.match(self.routines, text, self.target_app)
+        found = skills_match.match(self.skill_health.usable(self.routines), text, self.target_app)
         return found if isinstance(found, skills_match.Match) else None
 
     async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, split=True):
@@ -1556,7 +1561,7 @@ class Session:
             # from the list or sent to a named provider skips it.
             rung = ladder.route({
                 "instant": lambda: self.instant_intent(text, mode, user, app),
-                "skill": (lambda: routines.match(self.routines, text)) if user else None,
+                "skill": (lambda: routines.match(self.skill_health.usable(self.routines), text)) if user else None,
                 "auto": (lambda: self.auto_skill(text, mode, app)) if user and self.auto_skills else None,
             })
             if self.telemetry:
@@ -1699,6 +1704,9 @@ class Session:
                         result = await b.run(t.title)
                     else:
                         result = await routines.replay(b, routine, t.title)
+                        name = next((n for n, r in self.routines.items() if r is routine), None)
+                        if name is not None:
+                            self.skill_health.record(name, result is not None and result.status == "done")
                         if result is None:
                             if self.guard_tripped() or self.stopping:
                                 raise ValueError("capture stopped")
@@ -1731,6 +1739,8 @@ class Session:
                     self.asked.add(t.id)
                 if getattr(b, "recording", None) is not None:
                     candidate = b.recording.candidate(result.status)
+                if result.status == "done" and self.offers.record_success(t.title, user=t.id in self.user_tasks):
+                    self._offer_for = t.id
             else:
                 message = failure_message(result)
                 if result.status == "timeout" or timed_out(result.error or ""):
