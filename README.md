@@ -565,6 +565,29 @@ Replace the example URL with your gateway URL; for a gateway on another host, us
 
 <a id="intel-mac"></a>**Intel Mac?** Not supported, and not tested; Freefall says so plainly instead of failing. `Freefall-macOS.dmg` is built for Apple silicon only. A source install (`make app`) stops at the `cryptography` package: since version 49 it ships no ready-made wheel for Intel Macs, so pip builds it, which needs a Rust toolchain and OpenSSL 3 (macOS only has LibreSSL). Freefall does not pin an older `cryptography` because those versions have known security advisories. To try anyway, at your own risk: install Rust with [rustup](https://rustup.rs) and OpenSSL 3 (for example Homebrew's `openssl@3` formula), then run `export OPENSSL_DIR="$(brew --prefix openssl@3)"` and `make app` (the [cryptography install docs](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos) have the details). Other parts may still not work on an Intel Mac.
 
+## Status of the Hover-inspired work
+
+Each row names the test that holds it in place. "Live" means it still needs a run on a real Mac.
+
+| Area | What it does | Test | Live |
+|---|---|---|---|
+| Safe trial profile | Runs any command on a fresh private data folder | `tests/test_trial_profile.py` | n/a |
+| Step check | Compares the screen before and after a step with no model | `tests/test_verify.py`, `tests/test_planner_step_check.py` | not yet |
+| Injection scan | Denies a step when text addressed to an AI sits next to its target | `tests/test_inject_scan.py` | not yet |
+| Critical actions | Send, delete, pay, passwords and install ask; a typed "yes" approves one exact button once | `tests/test_critical_policy.py` | not yet |
+| Skills v2 | Text slot and result check; replay fills the slot and verifies each step | `tests/test_routine_schema_v2.py`, `tests/test_routine_replay_v2.py` | not yet |
+| Fast-path ladder | Instant command, then saved skill, then rephrased skill (opt-in), then planner | `tests/test_skills_match_ladder.py` | not yet |
+| Answer by words | Yes or no, a button by name or place, "which one?" on a tie, silence is no | `tests/test_answer_by_words.py` | not yet |
+| Save offer | Offers once on the second success; a skill that fails twice stops being used | `tests/test_skill_book.py` | not yet |
+| Own-window guard | Refuses type and press while Freefall's own window is in front | `tests/test_no_typing_into_own_window.py` | not yet |
+| Close means close | "Close the window" closes it without a prompt | `tests/test_close_means_close.py` | yes |
+| Multi-line text | Multi-line text in an editor | `tests/test_multiline_in_editors.py` | pending |
+| New command replaces | A new request replaces the earlier one | `tests/test_new_command_replaces.py` | not yet |
+| Clipboard changed while asking | The paste does not run | `tests/test_gate_paste.py` | not yet |
+| New bar (preview) | One small bar behind a setting, off by default | `BarStateTests`, `BarAnswerTests` (Swift) | not yet |
+| Tool rung | Not built: no shell command runs outside the gate | none | n/a |
+| Local fast checker, injection eval set | Not built: needs screens captured on your Mac and Ollama | none | n/a |
+
 ## Roadmap
 
 - Signed and notarized app downloads, so you do not need to build the app yourself.
