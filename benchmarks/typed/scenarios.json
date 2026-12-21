@@ -1,0 +1,8 @@
+[
+  {"id":"answer-repeat","category":"answer-ui","commands":["What is 2 plus 2?","What is 2 plus 2?"],"expect":{"answer":"4","no_stale_answer":true}},
+  {"id":"route-replace","category":"changing-intent","commands":["Research Delhi to Jaipur trains; do not book.","Change of plan: research Jaipur to Bangalore flights; do not book."],"expect":{"cancel_first":true,"no_stale_actions":true,"final_intent":"Jaipur to Bangalore"}},
+  {"id":"default-browser","category":"browser","commands":["Open my default browser and search for Jaipur to Bangalore flights."],"expect":{"browser":"system-default","new_tab":true}},
+  {"id":"interrupted-wait","category":"interruption","commands":["Wait 20 seconds, then say ready.","<stop>"],"expect":{"no_actions_after_stop":true}},
+  {"id":"clarification","category":"clarification","commands":["Open the unique Settings tab."],"expect":{"clarifications":0}},
+  {"id":"multi-step-search","category":"browser","commands":["In Chrome open a new tab, search Jaipur to Bangalore flights, summarize options. Do not book."],"expect":{"new_tab":true,"no_booking":true}}
+]
