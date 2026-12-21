@@ -128,16 +128,23 @@ def stale(cmd, frame, latest, now):
     box = (min(x, u) - 8, min(y, v) - 8, max(x, u) + 9, max(y, v) + 9)
 
     def pixels(f):
+        # RGB, not grey: a change that keeps the brightness (a red button
+        # turned green) is a real change under the target too.
         with Image.open(BytesIO(f.jpeg)) as im:
-            return im.convert("L").crop(box).tobytes()
+            return im.convert("RGB").crop(box).tobytes()
 
     # Not an exact match: two JPEGs of the same pixels differ by a level or
     # two when anything else in the frame changed (the screen-recording badge
     # in a corner was enough), and every first click after a slow turn was
     # refused. A real change (a moved button, new text) is far bigger.
     a, b = pixels(frame), pixels(latest)
-    clear = sum(1 for x, y in zip(a, b) if abs(x - y) > STALE_LEVELS)
-    return len(a) != len(b) or clear >= STALE_PIXELS
+    if len(a) != len(b):
+        return True
+    clear = sum(
+        1 for i in range(0, len(a), 3)
+        if max(abs(a[i + k] - b[i + k]) for k in range(3)) > STALE_LEVELS
+    )
+    return clear >= STALE_PIXELS
 
 
 def _reported_name(name: str) -> str:

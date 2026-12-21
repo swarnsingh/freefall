@@ -57,3 +57,10 @@ def test_a_new_label_under_the_target_is_stale():
     old = _frame(_jpeg(lambda d: None), 0.0)
     new = _frame(_jpeg(lambda d: d.text((95, 228), "X", fill=(255, 255, 0))), 3.0)
     assert stale(CLICK, old, new, 3.0)
+
+
+def test_a_colour_only_change_under_the_target_is_stale():
+    """PR #1: an equal-brightness colour change (grey-level comparison missed it)."""
+    old = _frame(_jpeg(lambda d: d.rectangle((80, 200, 130, 250), fill=(200, 60, 60))), 0.0)
+    new = _frame(_jpeg(lambda d: d.rectangle((80, 200, 130, 250), fill=(60, 200, 60))), 3.0)
+    assert stale(CLICK, old, new, 3.0)
