@@ -497,6 +497,7 @@ public final class Executor {
             if let out = axPress(keys[0], app: app, planned: planned) { return out }
         case .press(let keys):
             if let out = axMenuShortcut(keys, app: app, planned: planned) { return out }
+            if let out = axCloseWindow(keys, app: app, planned: planned) { return out }
         default:
             break
         }
@@ -750,6 +751,24 @@ public final class Executor {
         let t = clock.now()
         guard let item = hit, item.perform(kAXPressAction) else { return nil }
         return ExecOutcome(ok: true, via: "ax-menu", postedAt: t, observed: ["menu_item": item.title], planned: planned)
+    }
+
+    /// Cmd+W for an app that is not in front. Its Close menu item is disabled until the app is
+    /// active and key equivalents posted to its process are ignored, so the shortcut was reported
+    /// sent and did nothing (live: TextEdit stayed open). Press the window's own close button
+    /// through Accessibility instead; an unsaved document then raises its Save sheet as usual.
+    func axCloseWindow(_ keys: [String], app: AXNode, planned: [OSEvent]) -> ExecOutcome? {
+        guard Set(keys.map { $0.lowercased() }) == ["cmd", "w"] else { return nil }
+        guard let window = app.node(kAXFocusedWindowAttribute) ?? app.node(kAXMainWindowAttribute) ?? app.windows.first
+        else { return nil }
+        // The window names its own close button; searching its children can miss the title bar.
+        let hit = window.node(kAXCloseButtonAttribute) ?? window.first(maxNodes: 400) { n in
+            n.role == "AXButton" && n.string("AXSubrole") == "AXCloseButton"
+        }
+        guard let button = hit, button.enabled else { return nil }
+        let t = clock.now()
+        guard button.perform(kAXPressAction) else { return nil }
+        return ExecOutcome(ok: true, via: "ax-close-button", postedAt: t, observed: ["window": window.title ?? ""], planned: planned)
     }
 
     // MARK: - open "name"

@@ -630,21 +630,39 @@ class Session:
                 break
         return not recorded or not now or now[:80] == recorded[:80]
 
-    async def watch_close_sheet(self, app: str, before) -> None:
+    @staticmethod
+    def screen_signature(table) -> frozenset:
+        """What a close would change: the app's elements by role, name and layer."""
+        if table is None:
+            return frozenset()
+        return frozenset(
+            (e.get("role"), (e.get("title") or e.get("label") or ""), e.get("layer")) for e in table.elements.values()
+        )
+
+    async def watch_close_sheet(self, app: str, before) -> str:
         """After a spoken close: when the app asks first (unsaved changes, a
         running download), read its question out and wait for a spoken
-        answer. Nothing is decided for the user: their answer is final."""
+        answer. Nothing is decided for the user: their answer is final.
+
+        Returns what the screen showed: "asked" (the app's question was read out),
+        "changed" (the window or its contents changed, so the close did something),
+        "unchanged" (nothing on screen changed: the shortcut did not reach the app,
+        as Cmd+W sent to an app that is not in front), or "unknown" (no element
+        tables to judge by)."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + CLOSE_SHEET_WAIT_S
         table = before
+        base = self.screen_signature(before)
+        changed = False
         while (left := deadline - loop.time()) > 0:
             try:
                 async with asyncio.timeout(left):
                     table = await self.elements.next_table(table)
             except TimeoutError:
-                return
+                break
             if table.app and table.app != app:
                 continue  # whole screen: another app's table is not this dialog
+            changed = changed or self.screen_signature(table) != base
             names, question = [], ""
             for e in table.elements.values():
                 if e.get("layer") not in ("sheet", "dialog") or e.get("role") not in ("AXButton",):
@@ -663,7 +681,10 @@ class Session:
                 ask = f"{app} asks: {question[:200]}" if question else f"{app} is asking before it closes."
                 await self.emit("say", text=f"{ask} Say {said}.")
                 await self.label("Waiting for you", detail=f"Say {said}")
-                return
+                return "asked"
+        if changed:
+            return "changed"
+        return "unchanged" if self.uses_elements else "unknown"
 
     async def request(self, key, kind, timeout, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
@@ -1939,7 +1960,20 @@ class Session:
                 failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
                 ran = not failed and len(b.timings) >= len(lines)
                 if ran and not b.cfg.dry_run and (intent.user_close or followup):
-                    await self.watch_close_sheet(intent.expected_app or followup or "The app", before)
+                    closing = intent.expected_app or followup or "The app"
+                    outcome = await self.watch_close_sheet(closing, before)
+                    if outcome == "unchanged" and intent.user_close and not followup and intent.expected_app:
+                        # Keys sent to an app that is not in front can miss its menu shortcuts
+                        # (live: Cmd+W to a background TextEdit did nothing yet was reported done).
+                        # Bring it forward once and send the same shortcut again.
+                        before = self.elements.latest
+                        await b.raw([f'open "{closing}"', *lines])
+                        outcome = await self.watch_close_sheet(closing, before)
+                    if outcome == "unchanged":
+                        raise instant.InstantError(
+                            f"I pressed the close shortcut in {closing}, but nothing changed on screen, "
+                            "so it is not closed. Nothing else was done."
+                        )
                 # A scroll the client accepted can still move nothing (the
                 # point is over a part that does not scroll, or the app
                 # ignores the event): it is done only when the screen shows it.
