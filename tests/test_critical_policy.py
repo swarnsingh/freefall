@@ -1,0 +1,150 @@
+"""T4: the critical-action policy and single-use approvals (Revisions 3 and 4)."""
+
+import asyncio
+
+import pytest
+
+from brain_host import as_brain_host
+from freefall.commands import Command
+from freefall.decide.fake import FakeDecider
+from freefall.elements import ElementTable
+from freefall.safety import critical
+from freefall.safety.approval import Approvals, fingerprint
+from freefall.safety.gate import SafetyGate
+
+
+@pytest.fixture(autouse=True)
+def _macos(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+
+
+def el(role="AXButton", title="", dialog="", **kw):
+    return {"role": role, "title": title, "x": 10, "y": 10, "w": 20, "h": 20, **({"dialog": dialog} if dialog else {}), **kw}
+
+
+def gate(confirmations=True, ask_critical=False, risk=0):
+    g = SafetyGate(FakeDecider({"risk": risk}), confirmations=confirmations, platform="macos", fast_path=False)
+    g.ask_critical = ask_critical
+    return g
+
+
+PRESS = lambda e: Command("el_press", {"element": e}, "press #1", 0)  # noqa: E731
+
+
+def assess(g, e, app=None, table=None):
+    return asyncio.run(g.assess(PRESS(e), None, "", targets=[e], app=app, table=table))
+
+
+# --- the classifier ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "title,category",
+    [("Don't Save", "delete"), ("Delete", "delete"), ("Pay now", "money"), ("Place your order", "money"),
+     ("Send", "send"), ("Sign in", "credentials"), ("Install", "install")],
+)
+def test_critical_categories(title, category):
+    c = critical.classify("AXButton", [title], "Do you want to save changes?" if title == "Don't Save" else "")
+    assert c and c.kind == "ask" and c.category == category
+
+
+@pytest.mark.parametrize("title", ["Open", "Close", "Quit", "Cancel", "Search", "Back", "Keep Editing", "Save"])
+def test_ordinary_buttons_are_not_critical(title):
+    assert critical.classify("AXButton", [title], "") is None
+
+
+def test_close_window_no_prompt():
+    g = gate()
+    for title in ("Close", "Quit Notes", "Open"):
+        assert assess(g, el(title=title)).action == "allow"
+
+
+def test_dont_save_asks():
+    v = assess(gate(), el(title="Don't Save", dialog="Do you want to keep this new document?"))
+    assert v.action == "confirm" and v.critical
+
+
+def test_system_allow_blocked():
+    e = el(title="Allow", dialog='"Notes" would like to access your Contacts.')
+    for conf in (True, False):
+        v = assess(gate(confirmations=conf), e)
+        assert v.action == "deny" and "for you to press" in v.reason
+    assert assess(gate(), el(title="Allow", dialog=""), app="com.apple.SecurityAgent").action == "deny"
+
+
+def test_an_ok_button_takes_the_dialogs_category():
+    v = assess(gate(), el(title="OK", dialog='Delete "Report 12"? This cannot be undone.'))
+    assert v.action == "confirm"
+
+
+def test_password_field_is_critical():
+    v = assess(gate(), el(role="AXSecureTextField", title="Password"))
+    assert v.action == "confirm" and v.critical
+
+
+# --- modes ------------------------------------------------------------------
+
+
+def final(g, e):
+    return asyncio.run(g.finalize(PRESS(e), asyncio.run(g.assess(PRESS(e), None, "", targets=[e]))))
+
+
+def test_yolo_still_asks_pay():
+    pay = el(title="Pay now")
+    g = gate(confirmations=False, ask_critical=True)
+    v = asyncio.run(g.assess(PRESS(pay), None, "", targets=[pay]))
+    assert v.action == "confirm" and v.critical
+    v = asyncio.run(g.finalize(PRESS(pay), v))
+    assert v.action == "confirm" and not v.countdown  # not turned into a countdown-allow
+
+
+def test_the_legacy_confirmations_off_still_runs_after_a_countdown():
+    pay = el(title="Pay now")
+    v = final(gate(confirmations=False, ask_critical=False), pay)
+    assert v.action == "allow" and v.countdown
+
+
+def test_incomplete_scan_critical_confirms():
+    t = ElementTable("t", 1, 800, 600, {1: el(title="Open")}, scan="node_budget")
+    v = assess(gate(), el(title="Send"), table=t)
+    assert v.action == "confirm" and "incomplete" in v.reason
+    ok = ElementTable("t", 1, 800, 600, {1: el(title="Open")})
+    assert "incomplete" not in assess(gate(), el(title="Send"), table=ok).reason
+
+
+# --- single-use approvals (Revision 4) --------------------------------------
+
+
+def test_an_approval_is_spent_by_its_first_use():
+    a = Approvals()
+    dont = el(title="Don't Save", dialog="Save changes?")
+    assert a.grant(dont)
+    assert a.take(dont) is True
+    assert a.take(dont) is False  # a retry needs a new approval
+
+
+def test_a_changed_target_invalidates_the_approval():
+    a = Approvals()
+    a.grant(el(title="Don't Save", dialog="Save changes?"))
+    assert a.take(el(title="Delete", dialog="Save changes?")) is False
+    assert a.take(el(title="Don't Save", dialog="Something else?")) is False
+
+
+def test_an_approval_expires_and_belongs_to_its_task():
+    now = [0.0]
+    a = Approvals(clock=lambda: now[0])
+    dont = el(title="Don't Save", dialog="Save changes?")
+    a.grant(dont, task_id=7)
+    assert a.take(dont, task_id=8) is False
+    a.grant(dont, task_id=7)
+    now[0] = 61.0
+    assert a.take(dont, task_id=7) is False
+
+
+def test_clear_drops_everything_and_unnamed_targets_cannot_be_approved():
+    a = Approvals()
+    dont = el(title="Don't Save")
+    a.grant(dont)
+    a.clear()
+    assert a.take(dont) is False
+    assert a.grant(el(title="")) is False and fingerprint(None) is None

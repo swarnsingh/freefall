@@ -1873,9 +1873,10 @@ class Session:
                     keys = set(intent.keys)
                     b.gate.close_combos = [c for c in b.gate.close_combos if not c <= keys]
                 followup, self._choice_app = self._choice_app, None
-                if followup and intent.kind == "element" and t.id in self.user_tasks:
-                    # A button the user named when the app asked: already answered.
-                    b.gate.preapproved = True
+                # A button the user named when the app asked is already
+                # answered: approved once, for that exact button (below).
+                named_button = bool(followup and intent.kind == "element" and t.id in self.user_tasks)
+                b.gate.approvals.clear()
                 b.executor.expected_app = intent.expected_app
                 await self.publish_tasks()
                 if intent.element:
@@ -1889,6 +1890,8 @@ class Session:
                         or not table.fits(latest.width, latest.height)
                     ):
                         raise instant.InstantError("The button changed before the click. Please try again.")
+                    if named_button:
+                        b.gate.approvals.grant(table.get(intent.element[1]), task_id=t.id)
                 before = self.elements.latest
                 await b.raw(lines)
                 failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]

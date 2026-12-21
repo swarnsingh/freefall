@@ -79,7 +79,8 @@ from ..decide.local import BACKS_OUT, LocalDecider, normalize, readings, risky
 from ..platforms import resolve_platform
 from ..elements import ElementTable
 from ..types import Frame
-from . import inject
+from . import critical, inject
+from .approval import Approvals
 from .clipboard import CLIPBOARD_CAP, ClipboardUnreadable
 from .terminal import ask_line
 
@@ -1845,6 +1846,9 @@ class Verdict:
     checked: str | None = None
     # This assessment saw only ordinary editor text areas and no held keys.
     editor_multiline: bool = False
+    # A critical action (safety/critical.py): it asks even with confirmations
+    # off when the gate's `ask_critical` is on.
+    critical: bool = False
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -1893,6 +1897,12 @@ class SafetyGate:
         clipboard: Callable[[], str] | None = None,
     ):
         self.fast_path = fast_path
+        # True: a critical action (send, delete, pay, credentials, install,
+        # security) still asks when confirmations are off. Off by default:
+        # the legacy `--confirmations off` runs them after a countdown.
+        self.ask_critical = False
+        # Single-use approvals for exact targets the user answered by name.
+        self.approvals = Approvals()
         # Reads the clipboard's text for the paste check; None: pastes are
         # risk-scored only (the clipboard is on another machine, or unknown).
         self.clipboard = clipboard
@@ -2323,9 +2333,45 @@ class SafetyGate:
                 v = Verdict("confirm", floor, score, ms, backend)
             else:
                 v = Verdict("allow", "", score, ms, backend)
-        v = v or Verdict("allow")
+        v = self.apply_critical(cmd, v or Verdict("allow"), targets, under, app, table)
         v.editor_multiline = editor_multiline and v.action == "allow"
         return v
+
+    def apply_critical(
+        self,
+        cmd: Command,
+        v: Verdict,
+        targets: Sequence[dict],
+        under: str,
+        app: str | None,
+        table: ElementTable | None,
+    ) -> Verdict:
+        """The critical-action policy on top of the rules and the score: a
+        system permission button is blocked, a critical target asks, and a
+        critical target on a cut-short screen read asks as well."""
+        if cmd.verb not in critical.ACTIVATING or v.action == "deny":
+            return v
+        found = None
+        for el in self._elements(cmd, targets):
+            found = critical.classify(
+                str(el.get("role") or ""),
+                element_names(el),
+                element_dialog(el),
+                app or "",
+                secure="secure" in f"{el.get('role')} {el.get('subrole') or ''}".lower(),
+            )
+            if found:
+                break
+        if found is None:
+            return v
+        if found.kind == critical.BLOCK:
+            return Verdict("deny", found.reason, v.risk, v.decision_ms, v.backend)
+        note = " (the screen read was incomplete)" if table is not None and (table.scan or table.truncated) else ""
+        if v.action == "confirm":
+            v.critical = True
+            v.reason += note
+            return v
+        return Verdict("confirm", found.reason + note, v.risk, v.decision_ms, v.backend, critical=True)
 
     async def check(self, cmd: Command, frame: Frame | None = None, context: str = "") -> Verdict:
         return await self.finalize(cmd, await self.assess(cmd, frame, context))
@@ -2357,7 +2403,7 @@ class SafetyGate:
             v = Verdict(
                 "confirm", "a key or mouse button is held (fast path withdrawn)", None, v.decision_ms, v.backend
             )
-        if v.action == "confirm" and not self.confirmations:
+        if v.action == "confirm" and not self.confirmations and not (self.ask_critical and v.critical):
             closes = self.closes(cmd)
             if closes:
                 # Quit and close shortcuts ask even with confirmations off.

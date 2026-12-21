@@ -22,6 +22,7 @@ from ..commands import (
     GUIDE_VERBS,
     MUTATING,
     Command,
+    command_element,
     describe_command,
     element_name,
     parse_line,
@@ -289,12 +290,12 @@ class WireGate(SafetyGate):
         return super().mouse_held(set(held) | self.reported_held())
 
     # The user already answered this by voice: a button they named in the
-    # app's own question ("Don't Save", "Delete"). Their answer is final.
-    preapproved = False
+    # app's own question ("Don't Save", "Delete"). That approves that one
+    # button once (safety/approval.py), not the lines that follow it.
 
     async def ask(self, cmd, verdict):
         s = self.s
-        if self.preapproved:
+        if self.approvals.take(command_element(cmd)):
             return True
         key = uuid.uuid4().hex
         await s.label("Waiting for you")
@@ -356,7 +357,10 @@ class WireGate(SafetyGate):
             reason=v.reason,
         )
         v = await super().finalize(cmd, v)
-        if v.action == "allow" and v.countdown and self.live and s.mode != "guide" and not self.preapproved:
+        if (
+            v.action == "allow" and v.countdown and self.live and s.mode != "guide"
+            and not self.approvals.take(command_element(cmd))
+        ):
             await self.countdown(cmd, v)
         return v
 
