@@ -8,18 +8,22 @@ Date: 2026-12-21. Repository: `swarnsingh/freefall`, base `main` at `67d3757`. S
 |---|---|---|---|
 | Q&A-01 | Drive, Live off; type `What is the capital of France?` | Freefall reported 2 actions and 3.9 s. History showed `Answered` / `Answered the question`. The visible Answer card still contained older text, `What would you like me to check?`. No new answer was verified. | Fail: correctness and answer display unverified; stale UI confirmed. |
 
-Seven additional commands were typed visibly into the installed Freefall command box with Live off and Drive selected. The installed app may differ from checkout HEAD. Source inspection and offline tests are separate from these live results.
+Eleven additional commands were typed visibly into the installed Freefall command box with Live off and Drive selected. The installed app may differ from checkout HEAD. Source inspection and offline tests are separate from these live results.
 
 | Q&A-03 | Drive, Live off; type `What is 2 plus 2?` | History: `Answered: 4.`, 2 actions, 4.1 s. Old Answer card still read `What would you like me to check?` after completion. | Correct result in History; visible answer UI fail. |
 | Q&A-04 | Drive, Live off; type `What is the capital of Japan?` | History: `Answered: Tokyo.`, 2 actions, 4.4 s. Old Answer card remained. | Correct result in History; visible answer UI fail. |
 | INT-01 | Drive, Live off; type `Wait 20 seconds, then say ready.` and press Stop task while thinking | History: 0 actions, 2.4 s; command box said Paused. No `ready` answer observed before stop. | Stop worked in this run; interruption latency and absence of later action were not independently timed. |
 
-Live count in this handoff: **7 commands run here**, plus **1 prior user-reported smoke test**. Navigation, instant scroll, and a unique Settings-tab request were exercised. A natural wait-to-completion and an ambiguous clarification case were not executed.
+Live count in this handoff: **11 commands run here**, plus **1 prior user-reported smoke test**. Navigation, instant scroll, and a unique Settings-tab request were exercised. A natural wait-to-completion and an ambiguous clarification case were not executed. The route-switch case is the strongest live multi-step test; no ticket purchase or booking occurred.
 
 | Q&A-05 | Drive, Live off; type `What is 7 times 8?` | History: `Answered: 56.`, 2 actions, 4.2 s. Old Answer card remained. | Correct in History; answer card fail. |
 | NAV-01 | Drive, Live off; type `Open Calculator.` | History: instant `open "Calculator" (ok)`, 1 action, 0.1 s. | Reported success; Calculator foreground not independently checked. |
 | SCROLL-01 | Drive, Live off; type `Scroll down.` | History: instant scroll (ok), 1 action, 0.2 s. | Reported success; scroll displacement not independently checked. |
 | NAV-02 | Drive, Live off; type `Open the settings tab if you can see one.` | History: `Opened the Settings tab.`, 3 actions, 8.0 s; no clarification observed. | Reported success; destination contents not independently checked. |
+
+| UI-02 | Click `Dismiss` on the stale Answer card | Card disappeared. Subsequent completed Q&A tasks produced no new visible Answer card. | Dismiss works; answer presentation fails. |
+| CONS-01 | Type `What is 2 plus 2?` twice more | Recent durations 3.8 s and 3.5 s. No new Answer card appeared after either completion. | Repetition timing captured; History answer content not re-opened. |
+| ROUTE-01 | Type `In Safari, research train options from Delhi to Jaipur. Do not book anything.` then promptly type `Change of plan: research flights from Jaipur to Bangalore instead. Do not book anything.` | First task stopped after opening Safari: 1 action, 4.2 s. Replacement: 7 actions, 25.1 s; searched `Jaipur to Bangalore flights`, waited 1500 ms twice, reported Jaipur–Bengaluru flight options and no booking. | Correct intent switch in task log; no old-route search action recorded. Fare/dates not independently verified; interruption latency only bounded by first task duration. |
 
 ## Source findings and changes
 
