@@ -6,6 +6,7 @@ import asyncio
 
 import pytest
 
+from brain_host import as_brain_host
 from freefall.commands import Command
 from freefall.decide.fake import FakeDecider
 from freefall.safety.gate import MULTILINE_REASON, SafetyGate
@@ -13,6 +14,11 @@ from freefall.safety.gate import MULTILINE_REASON, SafetyGate
 
 TEXT = "apple\nbanana\ndurian"
 CMD = Command("type", {"text": TEXT}, 'type "apple\\nbanana\\ndurian"', 0)
+
+
+@pytest.fixture(autouse=True)
+def _macos(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
 
 
 def assess(targets, app, text=TEXT):
