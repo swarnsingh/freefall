@@ -58,6 +58,10 @@ For each run record scenario ID, version, provider/model, start/end clocks, corr
 
 `swift test --package-path app --filter FreefallAppTests` ran 102 tests with one failure: `everyOnboardingScreenGivesVoiceOverLabelsAndHints`, expectation at `OnboardingAccessibilityTests.swift:102`. This is unrelated to the narrow `AppState.ask` edit on its face, but remains a failed gate. The installed app was not rebuilt from this branch, so the stale-card fix has not been live-verified.
 
+## Automated fixture gate status
+
+`make typed-fixture-gate` passes all six deterministic fake-client traces. `.venv/bin/python -m pytest -q tests/test_typed_fixture.py tests/test_typed_report.py` passes five tests, including negative traces for stale actions, invisible answers, unnecessary waits and wrong browser. This validates the trace contract and read-only report, **not Freefall product behavior**: no adapter yet feeds real Freefall fixture events into the validator. The Swift onboarding accessibility failure remains unresolved.
+
 ## Outstanding work
 
 1. Implement and run the fixture suite, explicit Freefall runner, read-only comparison report/dashboard and PR gate.
