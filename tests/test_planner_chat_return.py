@@ -397,8 +397,10 @@ def test_the_editor_exemption_never_clears_another_floor(monkeypatch):
     send_button = el(1, "AXButton", "Send", 0, 0)
     assert verdict(monkeypatch, "press return", send_button, app="com.apple.Notes").action == "confirm"
     assert verdict(monkeypatch, "press return", None, app="com.apple.Notes").reason == "the focused element is unknown"
-    # A typed line break still asks through the text rules.
-    assert verdict(monkeypatch, 'type "milk\\neggs"', BODY, app="com.apple.Notes").action == "confirm"
+    # Lines typed into a note's own text area run (the user's policy); the
+    # same lines with no known focus, or into a chat, still ask.
+    assert verdict(monkeypatch, 'type "milk\\neggs"', BODY, app="com.apple.Notes").action == "allow"
+    assert verdict(monkeypatch, 'type "milk\\neggs"', None, app="com.apple.Notes").action == "confirm"
 
 
 # ------------------------------------------ the app a planned line goes to

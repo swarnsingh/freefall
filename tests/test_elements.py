@@ -5,6 +5,7 @@ TCP on Windows, see ws_test_server) and the test plays the client.
 """
 
 import asyncio
+import time
 import json
 import sys
 from contextlib import asynccontextmanager
@@ -154,10 +155,29 @@ def test_prompt_lists_elements_in_the_models_space():
     assert 'statictext "result-label" = "No search yet"' in t.state_text()
 
 
+def test_context_says_when_no_element_source_exists():
+    f = Frame(jpeg=b"", width=W, height=H, t=0.0)
+    ctx = build_context(
+        task="x", frame=f, turn=1, max_turns=2, held="none",
+        confirmed=[], feedback=[], elements_source=False,
+    )
+    assert "No accessibility element table" in ctx and "#N" in ctx
+    # A session that can have a table but has none this turn stays silent.
+    ctx = build_context(
+        task="x", frame=f, turn=1, max_turns=2, held="none",
+        confirmed=[], feedback=[],
+    )
+    assert "element table" not in ctx
+
+
 def test_store_waits_for_a_table_of_the_frame():
     async def run():
         s = ElementStore()
-        assert await s.wait_for(5, W, H, timeout=0.05) is None  # nothing received: no wait
+        s.expect_first = True
+        assert await s.wait_for(5, W, H, timeout=0.05, first=0.05) is None  # nothing yet: a short first wait
+        t0 = time.monotonic()
+        assert await s.wait_for(5, W, H, timeout=0.05) is None  # and never again
+        assert time.monotonic() - t0 < 0.03
         s.put(table(FIELD, seq=4))
         late = asyncio.get_running_loop().call_later(0.05, s.put, table(SEARCH, table="t2", seq=5))
         got = await s.wait_for(5, W, H, timeout=1)
@@ -170,6 +190,20 @@ def test_store_waits_for_a_table_of_the_frame():
         s.receive(dict(table="old", frame_seq=12, frame=[W, H], unchanged=True))  # not the newest table: ignored
         assert s.latest.frame_seq == 8
         assert (await s.wait_for(8, W, H, timeout=1)).table == "t2"
+
+    asyncio.run(run())
+
+
+def test_turn_one_waits_for_the_first_table():
+    """A task that starts with the client: its first table comes ~2 s later,
+    and turn 1 waits for it instead of planning by guessed coordinates."""
+
+    async def run():
+        s = ElementStore()
+        s.expect_first = True  # the client said it sends tables
+        asyncio.get_running_loop().call_later(0.1, s.put, table(SEARCH, table="first", seq=1))
+        got = await s.wait_for(1, W, H)
+        assert got is not None and got.table == "first"
 
     asyncio.run(run())
 
@@ -235,7 +269,14 @@ def test_risk_question_marks_element_text_as_untrusted():
 # ----------------------------------------------------------------- server
 @asynccontextmanager
 async def client(
-    mode="background", target="FixtureApp", decider="local", script=None, monkeypatch=None, modes=None, platform=None
+    mode="background",
+    target="FixtureApp",
+    decider="local",
+    script=None,
+    monkeypatch=None,
+    modes=None,
+    platform=None,
+    capture=None,
 ):
     """`platform`: the client's OS in session.create; None leaves it out (the brain's own OS)."""
     hub = Hub(Config(provider="fake", decider=decider, stt="fake:search"))
@@ -246,6 +287,8 @@ async def client(
                 create["target_app"] = target
             if platform:
                 create["platform"] = platform
+            if capture:
+                create["capture"] = capture
             await send(ws, "session.create", **create)
             await until(ws, "session.created")
             await ws.send(frame())
@@ -379,13 +422,27 @@ def test_denied_element_text_never_reaches_the_client():
 
 
 def test_tables_only_from_a_target_app_client():
+    # A client that captures nothing ("app" with no target app)
+    # still cannot send a table.
     async def run():
-        async with client(target=None) as (ws, s):
+        async with client(target=None, capture="app") as (ws, s):
             await send(ws, "ax.elements", **payload(FIELD))
             err = await until(ws, "error")
             assert s.elements.latest is None and err
             with pytest.raises(ValueError):
                 await s.call("act", lines=["press #1"])  # no table: rejected, nothing sent
+
+    asyncio.run(run())
+
+
+def test_whole_screen_client_sends_the_frontmost_apps_table():
+    # Whole screen (no target app): the table of the app it works in is accepted.
+    async def run():
+        async with client(target=None) as (ws, s):
+            assert s.capture_mode == "screen" and s.uses_elements
+            await send(ws, "ax.elements", **payload(FIELD))
+            await asyncio.sleep(0.05)
+            assert s.elements.latest is not None
 
     asyncio.run(run())
 
@@ -505,3 +562,85 @@ def test_duplicate_numbers_reject_even_when_the_first_is_offscreen():
     with pytest.raises(ValueError):
         table(onscreen, offscreen_first)
     assert sorted(table(onscreen).elements) == [1]
+
+
+def test_whole_screen_table_names_its_app_and_says_when_it_is_behind():
+    """The model is told whose elements it sees, and not to reopen an app behind others."""
+    from freefall.brain.prompt import build_context
+    from freefall.elements import parse_table
+    from freefall.types import Frame
+
+    t = parse_table(
+        {
+            "table": "t1",
+            "frame_seq": 1,
+            "frame": [100, 100],
+            "app": "Calculator",
+            "elements": [{"n": 1, "role": "button", "title": "7", "x": 10, "y": 10, "w": 10, "h": 10}],
+        }
+    )
+    assert t.app == "Calculator"
+    frame = Frame(seq=1, t=0.0, width=100, height=100, jpeg=b"")
+    common = dict(
+        task="t",
+        frame=frame,
+        turn=1,
+        max_turns=5,
+        held="none",
+        confirmed=[],
+        feedback=[],
+        elements=t.lines(),
+        elements_app=t.app,
+    )
+    behind = build_context(**common, frontmost="Code")
+    assert 'Elements of "Calculator"' in behind and 'Do not open "Calculator" again' in behind
+    front = build_context(**common, frontmost="Calculator")
+    assert 'Elements of "Calculator"' in front and "Do not open" not in front
+    assert parse_table({"table": "t2", "frame_seq": 1, "frame": [10, 10], "elements": []}).app == ""
+
+
+# Missing control vs. unread part of the app (OsmoDive #19's idea).
+
+
+def _scan_table(scan=None, elements=None, truncated=None):
+    data = {"table": "t9", "frame_seq": 3, "frame": [400, 300],
+            "elements": elements if elements is not None else [dict(n=1, role="AXButton", title="OK", x=10, y=10, w=40, h=20)]}
+    if scan is not None:
+        data["scan"] = scan
+    if truncated:
+        data["truncated"] = True
+    return parse_table(data)
+
+
+def test_the_scan_reason_is_kept_only_when_known():
+    assert _scan_table("node_budget").scan == "node_budget"
+    assert _scan_table("no_windows", elements=[]).scan == "no_windows"
+    assert _scan_table().scan == ""
+    assert _scan_table("<script>").scan == "" and _scan_table(7).scan == ""
+
+
+def _header(table, source=True):
+    from freefall.brain.prompt import build_context
+    from freefall.types import Frame
+
+    ctx = build_context(
+        task="t", frame=Frame(jpeg=b"x", width=400, height=300, t=0.0), turn=1, max_turns=5, held="none",
+        confirmed=[], feedback=[], tasks_summary="", notes=[], transcript=[], cursor_px=None, hints=[],
+        dry_run=False, space="px", elements=table.lines("px") if table else None,
+        elements_truncated=bool(table and table.truncated),
+        elements_scan=(table.scan or ("" if len(table) else "empty")) if table is not None else None,
+        elements_app=table.app if table is not None else "", frontmost="", elements_source=source,
+    )
+    return ctx
+
+
+def test_the_planner_hears_whether_a_missing_control_was_read_at_all():
+    assert "INCOMPLETE" in _header(_scan_table("node_budget"))
+    plain = _header(_scan_table())
+    assert "INCOMPLETE" not in plain and "more not listed" not in plain and "No elements" not in plain
+    assert "more not listed" in _header(_scan_table(truncated=True))
+    assert "not a sign the control is gone" in _header(_scan_table("no_windows", elements=[]))
+    assert "not a sign the control is gone" in _header(_scan_table(elements=[]))
+    assert "no Accessibility permission" in _header(_scan_table("no_access", elements=[]))
+    # A session that never sends tables keeps its own note.
+    assert "No accessibility element table this session" in _header(None, source=False)

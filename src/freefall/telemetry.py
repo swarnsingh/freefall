@@ -2,13 +2,17 @@
 
 One file per session under `runs/`. Each line is a JSON object with `t`
 (session seconds), `type` and fields. Frames are not stored, only their
-sizes and timestamps. Typed text is stored, so treat runs/ as private.
+sizes and timestamps. Typed text is replaced by its length (`type "<12
+chars>"`), since it can hold passwords, card numbers or private messages;
+set FREEFALL_LOG_TYPED=1 to keep it for debugging. Treat runs/ as private
+either way: it still holds commands, app names and spoken requests.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from codecs import BOM_UTF8
@@ -19,16 +23,56 @@ from typing import Any
 from .clock import SessionClock
 
 
+# `type "..."` and `type #N "..."` with straight or smart quotes, the forms
+# the command parser accepts. The quoted part is what goes to the keyboard.
+TYPED = re.compile(r'(\btype(?:\s+#\d+)?\s+)(?:"(?:[^"\\]|\\.)*"?|“[^”]*”?)', re.IGNORECASE)
+# Fields that hold typed text on their own, outside a command line.
+TEXT_KEYS = {"text", "typed", "typed_line", "pasted"}
+
+
+def _typed_len(m: re.Match) -> str:
+    quoted = m.group(0)[len(m.group(1)) :]
+    n = max(len(quoted) - 2, 0)
+    return f'{m.group(1)}"<{n} chars>"'
+
+
+def scrub(value: Any, key: str = "") -> Any:
+    """`value` with typed text replaced by its length."""
+    if isinstance(value, str):
+        if key in TEXT_KEYS:
+            return f"<{len(value)} chars>"
+        return TYPED.sub(_typed_len, value)
+    if isinstance(value, dict):
+        return {k: scrub(v, k if isinstance(k, str) else "") for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [scrub(v, key) for v in value]
+    if hasattr(value, "__dict__") and not isinstance(value, type):
+        # Dataclasses and parsed lines are logged through `default=str`:
+        # scrub their string form too.
+        return TYPED.sub(_typed_len, str(value))
+    return value
+
+
 class Telemetry:
-    def __init__(self, runs_dir: str | Path, clock: SessionClock, session_id: str | None = None, enabled: bool = True):
+    def __init__(
+        self,
+        runs_dir: str | Path,
+        clock: SessionClock,
+        session_id: str | None = None,
+        enabled: bool = True,
+        keep_typed: bool | None = None,
+    ):
         self.clock = clock
+        if keep_typed is None:
+            keep_typed = os.environ.get("FREEFALL_LOG_TYPED") == "1"
+        self.keep_typed = keep_typed
         self.session_id = session_id or time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
         self.enabled = enabled
         self.path: Path | None = None
         self._fh = None
         if enabled:
             d = Path(runs_dir)
-            # Typed text lands here: a new runs dir and every log are owner-only.
+            # Commands and requests land here: a new runs dir and every log are owner-only.
             # An existing dir keeps the mode its owner gave it.
             d.mkdir(mode=0o700, parents=True, exist_ok=True)
             self.path = d / f"{self.session_id}.jsonl"
@@ -38,6 +82,8 @@ class Telemetry:
     def event(self, type_: str, **fields: Any) -> None:
         if not self._fh:
             return
+        if not self.keep_typed:
+            fields = scrub(fields)
         rec = {"t": round(self.clock.now(), 4), "type": type_, **fields}
         self._fh.write(json.dumps(rec, default=str) + "\n")
         self._fh.flush()

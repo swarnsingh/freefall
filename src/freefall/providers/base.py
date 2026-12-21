@@ -73,6 +73,22 @@ class ProviderError(RuntimeError):
         self.retry_after = retry_after
 
 
+class ClaudePlanLimit(ProviderError):
+    """Claude CLI reported that its subscription allowance is exhausted."""
+
+
+# Words a plan (Codex, ChatGPT) uses when its allowance is used up.
+_PLAN_LIMIT_TEXT = re.compile(r"usage limit|plan limit|allowance|quota (?:exceeded|reached)", re.I)
+
+
+def is_plan_limit(exc: BaseException) -> bool:
+    """A subscription allowance is used up: the Claude CLI's own error, or a
+    plan's error that says so. A blip or a refused key is not one."""
+    if isinstance(exc, ClaudePlanLimit):
+        return True
+    return isinstance(exc, ProviderError) and bool(_PLAN_LIMIT_TEXT.search(str(exc)))
+
+
 # A model blip: the server was busy or failed, or the connection did. Planning
 # the same turn once more usually works (fix for "a single network error ends
 # the task"). Anything else (a refused key, a bad request, a missing model) is

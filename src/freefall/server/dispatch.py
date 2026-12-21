@@ -1,24 +1,60 @@
 """Per-run bridge from the streaming planner to an acknowledging client."""
 
+import asyncio
 import base64
 import math
 import os
+import time
 import uuid
 from contextlib import suppress
 from io import BytesIO
 
 from PIL import Image
-from .. import draw
+from .. import draw, instant
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
-from ..brain.loop import STOPPED_BEFORE_SEND, Brain
+from ..brain.loop import STOPPED_BEFORE_SEND, TEXT_ROLES, Brain
 from ..clock import ActionTiming
-from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
-from ..elements import _clean_text
+from ..commands import (
+    NORM1000,
+    COORD_VERBS,
+    ELEMENT_REF_VERBS,
+    GUIDE_VERBS,
+    MUTATING,
+    Command,
+    describe_command,
+    element_name,
+    parse_line,
+)
+from ..elements import MAX_ELEMENTS, _clean_text, parse_table
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
-from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
+from ..safety.clipboard import local_clipboard
+from ..safety.gate import (
+    MODIFIER_KEYS,
+    SafetyGate,
+    Verdict,
+    _unside,
+    has_line_break,
+    leaves_field_at,
+    search_or_address_field,
+)
 from ..tasks.routines import Recording
+
+
+# A button that starts a calculation over. Pressed after a task has already
+# entered numbers, it throws the work away (PR #1: the planner restarted a
+# 12 x 34 + 100 sum three times, and the last one was wrong).
+RESET_NAMES = frozenset({"all clear", "clear", "ac", "reset"})
+RESET_AFTER_PRESSES = 3
+
+
+def restarts_work(cmd, presses_so_far: int) -> bool:
+    """A reset button pressed once this task already pressed a few buttons."""
+    if cmd.verb not in ELEMENT_REF_VERBS or presses_so_far < RESET_AFTER_PRESSES:
+        return False
+    el = cmd.args.get("element") or {}
+    return element_name(el).strip().lower() in RESET_NAMES
 
 
 def target(cmd, frame):
@@ -59,6 +95,22 @@ def type_too_long(cmd: Command, mode: str, platform: str | None) -> str | None:
     )
 
 
+FREEFALL_BUNDLE = "ai.freefall.app"
+
+
+def own_input_refusal(cmd: Command, mode: str, bundle: str | None) -> str | None:
+    """The refusal for a Drive `type` or `press` while Freefall's own window is
+    in front (its command field would take the keys, and a Return would submit
+    them as a new task), else None. `bundle` is the fresh frontmost bundle id."""
+    if cmd.verb not in ("type", "press") or mode != "drive" or bundle != FREEFALL_BUNDLE:
+        return None
+    return (
+        f"{cmd.verb} refused: Freefall's own window is in front, so the keys would go to its "
+        "command field, not the app you are working in. Nothing was sent. "
+        "Open or focus the target app first, then repeat the command."
+    )
+
+
 def crop_png(frame, a):
     """`copy X Y W H`: that region of `frame` as a base64 PNG with its size,
     clipped to the frame, or None when nothing of it is inside."""
@@ -79,6 +131,12 @@ def crop_png(frame, a):
 # brain crops inspect's zoom from it before the client runs the line): a
 # screen that changed since cannot make them act on the wrong thing.
 READS_ITS_FRAME = frozenset({"inspect"})
+
+
+# A target counts as moved when at least STALE_PIXELS pixels of the 17x17
+# box around it changed by more than STALE_LEVELS grey levels.
+STALE_LEVELS = 24
+STALE_PIXELS = 4
 
 
 def stale(cmd, frame, latest, now):
@@ -102,10 +160,23 @@ def stale(cmd, frame, latest, now):
     box = (min(x, u) - 8, min(y, v) - 8, max(x, u) + 9, max(y, v) + 9)
 
     def pixels(f):
+        # RGB, not grey: a change that keeps the brightness (a red button
+        # turned green) is a real change under the target too.
         with Image.open(BytesIO(f.jpeg)) as im:
-            return im.crop(box).tobytes()
+            return im.convert("RGB").crop(box).tobytes()
 
-    return pixels(frame) != pixels(latest)
+    # Not an exact match: two JPEGs of the same pixels differ by a level or
+    # two when anything else in the frame changed (the screen-recording badge
+    # in a corner was enough), and every first click after a slow turn was
+    # refused. A real change (a moved button, new text) is far bigger.
+    a, b = pixels(frame), pixels(latest)
+    if len(a) != len(b):
+        return True
+    clear = sum(
+        1 for i in range(0, len(a), 3)
+        if max(abs(a[i + k] - b[i + k]) for k in range(3)) > STALE_LEVELS
+    )
+    return clear >= STALE_PIXELS
 
 
 def _reported_name(name: str) -> str:
@@ -116,6 +187,55 @@ def _reported_name(name: str) -> str:
     if k.startswith("mouse"):
         return "mouse"
     return _unside(normalize_key(k) or k)
+
+
+# What the client may say about the window of an app `open` just ran on.
+OPENED_WINDOW_VIEWS = ("shown", "covered", "other_display", "off_screen")
+
+# With confirmations off, a risky line (send, delete, pay) waits this long,
+# cancellable, before it runs.
+RISKY_COUNTDOWN_S = 3.0
+# A focus report read after the line that moved focus, arriving this long
+# after it, settles typing or Return that would otherwise ask (unknown focus).
+FOCUS_LAG_S = 0.5
+# Seconds between actions for each action speed (Settings > Safety).
+ACTION_GAP = {"deliberate": 0.5}
+
+
+def reported_focus(s, lag=None):
+    """The focused element of the target app (the frontmost app without
+    one) from the client's last client.state `ax_focus`: {role, title,
+    context?}, where context is the title and text of the dialog around
+    it. Untrusted app text, read only by the safety gate.
+
+    None when the report may predate the last line that moved focus.
+    `after_cmd` names the last command the client had run when it started
+    reading focus; a focus-moving line with a later id makes the report
+    stale however recently it arrived (a slow read reports old focus).
+    A report without `after_cmd` counts only before any line moved focus.
+    Also, a report counts only once it arrived FOCUS_REPORT_LAG_S after
+    that line ran."""
+    lag = FOCUS_REPORT_LAG_S if lag is None else lag
+    if getattr(s, "state_t", 0.0) < getattr(s, "focus_moved_t", 0.0) + lag:
+        return None
+    f = s.state.get("ax_focus")
+    if not isinstance(f, dict):
+        return None
+    after = _cmd_serial(f.get("after_cmd"))
+    if after < getattr(s, "focus_moved_serial", 0) or after > s.serial:
+        # Older than the last focus move, or naming a command this
+        # session never sent (c_999999999999): not a report to trust.
+        return None
+    role, title, context = (_clean_text(f.get(k)) for k in ("role", "title", "context"))
+    if not role:
+        return None
+    el = {"role": role[:64]}
+    if title:
+        el["title"] = title
+    if context:
+        el["dialog"] = context
+    return el
+
 
 
 class WireGate(SafetyGate):
@@ -137,6 +257,9 @@ class WireGate(SafetyGate):
             confirmations=getattr(session, "confirmations", True),
             platform=getattr(session, "platform", None),
             fast_path=cfg.risk_fast_path,
+            # The brain listens on 127.0.0.1 only, so on a Mac its pasteboard
+            # is the one the app pastes from.
+            clipboard=local_clipboard(getattr(session, "platform", None)),
         )
 
         self.held = session.held
@@ -165,8 +288,14 @@ class WireGate(SafetyGate):
     def mouse_held(self, held=()):
         return super().mouse_held(set(held) | self.reported_held())
 
+    # The user already answered this by voice: a button they named in the
+    # app's own question ("Don't Save", "Delete"). Their answer is final.
+    preapproved = False
+
     async def ask(self, cmd, verdict):
         s = self.s
+        if self.preapproved:
+            return True
         key = uuid.uuid4().hex
         await s.label("Waiting for you")
         # A floor on the target names what the line lands on: `press space
@@ -177,21 +306,48 @@ class WireGate(SafetyGate):
             else (verdict.reason if verdict.reason.startswith("the focused element") else "")
         )
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
-        approved = await s.request(
-            key,
-            "confirm.request",
-            60,
-            confirm_id=key,
-            cmd_id=s.cmd_id,
-            summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
-            countdown_s=60,
-        )
-        await s.label("Working")
+        if self.live:
+            # Hands-free: say the question; "yes" or "no" answers it.
+            await s.emit("say", text=spoken_question(verdict.reason, target, cmd.raw))
+        try:
+            approved = await s.request(
+                key,
+                "confirm.request",
+                60,
+                confirm_id=key,
+                cmd_id=s.cmd_id,
+                summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
+                countdown_s=60,
+            )
+        finally:
+            # Also when the task is stopped or replaced while it waits.
+            await s.label("Working")
+        if approved is None:
+            # Nobody answered (or the prompt never showed): never silent.
+            await s.emit("error", code="not_confirmed", message="Not confirmed, so that step did not run.")
+            if self.live:
+                await s.emit("say", text="No answer, so I did not do it.")
+        elif approved is False and self.live:
+            await s.emit("say", text="Okay, I did not do it.")
+        if approved is True and not self.still_checked(verdict):
+            # The clipboard changed while the user decided: the paste would
+            # now put in text nobody checked. Nothing runs.
+            await s.emit("error", code="clipboard_changed", message="The clipboard changed after it was checked, so nothing was pasted.")
+            return False
         return approved is True
 
     async def finalize(self, cmd, v):
         v = self.ordered_verdict(cmd, v)
         s = self.s
+        want = self.focus_that_would_do(cmd, v)
+        if want is not None:
+            # Typing or Return right after a click or Cmd+L, before this
+            # turn's table could name what got focus: the client reports
+            # focus once that line has run. A text input (for text) or a
+            # search or address bar (for Return) there is no reason to ask.
+            el = await self.reported_focus_wait(want)
+            if el is not None:
+                v = Verdict("allow", f"focus is {el['role']} (reported after the last line)", v.risk, v.decision_ms, v.backend)
         await s.emit(
             "computer.safety.finished",
             cmd_id=s.cmd_id,
@@ -199,7 +355,52 @@ class WireGate(SafetyGate):
             risk=v.risk,
             reason=v.reason,
         )
-        return await super().finalize(cmd, v)
+        v = await super().finalize(cmd, v)
+        if v.action == "allow" and v.countdown and self.live and s.mode != "guide" and not self.preapproved:
+            await self.countdown(cmd, v)
+        return v
+
+    def focus_that_would_do(self, cmd, v):
+        """For a line asked about only because focus was unknown: a test the
+        reported focus must pass for it to run without asking, else None.
+        Plain text (no line break, Tab or Escape): any text input. A plain
+        Return (Shift at most): a search or address bar, where it loads."""
+        if v.action != "confirm" or v.reason != "the focused element is unknown" or not self.live:
+            return None
+        if v.risk is None or v.risk >= self.threshold:
+            return None
+        if cmd.verb == "type":
+            text = cmd.args.get("text", "")
+            if not has_line_break(text) and leaves_field_at(text) < 0:
+                return lambda el: el.get("role") in TEXT_ROLES
+        elif cmd.verb == "press" and set(cmd.args["keys"]) <= {"return", "shift"} and not self.held_keys():
+            return search_or_address_field
+        return None
+
+    async def reported_focus_wait(self, want, wait_s=None):
+        """The focused element the client reports once the last focus-moving
+        line ran, if it passes `want`; waits (bounded) for that report. The
+        report must say it was read after that line (after_cmd); FOCUS_LAG_S
+        of settling is enough for it, not the full FOCUS_REPORT_LAG_S the
+        gate's own focus checks wait for."""
+        deadline = time.monotonic() + (FOCUS_REPORT_LAG_S + 0.6 if wait_s is None else wait_s)
+        while True:
+            el = reported_focus(self.s, lag=FOCUS_LAG_S)
+            if el is not None:
+                return el if want(el) else None
+            if time.monotonic() >= deadline:
+                return None
+            await asyncio.sleep(0.1)
+
+    async def countdown(self, cmd, v):
+        """Confirmations are off, so a risky line is not asked about: it runs
+        after RISKY_COUNTDOWN_S instead of at once. A stop in that time (said,
+        Esc twice, the menu) cancels the task and with it this wait, so the
+        line is never sent."""
+        s = self.s
+        what = describe_command(cmd)
+        await s.emit("say", text=f"In {RISKY_COUNTDOWN_S:g} s: {what}. Say stop or press Esc twice to cancel.")
+        await asyncio.sleep(RISKY_COUNTDOWN_S)
 
 
 class DryRunOnly(ValueError):
@@ -265,10 +466,12 @@ class WireSink(Executor):
         # Set when a scripted planner drives this sink: its lines never leave dry-run.
         self.scripted = scripted
         self.clipboard_said = False
+        self.expected_app = ""
         # The brain's stop check (SessionBrain sets it): asked again after the
         # last await before a line is posted.
         self.stopping = lambda: False
         self.releasing = lambda: False
+        self.last_action_t: float | None = None  # for the deliberate speed's gap
 
     async def execute(self, cmd, frame):
         s = self.s
@@ -277,6 +480,22 @@ class WireSink(Executor):
         if s.mode == "guide" and cmd.verb not in GUIDE_VERBS:
             # The brain refuses these first; this holds even if a caller skips it.
             return ExecResult(cmd, error="guide_mode: Guide never acts")
+        hold = getattr(s, "voice_hold_wait", None)
+        if hold is not None and cmd.verb not in ("say", "task") and await hold():
+            # The user talked over the task (barge-in): after the wait, a stop
+            # or an update may have landed. Then this line is not sent.
+            if self.stopping():
+                return ExecResult(cmd, error=STOPPED_BEFORE_SEND)
+        gap = ACTION_GAP.get(getattr(s, "action_speed", "balanced"), 0.0)
+        if gap and cmd.verb not in ("say", "task", "wait", "inspect") and self.last_action_t is not None:
+            # Deliberate speed: actions are spaced so the user can follow.
+            left = gap - (time.monotonic() - self.last_action_t)
+            if left > 0:
+                await asyncio.sleep(left)
+                if self.stopping():
+                    return ExecResult(cmd, error=STOPPED_BEFORE_SEND)
+        if cmd.verb not in ("say", "task", "wait", "inspect"):
+            self.last_action_t = time.monotonic()
         if cmd.verb == "say":
             await s.emit("say", text=cmd.args["text"])
         if cmd.verb == "task":
@@ -326,6 +545,11 @@ class WireSink(Executor):
             # A hold can arrive during the gate, confirmation or label. Even
             # after recovery this line still belongs to its pre-hold frame.
             return ExecResult(cmd, error=s.held_message())
+        if self.expected_app:
+            # A confirmation can stay open while the user switches apps.
+            recipient = s.target_app if s.mode == "background" else s.state.get("frontmost_app")
+            if not isinstance(recipient, str) or instant.app_name(recipient) != instant.app_name(self.expected_app):
+                return ExecResult(cmd, error="focus_changed")
         s.sent_cmd_id = s.cmd_id
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
         if not reply or reply.get("ok") is not True:
@@ -360,6 +584,8 @@ class WireSink(Executor):
             display = observed.get("opened_app")
             if isinstance(display, str) and display.isprintable() and len(display) <= 256:
                 result.opened_app = display
+        if cmd.verb == "open" and isinstance(observed, dict) and observed.get("window") in OPENED_WINDOW_VIEWS:
+            result.opened_window = observed["window"]
         return result
 
 
@@ -371,6 +597,8 @@ class WireSink(Executor):
 OPEN_KINDS = frozenset({"app", "folder", "url", "draft"})
 
 RECOVERY_HINTS = {
+    "focus_not_text": "a new window or tab opened, but the keyboard focus is not in a text box, so nothing was "
+    "typed. Click the text box you mean (or use its #N), then type.",
     "no_target_app": 'no app is receiving input yet. Write open "App name" for the app you need, or click '
     "inside one of its windows first; system-wide shortcuts such as Spotlight do not work here.",
     "open_not_found": "no app or folder has that name on this computer. Use the exact app name, or do the job "
@@ -411,7 +639,59 @@ def client_to_session(at, frame):
     return at + (frame.t - client_ts)
 
 
+def spoken_question(reason: str, target: str = "", detail: str = "") -> str:
+    """The confirmation, said out loud: what the step does, then yes or no."""
+    kind = (reason or "").split(":")[0].strip()
+    action = {"deletes": "delete something", "quits or closes": "close it", "sends": "send it"}.get(kind)
+    if action:
+        # Name what it touches, so a hands-free yes is an informed one.
+        named = " ".join((detail or "").split())[:80]
+        q = f"This will {action}: {named}. Go ahead?" if named else f"This will {action}. Go ahead?"
+    elif target and len(target) <= 80:
+        q = f"Should I press {target}?"
+    else:
+        q = "This step needs your OK. Go ahead?"
+    return q + " Say yes or no."
+
+
+# Focus roles that take no typing: text typed there goes nowhere, or presses
+# keys in a list. Text boxes, web areas and anything unknown are not here,
+# so a web editor that reports an odd role is never refused.
+NOT_TYPABLE_ROLES = frozenset(
+    "AXWindow AXApplication AXButton AXRadioButton AXCheckBox AXMenuButton AXPopUpButton AXList AXTable AXOutline "
+    "AXRow AXCell AXToolbar AXTabGroup AXSplitGroup AXImage AXLink AXMenuItem AXMenuBar AXSheet AXDialog "
+    "AXDisclosureTriangle AXSlider AXColorWell".split()
+)
+
+
+def opens_something(cmd) -> bool:
+    """A line that opens a window, tab, document or app (Cmd+N, Cmd+T,
+    Cmd+Shift+N, `open`): until the new focus is known, typing is blind."""
+    if cmd.verb == "open":
+        return True
+    keys = set(cmd.args.get("keys", ())) if cmd.verb == "press" else set()
+    return "cmd" in keys and bool(keys & {"n", "t"}) and keys <= {"cmd", "shift", "option", "n", "t"}
+
+
 class SessionBrain(Brain):
+    def focus_report_after(self, serial):
+        """The client's focus report if it was read after command `serial`
+        ran (its after_cmd), else None. {role, title}."""
+        s = self.executor.s
+        f = s.state.get("ax_focus")
+        if not isinstance(f, dict) or not (serial <= _cmd_serial(f.get("after_cmd")) <= s.serial):
+            return None
+        role, title = _clean_text(f.get("role")), _clean_text(f.get("title"))
+        return {"role": role[:64], "title": title or ""} if role else None
+
+    async def focus_after(self, serial, wait_s=FOCUS_REPORT_LAG_S + 0.6):
+        deadline = time.monotonic() + wait_s
+        while (el := self.focus_report_after(serial)) is None and time.monotonic() < deadline:
+            await asyncio.sleep(0.1)
+        return el
+
+    user_instant = False
+    _opened_serial: int | None = None  # the last line that opened a window, until something typed or clicked
     recording: Recording | None = None
     _recoveries = 0
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
@@ -422,16 +702,71 @@ class SessionBrain(Brain):
             self.executor.stopping = self._stopping
             self.executor.releasing = lambda: self._releasing
 
+    async def ground_target(self, utterance, frame):
+        """Give the first screenshot an exact AX hint, never a guessed click.
+
+        Full-screen AX results have no stable handles. Only send a matching
+        centre, never the other windows' text, and let vision check occlusion.
+        """
+        await super().ground_target(utterance, frame)
+        s = self.executor.s
+        if s.local or s.target_app or "ax.query" not in s.capabilities or self.cfg.guide:
+            return
+        label = instant.click_label(utterance)
+        front = self.frontmost_app()
+        if not label or not front:
+            return
+        key = "ax_" + uuid.uuid4().hex
+        reply = await s.request(key, "ax.query", 0.35, query_id=key)
+        if (
+            not isinstance(reply, dict)
+            or reply.get("app") != front
+            or self.frontmost_app() != front
+            or reply.get("frame") != [frame.width, frame.height]
+            or s.ring.newest() is not frame
+        ):
+            return
+        rows = reply.get("elements")
+        if not isinstance(rows, list) or len(rows) > MAX_ELEMENTS or not all(isinstance(e, dict) for e in rows):
+            return
+        try:
+            table = parse_table(
+                dict(
+                    table=key,
+                    frame_seq=frame.seq,
+                    frame=reply["frame"],
+                    elements=[dict(e, n=i) for i, e in enumerate(rows, 1)],
+                )
+            )
+        except ValueError:
+            return
+        n = instant.exact_button(label, table)
+        if n is None:
+            return
+        el = table.elements[n]
+        x, y = el["x"] + el["w"] // 2, el["y"] + el["h"] // 2
+        if self.space == NORM1000:
+            x, y = round(x * 1000 / frame.width), round(y * 1000 / frame.height)
+        self.feedback.append(
+            f"An exact accessibility label match is centred at {x} {y} on this screenshot. "
+            "Use it only if the intended control is visible, enabled and unobstructed."
+        )
+
     def frontmost_app(self):
         """The client's last report (client.state); None in Private mode when
         another app is in front, or before the first report."""
         name = self.executor.s.state.get("frontmost_app")
         return name if isinstance(name, str) else None
 
-    def notes_app(self):
+    def notes_app(self, front=None):
         """The target app when the session has one (input goes only there),
         else the app the client reports in front."""
-        return self.executor.s.target_app or self.frontmost_app()
+        if self.executor.s.target_app:
+            return self.executor.s.target_app
+        # Whole screen: the app being worked in (its element table names it), else the one in front.
+        if self.table is not None and self.table.app:
+            return self.table.app
+        return front if front is not None else self.frontmost_app()
 
     def clicks_keep_app(self):
         """Keys go to the target's process whatever a click hits: Background
@@ -467,39 +802,14 @@ class SessionBrain(Brain):
         s.focus_moved_t = self._focus_moved_t
         s.focus_moved_serial = s.serial
 
-    def client_focus(self):
-        """The focused element of the target app (the frontmost app without
-        one) from the client's last client.state `ax_focus`: {role, title,
-        context?}, where context is the title and text of the dialog around
-        it. Untrusted app text, read only by the safety gate.
+    def _document_app_name(self):
+        # Background and Private mode: keys go to the session's target app.
+        return super()._document_app_name() or (self.executor.s.target_app or "")
 
-        None when the report may predate the last line that moved focus.
-        `after_cmd` names the last command the client had run when it started
-        reading focus; a focus-moving line with a later id makes the report
-        stale however recently it arrived (a slow read reports old focus).
-        A report without `after_cmd` counts only before any line moved focus.
-        Also, a report counts only once it arrived FOCUS_REPORT_LAG_S after
-        that line ran."""
-        s = self.executor.s
-        if getattr(s, "state_t", 0.0) < getattr(s, "focus_moved_t", 0.0) + FOCUS_REPORT_LAG_S:
-            return None
-        f = s.state.get("ax_focus")
-        if not isinstance(f, dict):
-            return None
-        after = _cmd_serial(f.get("after_cmd"))
-        if after < getattr(s, "focus_moved_serial", 0) or after > s.serial:
-            # Older than the last focus move, or naming a command this
-            # session never sent (c_999999999999): not a report to trust.
-            return None
-        role, title, context = (_clean_text(f.get(k)) for k in ("role", "title", "context"))
-        if not role:
-            return None
-        el = {"role": role[:64]}
-        if title:
-            el["title"] = title
-        if context:
-            el["dialog"] = context
-        return el
+    def client_focus(self):
+        """The focused element of the target app from the client's last
+        client.state `ax_focus` (see reported_focus)."""
+        return reported_focus(self.executor.s)
 
     async def _dispatch(self, cmd, timing, frame, assessment=None, plan=None):
         if cmd.verb == "point" or self.refuses(cmd):
@@ -517,8 +827,22 @@ class SessionBrain(Brain):
             return  # over a limit or not drawable on this client: no command id, the run goes on
         if self.skips_past_stroke_limit(cmd, timing, assessment):
             return  # past this turn's mouse-drawing limit: no command id, the run goes on next turn
+        if await self.refuses_own_input(cmd, timing, assessment):
+            return  # Freefall's own window is in front: no command id, the model focuses the target first
         if self.refuses_long_type(cmd, timing, assessment):
             return  # too long for Windows Drive: no command id, the model splits it next turn
+        if restarts_work(cmd, self.element_presses):
+            self._not_run(cmd)
+            if assessment is not None:
+                assessment.cancel()
+            timing.extra["verdict"] = "deny"
+            self.confirmed.append(f"{cmd.as_written} (refused: it would erase the work already entered)")
+            self.feedback.append(
+                "That reset button would erase the numbers already entered. Read the display and continue from it."
+            )
+            return
+        if cmd.verb in ELEMENT_REF_VERBS:
+            self.element_presses += 1
         if not s.local:
             self.executor.held.keys = list(s.state.get("held", []))
         s.serial += 1
@@ -532,8 +856,68 @@ class SessionBrain(Brain):
             await s.emit("computer.safety.started", cmd_id=cmd_id, target=preview, frame_seq=frame.seq)
         else:
             await s.emit("computer.safety.started", cmd_id=cmd_id)
+        one_shot = self.user_instant and not self._releasing
+        blind = None
+        if (
+            cmd.verb == "type"
+            and self._opened_serial is not None
+            and not s.local
+            and s.mode != "guide"
+            and isinstance(s.state.get("ax_focus"), dict)  # a client that never reports focus: nothing to wait for
+        ):
+            # OsmoDive #18: after a new window, sheet or tab, find out where
+            # the keys go before typing. A clear non-text focus (the window
+            # itself, a button, a list), still so a moment later, refuses the
+            # line once, so the planner clicks the text box first. No report:
+            # type as before.
+            opened, self._opened_serial = self._opened_serial, None
+            el = await self.focus_after(opened)
+            if el is not None and el.get("role") in NOT_TYPABLE_ROLES:
+                await asyncio.sleep(0.4)  # a new window can take focus a moment after it shows
+                el = self.focus_report_after(opened)
+                if el is not None and el.get("role") in NOT_TYPABLE_ROLES:
+                    blind = el
         try:
-            await super()._dispatch(cmd, timing, frame, assessment, plan)
+            scripted_blocked = getattr(self.executor, "scripted", False) and not s.scripted_ok(s.mode)
+            if blind is not None:
+                self._not_run(cmd)
+                if assessment:
+                    assessment.cancel()
+                await self.gate.finalize(cmd, Verdict("deny", "focus is not a text box"))
+                timing.dispatched_t = s.clock.now()
+                timing.extra["error"] = "focus_not_text"
+                what = blind["role"].removeprefix("AX") + (f" {blind['title']!r}" if blind.get("title") else "")
+                self.confirmed.append(f"{cmd.as_written} (error: focus_not_text)")
+                self.feedback.append(f"{cmd.as_written} not typed: the keyboard focus is on {what[:60]}, not a text box")
+                self._finish_timing(timing)
+            elif not s.local and not scripted_blocked and stale(self._snap(cmd), frame, s.ring.newest(), s.clock.now()):
+                # Already stale before asking the user or posting: drop it and
+                # replan on a fresh frame without prompting a wasted confirm.
+                self._not_run(cmd)
+                if assessment:
+                    assessment.cancel()
+                if cmd.verb in draw.ALL_DRAW_VERBS:
+                    self.draw_budget.release(cmd)
+                await self.gate.finalize(cmd, Verdict("deny", "stale target"))
+                timing.dispatched_t = s.clock.now()
+                timing.extra["error"] = "stale_target"
+                self.confirmed.append(f"{cmd.as_written} (error: stale_target)")
+                self.feedback.append(f"{cmd.as_written} failed: stale_target")
+                self._finish_timing(timing)
+            else:
+                if opens_something(cmd):
+                    self._opened_serial = s.serial  # before it is sent: the next line may be gated meanwhile
+                elif cmd.verb in ("click", "double", "el_focus", "el_type", "el_press"):
+                    self._opened_serial = None  # the planner chose where the keys go
+                await super()._dispatch(cmd, timing, frame, assessment, plan)
+                if timing.extra.get("error") and opens_something(cmd):
+                    self._opened_serial = None
+            if one_shot and timing.extra.get("error") == "stale_target" and s.fresh_after is None:
+                # A user-started instant command has no next planning turn.
+                # Mark the frame stale before notifying the client.
+                latest = s.ring.newest()
+                if latest is None or latest.seq <= frame.seq:
+                    s.fresh_after = s.clock.now()
         finally:
             if preview and s.sent_cmd_id != cmd_id:
                 # It showed where it would act but never went out (blocked,
@@ -561,9 +945,13 @@ class SessionBrain(Brain):
             self._refused_turn = True
             self.interrupt("command rejected")
             if error == "stale_target":
+                if one_shot:
+                    return
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
-            elif (hint := recoverable(error, s.mode)) and self._recoveries < MAX_RECOVERIES:
+            elif (
+                hint := RECOVERY_HINTS["focus_not_text"] if error == "focus_not_text" else recoverable(error, s.mode)
+            ) and self._recoveries < MAX_RECOVERIES:
                 # The client refused the line and posted nothing: tell the
                 # planner why and let it try another way on the next turn.
                 self._recoveries += 1
@@ -580,6 +968,37 @@ class SessionBrain(Brain):
                     x, y = ("x1", "y1") if cmd.verb == "drag" else ("x", "y")
                     hit = self._hit(cmd.args[x], cmd.args[y])
                 self.recording.acknowledge(cmd, hit)
+
+    async def refuses_own_input(self, cmd, timing, assessment) -> bool:
+        """Keys never go to Freefall's own window in Drive: refused before they
+        get a command id or reach the gate. The rest of the turn is skipped
+        and the model is told to focus the target app; refused too often in a
+        row, the task stops, as for a client refusal."""
+        if cmd.verb not in ("type", "press"):
+            return False
+        s = self.executor.s
+        why = own_input_refusal(cmd, s.mode, await self.front_bundle())
+        if why is None:
+            return False
+        self._not_run(cmd)
+        if assessment is not None:
+            assessment.cancel()
+        timing.dispatched_t = self.clock.now()
+        timing.extra["verdict"] = "deny"
+        timing.extra["own_window"] = True
+        self.confirmed.append(f"{cmd.as_written} (refused: Freefall's own window is in front)")
+        self.print(f"  REFUSED {cmd.verb}: Freefall's own window is in front")
+        self._log("own_window_input", verb=cmd.verb)
+        self._finish_timing(timing)
+        self._done_summary = None
+        self._refused_turn = True
+        self.interrupt("command rejected")
+        if self._recoveries < MAX_RECOVERIES:
+            self._recoveries += 1
+            self.feedback.append(why)
+        else:
+            self.killswitch.trigger("command failed or denied")
+        return True
 
     def refuses_long_type(self, cmd, timing, assessment) -> bool:
         """A Windows Drive `type` line over WINDOWS_DRIVE_TYPE_CHARS is refused

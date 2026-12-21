@@ -69,6 +69,22 @@ import Testing
         #expect(!out.ok && out.error?.hasPrefix("bad_command") == true)
     }
 
+    @Test func backgroundInputUsesOnlyTheBoundProcess() {
+        let executor = Executor(mode: .background, targetApp: "42", poster: RecordingPoster())
+        let captured = ProcessIdentity(pid: 42, startSec: 1, startUsec: 0)
+        executor.boundTarget = { captured }
+        executor.targetAlive = { $0 == captured }
+        #expect(executor.targetPID(at: nil) == captured.pid)
+
+        let wrong = AXNode.application(pid: 1)
+        let snapshot = ElementSnapshot(role: "AXButton", name: "Send", frame: [0, 0, 10, 10], enabled: true, pid: 1)
+        let outcome = executor.executeElement(.pressElement(n: 1), node: wrong, expected: snapshot, mapping: nil)
+        #expect(outcome.error == "off_target_element")
+        executor.targetAlive = { _ in false }
+        #expect(executor.targetPID(at: nil) == nil)
+        #expect(executor.postedCount == 0)
+    }
+
     @Test func driveTypeIntoElementNeverSendsKeysToAnotherApp() {
         // A field that takes AX focus but rejects AX text (web views, Electron),
         // while another app (pid 999) stays frontmost: no key event may be posted.
@@ -957,6 +973,21 @@ import Testing
         #expect(b.visible(at: 11.0) == b.text.count)
         #expect(b.opacity(at: 11.0) == 1)
         #expect(b.expired(at: 20))
+    }
+
+    @Test func whatTheUserSaidClearsOnceTheTaskIsOver() {
+        let b = BuddyModel.Bubble(text: "open Notes", style: .transcript, start: 10)
+        // Stays while Freefall works on it, however long that takes.
+        #expect(!b.transcriptExpired(at: 100, busy: true, lastBusyEnd: nil))
+        // Task ended at 12: gone after 8 s from the start (never sooner)...
+        #expect(!b.transcriptExpired(at: 17, busy: false, lastBusyEnd: 12))
+        #expect(b.transcriptExpired(at: 18.5, busy: false, lastBusyEnd: 12))
+        // ...or 3 s after a later end.
+        #expect(!b.transcriptExpired(at: 31, busy: false, lastBusyEnd: 30))
+        #expect(b.transcriptExpired(at: 33.5, busy: false, lastBusyEnd: 30))
+        // Speech that started no task clears too.
+        #expect(b.transcriptExpired(at: 18.5, busy: false, lastBusyEnd: nil))
+        #expect(!BuddyModel.Bubble(text: "hi", style: .say, start: 10).transcriptExpired(at: 99, busy: false, lastBusyEnd: nil))
     }
 
     @Test func keyboardLayoutResolvesNamedKeysToFixedCodes() {

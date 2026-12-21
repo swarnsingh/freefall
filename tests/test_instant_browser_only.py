@@ -167,3 +167,7 @@ def test_the_target_app_decides_over_the_frontmost_report(monkeypatch, target, f
     asyncio.run(run())
     assert seen == [target]
     assert bool(models) is not instant_reload
+
+
+def test_open_the_settings_tab_leaves_the_choice_to_the_planner():
+    assert instant.match("Open the unique Settings tab.", app="Freefall") is None

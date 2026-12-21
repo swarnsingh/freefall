@@ -387,8 +387,9 @@ def make_codex_stub(folder: Path) -> tuple[Path, Path]:
     settings = folder / "settings.json"
     settings.write_text("{}")
     exe = folder / "codex"
+    # Resolve .venv's symlink so the shebang avoids paths with spaces.
     exe.write_text(
-        f"#!{sys.executable}\nimport json, os, runpy, sys, time\n"
+        f"#!{os.path.realpath(sys.executable)}\nimport json, os, runpy, sys, time\n"
         f"os.environ.update(json.load(open({str(settings)!r}, encoding='utf-8')))\n"
         "if sys.argv[1:2] == ['app-server']:\n"
         "    time.sleep(float(os.environ.get('BENCH_CODEX_START_MS') or 0) / 1000)\n"

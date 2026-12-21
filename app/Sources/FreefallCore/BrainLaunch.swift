@@ -55,6 +55,8 @@ public enum BrainLaunch {
                  defaultModel: "qwen3-vl:4b-instruct", keyHint: "Runs on this Mac with Ollama, no key needed"),
         Provider(name: ChatGPTPlan.providerName, vendor: "chatgpt", keyAccount: nil,
                  defaultModel: "default", keyHint: "Uses your own Codex CLI (codex login), no API key"),
+        Provider(name: "Claude plan with Terra fallback", vendor: "claude-terra", keyAccount: nil,
+                 defaultModel: "sonnet", keyHint: "Uses Claude Code. OpenAI receives the task if Claude hits its plan limit."),
         Provider(name: "Demo", vendor: "fake", keyAccount: nil,
                  defaultModel: "demo", keyHint: "A scripted model for a first look: no key, no network"),
     ]
@@ -273,6 +275,29 @@ public enum BrainLaunch {
 
     public static func provider(named name: String) -> Provider {
         providers.first { $0.name.lowercased() == name.lowercased() } ?? providers[0]
+    }
+
+    /// The models each provider offers in the Model drop-down, by vendor. The
+    /// default is listed first. A model already in use is kept in the list
+    /// (see `models(for:current:)`), so a custom id never disappears.
+    public static let modelChoices: [String: [String]] = [
+        "claude-terra": ["sonnet", "opus", "haiku"],
+        "anthropic": ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
+        "openai": ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol"],
+        "openrouter": ["anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5", "anthropic/claude-opus-5.5"],
+        "gemini": ["gemini-3.1-flash-lite"],
+        "deepseek": ["deepseek-flash"],
+        "ollama": ["qwen3-vl:4b-instruct"],
+        "chatgpt": ["default"],
+        "fake": ["demo"],
+    ]
+
+    /// The drop-down's choices for a vendor: its list, with the model in use
+    /// added at the top when the list does not have it.
+    public static func models(for vendor: String, current: String) -> [String] {
+        var list = modelChoices[vendor] ?? []
+        if !current.isEmpty && !list.contains(current) { list.insert(current, at: 0) }
+        return list
     }
 
     /// What to run once before the Local model works: the exact `ollama pull`

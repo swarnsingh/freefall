@@ -31,6 +31,9 @@ VENDORS: dict[str, str] = {
     "lmstudio": "openai_compatible",
     "vllm": "openai_compatible",
     "chatgpt": "chatgpt",
+    "claude-terra": "claude_code",
+    "claude-code": "claude_code",
+    "claude-plan": "claude_code",
     "codex": "chatgpt",
     "fake": "fake",
 }
@@ -54,13 +57,30 @@ def instantiate(module: Any, suffix: str, rest: str, config: Config, **extra: An
     raise ValueError(f"{module.__name__} has no create() or *{suffix} class")
 
 
+LOCAL_FALLBACK = "ollama:qwen3-vl:4b-instruct"  # free, on this Mac: the last step
+
+
+def _terra_then_local(config: Config | None) -> Provider:
+    """The Terra fallback (Codex), which falls back to local Ollama when its
+    own allowance is used up. No API key or paid model is used."""
+    terra = get_provider("chatgpt:gpt-6.1-terra", config)
+    terra.plan_limit_fallback = lambda: get_provider(LOCAL_FALLBACK, config)
+    return terra
+
+
 def get_provider(spec: str, config: Config | None = None) -> Provider:
     config = config or Config()
     vendor, model = split_spec(spec)
+    if vendor == "claude-terra":
+        from .claude_code import ClaudeCodeProvider
+
+        primary = ClaudeCodeProvider(model or "sonnet")
+        primary.plan_limit_fallback = lambda: _terra_then_local(config)
+        return primary
     mod_name = VENDORS.get(vendor)
     if mod_name is None:
         raise ConfigError(f"unknown provider vendor {vendor!r}; known: {', '.join(sorted(VENDORS))}")
-    if not model and vendor not in ("fake", "chatgpt", "codex"):  # chatgpt: = Codex's default model
+    if not model and vendor not in ("fake", "chatgpt", "codex", "claude-code", "claude-plan"):  # chatgpt: = Codex's default model
         raise ConfigError(f"provider spec {spec!r} needs a model, e.g. {vendor}:<model>")
     try:
         module = importlib.import_module(f"{__name__}.{mod_name}")

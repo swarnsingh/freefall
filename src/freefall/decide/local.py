@@ -210,8 +210,24 @@ def risky(text: str) -> bool:
     return False
 
 
+# Task verbs that start a request: "book a flight from Delhi to Jaipur",
+# "order a pizza", "set a timer". Only at the start, so talk that merely
+# contains the word ("we should book it later") stays talk.
+IMPERATIVE_START = re.compile(
+    r"^\W*(?:(?:ok(?:ay)?|now|and|then|just)[,\s]+)?(?:book|order|buy|create|add|set|turn|call|compose|reply|select|copy"
+    r"|paste|switch|zoom|navigate|launch|download|fill|enter|press|tap|schedule|remind|look\s+up|quit|exit|save|print"
+    r"|log\s+in|sign\s+in|maximi[sz]e|minimi[sz]e|delete|remove|rename|share|upload|attach|reload|refresh|mute|unmute)\b",
+    re.I,
+)
+
+
 def imperative(text: str) -> bool:
-    return bool(IMPERATIVE.search(text) or IMPERATIVE_I18N.search(text) or IMPERATIVE_I18N_PLAIN.search(text))
+    return bool(
+        IMPERATIVE.search(text)
+        or IMPERATIVE_START.search(text)
+        or IMPERATIVE_I18N.search(text)
+        or IMPERATIVE_I18N_PLAIN.search(text)
+    )
 
 
 def risk_level(text: str, levels: int = 5) -> float:

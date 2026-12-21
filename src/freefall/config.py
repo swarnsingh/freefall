@@ -208,6 +208,19 @@ class Config:
     max_tokens: int = 600
     frames_per_turn: int = 1
     app_response_timeout_s: float = 1.5
+    # After Return or open, wait until the screen has been still this long (at
+    # most 3 s, longer while a browser shows "Stop loading") before the next
+    # screenshot: a page load or an app switch shows a first change (a menu
+    # closing) long before its result. 0 = off.
+    settle_quiet_s: float = 0.0
+    # The configured model's chat template already opens `<think>` in the
+    # prompt (Qwen3 / R1 style on a server without a reasoning parser): the
+    # reply starts inside its thinking, so no command runs before `</think>`.
+    reply_opens_in_thinking: bool = False
+    # After a turn that acted, step_done may end the task without another
+    # planner turn. False: the planner always gets that turn, so a question
+    # ("what is on my list?") gets its answer and a task gets its summary.
+    early_done: bool = True
     coordinate_space: str = "auto"  # how the planner writes X Y: auto (per provider) | pixels | norm1000
 
     # safety

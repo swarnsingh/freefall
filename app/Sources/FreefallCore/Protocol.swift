@@ -9,6 +9,8 @@ public enum EventType {
     public static let commandResults = "computer.command.results"
     public static let inputNack = "computer.input.nack"
     public static let taskActivate = "task.activate"
+    /// Resume the task a mouse move paused (brain: `paused_by_move`).
+    public static let taskResume = "task.resume"
     public static let taskDismiss = "task.dismiss"
     public static let taskFinish = "task.finish"
     public static let confirmReply = "confirm.reply"
@@ -116,12 +118,14 @@ public struct SessionCreate: Codable, Equatable, Sendable {
     /// false: the user turned confirmations off; the brain asks only before
     /// quitting an app or closing a window or tab.
     public var confirmations: Bool?
+    /// Settings > Safety > Action speed; nil = balanced.
+    public var action_speed: String?
     /// Optional features this client implements: "ax.query", "live", "voice.out",
     /// "draw" (shapes, ink and the answer card), "draw.visible" (drawings are in the frames).
     public var capabilities: [String]?
 
     public init(client: String = Freefall.clientName, displays: [DisplayInfo], mode: InputMode, inputBackend: String, targetApp: String? = nil,
-                capture: CaptureMode = .defaultMode, confirmations: Bool = true,
+                capture: CaptureMode = .defaultMode, confirmations: Bool = true, actionSpeed: ActionSpeed = .balanced,
                 capabilities: [String]? = Freefall.capabilities) {
         self.client = client
         self.displays = displays
@@ -131,7 +135,29 @@ public struct SessionCreate: Codable, Equatable, Sendable {
         self.target_app = targetApp
         self.capture = capture.rawValue
         self.confirmations = confirmations ? nil : false
+        self.action_speed = actionSpeed == .balanced ? nil : actionSpeed.rawValue
         self.capabilities = capabilities
+    }
+}
+
+/// How quickly Freefall acts (Settings > Safety). Balanced is the old pace.
+public enum ActionSpeed: String, CaseIterable, Sendable {
+    case deliberate, balanced, fast
+
+    public var title: String {
+        switch self {
+        case .deliberate: return "Deliberate"
+        case .balanced: return "Balanced"
+        case .fast: return "Fast"
+        }
+    }
+
+    public var note: String {
+        switch self {
+        case .deliberate: return "A short pause between actions, and a wait for pages to settle, so you can follow along."
+        case .balanced: return "Acts as soon as the screen reacts."
+        case .fast: return "Waits less when the screen does not react. Best for apps you know well."
+        }
     }
 }
 
@@ -141,7 +167,14 @@ public struct SessionCreate: Codable, Equatable, Sendable {
 /// the offline fake stay reachable from `freefall-client` for development only.
 public enum LiveProviders {
     public static let appDefault = "gemini-live:gemini-live-1"
-    public static let appVendors: Set<String> = ["gemini-live", "gemini", "gemini-duplex", "openai-realtime", "realtime", "openai"]
+    public static let appVendors: Set<String> = ["gemini-live", "gemini", "gemini-duplex", "openai-realtime", "realtime", "openai", "local"]
+    /// Hands-free on this Mac (live/local_live.py): on-device speech and a
+    /// "Freefall" wake word. No key, and the voice never leaves the Mac.
+    public static let local = "local"
+
+    public static func isLocal(_ spec: String?) -> Bool {
+        (spec ?? "").split(separator: ":").first.map { $0.lowercased() } == "local"
+    }
 
     /// `spec` when the app may use it, else the default.
     public static func forApp(_ spec: String?) -> String {
@@ -320,13 +353,21 @@ public struct AXElements: Codable, Equatable, Sendable {
     public var elements: [AXElementInfo]?
     public var truncated: Bool?
     public var unchanged: Bool?
-    public init(table: String, frameSeq: UInt32, frame: [Int], elements: [AXElementInfo]?, truncated: Bool? = nil, unchanged: Bool? = nil) {
+    public var app: String?  // whole screen only: the app the table was read from
+    /// Why the read is incomplete, when it is: "node_budget" (the walk
+    /// stopped at its node cap, so more may exist), "no_windows" (the app
+    /// exposed no window to read), "no_access" (Accessibility not granted).
+    public var scan: String?
+    public init(table: String, frameSeq: UInt32, frame: [Int], elements: [AXElementInfo]?, truncated: Bool? = nil, unchanged: Bool? = nil,
+                app: String? = nil, scan: String? = nil) {
+        self.scan = scan
         self.table = table
         frame_seq = frameSeq
         self.frame = frame
         self.elements = elements
         self.truncated = truncated
         self.unchanged = unchanged
+        self.app = app
     }
 }
 
@@ -361,12 +402,17 @@ public struct InputNack: Codable, Equatable, Sendable {
     public var scope: NackScope
     public var cmd_ids: [String]
     public var released: [String]
-    public init(scope: NackScope, cmdIDs: [String], released: [String]) {
+    /// Plain mouse motion: the brain keeps the task to resume when the pointer is still.
+    public var pause: Bool? = nil
+    public init(scope: NackScope, cmdIDs: [String], released: [String], pause: Bool? = nil) {
         self.scope = scope
         self.cmd_ids = cmdIDs
         self.released = released
+        self.pause = pause
     }
 }
+
+public struct TaskResume: Codable, Equatable, Sendable { public init() {} }
 
 /// A typed request. `replay: true` (History's "Replay in Dry-run") starts it
 /// as a model task (origin "model"): a replayed title may be model text, so

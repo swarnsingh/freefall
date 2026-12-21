@@ -3,6 +3,15 @@ import Testing
 @testable import FreefallCore
 
 @Suite struct ProtocolTests {
+    @Test func actionSpeedIsSentOnlyWhenNotBalanced() throws {
+        let fast = SessionCreate(displays: [], mode: .background, inputBackend: "ax+pid", actionSpeed: .fast)
+        #expect(fast.action_speed == "fast")
+        let plain = SessionCreate(displays: [], mode: .background, inputBackend: "ax+pid")
+        #expect(plain.action_speed == nil)
+        let text = String(data: try JSONEncoder().encode(plain), encoding: .utf8) ?? ""
+        #expect(!text.contains("action_speed\":\"balanced"))
+    }
+
     @Test func envelopeRoundTrip() throws {
         let create = SessionCreate(
             displays: [DisplayInfo(id: 1, widthPt: 1512, heightPt: 982, scale: 2, originX: 0, originY: 0)],

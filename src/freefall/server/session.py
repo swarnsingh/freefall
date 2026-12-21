@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import re
 import struct
 import sys
 import time
@@ -10,7 +11,7 @@ import unicodedata
 import uuid
 from collections import deque
 from contextlib import AsyncExitStack, contextmanager, suppress
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from io import BytesIO
 
 from PIL import Image
@@ -48,10 +49,137 @@ HEADER = struct.Struct(">BdI")
 OVERLAY_CHARS = 40  # the app's overlay label (CompanionNotice.limit)
 ACTION_TIMES_KEPT = 200
 MODES = {"dry-run", "background", "drive", "guide"}
+RESUME_WINDOW_S = 60.0  # a paused task resumes only this soon after the pause
+# Barge-in: while the user talks over a running task, its next action waits
+# until what they said is understood (stop, update, or side talk), never longer.
+VOICE_HOLD_MAX_S = 6.0
+# After a spoken "close Notes": how long to watch for the app's own
+# "Save changes?" sheet, and how long its spoken choice stays open.
+CLOSE_SHEET_WAIT_S = 2.0
+VOICE_CHOICE_S = 60.0
+# Settings > Safety > Action speed. Balanced is how Freefall always ran.
+# Deliberate: a short gap between actions and a wait for the screen to go
+# still after Return or open, so the user can follow along. Fast: a shorter
+# wait for a reaction that does not come.
+ACTION_SPEEDS = ("deliberate", "balanced", "fast")
+RESUMED_NOTE = (
+    "The user moved the mouse, which paused you; they have stopped and you are resuming. "
+    "The screen may have changed: check the new screenshot and continue the task from where it is now."
+)
+
+
+# Words that make a request an update to the running task, not a new one:
+# "keep the chart, but move the legend right", "actually use the blue one",
+# "no, the second result", "also add a title", "make it bigger".
+STEER = re.compile(
+    r"^\W*(?:keep|but|actually|instead|no\b|nope|not\s+(?:that|this|the)|wait|also|and\s+(?:also|then|make|put|use|change)"
+    r"|make\s+(?:it|that|this|them)|change\s+(?:it|that|this|the)|use\s+(?:the|a|an)\b|rather|only\b|don'?t|do\s+not"
+    r"|the\s+other|try\s+(?:the|again|another)|put\s+(?:it|that|this)|move\s+(?:it|that|this|the)|switch\s+(?:it|that)"
+    r"|skip|leave|undo\s+that|go\s+back\s+and|instead\s+of|in\s+(?:blue|red|green|bold)|bigger|smaller|louder|quieter)",
+    re.I,
+)
+STEER_NOTE = (
+    "The user updated the task while you were working: {update!r}. Follow the update; where it conflicts with "
+    "the earlier plan, the update wins, and drop anything you had planned that it changes. Check the new "
+    "screenshot first."
+)
+
+
+# A clear correction of what was just asked: "no, sorry, Jaipur to
+# Bangalore", "I mean Bangalore", "not Delhi, Mumbai". These update the
+# running task at any point while it runs, not only right after asking.
+CORRECTION = re.compile(
+    r"^\W*(?:no\b|nope|sorry|oops|my\s+bad|i\s+mean[t]?\b|i\s+meant|actually|instead|correction|scratch\s+that"
+    r"|wait\b|not\s+\w+\s*,|change\s+(?:it|that|this|the|to)\b|make\s+(?:it|that)\b|rather\b|wrong\b"
+    r"|nahi\b|nahin\b|galat\b|matlab\b)",
+    re.I,
+)
+
+
+_QUESTION = re.compile(r"\b(?:Do|Are|Would|Should|Can|Did|Is|Will|Save|Quit|Close|Delete|Discard)\b[^?]{0,200}\?")
+
+
+def spoken_dialog(text: str) -> str:
+    """The part of an app's dialog worth saying: its question and the
+    sentence after it, without the title ("alert") or panel labels
+    ("Where:", "Tags:")."""
+    text = re.sub(r"^(?:alert|dialog|sheet)\b[\s:]*", "", (text or "").strip(), flags=re.I)
+    m = _QUESTION.search(text)
+    if not m:
+        return text[:200]
+    rest = text[m.end():].lstrip()
+    nxt = re.match(r"[^.?!:]{1,160}[.!]", rest)
+    # The sentence before the question says what it is about ("Report A will
+    # be deleted."): without it "Are you sure?" could be any dialog.
+    prev = re.search(r"([^.?!\n]{1,200}[.!])\s*$", text[: m.start()].rstrip())
+    lead = (prev[1].strip() + " ") if prev else ""
+    return (lead + m[0] + (" " + nxt[0] if nxt else ""))[:300]
+
+
+_NEGATION = re.compile(r"(?:don'?t|do\s+not|never|without|not|no)\s+(?:\w+\s+){0,2}$", re.I)
+
+
+def _says(text: str, verbs: str) -> bool:
+    """The request uses one of `verbs` as a command, not after a negation."""
+    for m in re.finditer(rf"\b(?:{verbs})\b", text or "", re.I):
+        if not _NEGATION.search(text[: m.start()]):
+            return True
+    return False
+
+
+def relax_close_combos(gate, text: str) -> None:
+    """The user said "close ..." or "quit ...": that request is the
+    confirmation for the matching shortcut (Cmd+W / Ctrl+W for close, Cmd+Q /
+    Alt+F4 for quit), so the planner's key press runs without asking again. A
+    request that does not say it, or says "don't close it", leaves the gate as
+    it was; delete and send shortcuts always keep asking."""
+    wants_close = _says(text, "close|shut")
+    wants_quit = _says(text, "quit|exit")
+    if not (wants_close or wants_quit):
+        return
+    keep = []
+    for combo in gate.close_combos:
+        closes = "w" in combo
+        quits = "q" in combo or "f4" in combo
+        if (closes and wants_close) or (quits and wants_quit):
+            continue
+        keep.append(combo)
+    gate.close_combos = keep
+
+
+def is_correction(text: str) -> bool:
+    """A follow-up that corrects the running task, whenever it is said."""
+    return bool(CORRECTION.match(text or "")) and 2 <= len((text or "").split()) <= 40 and len(text) <= 400
+
+
+def is_steer(text: str) -> bool:
+    """A follow-up that adjusts the running task rather than starting a new one."""
+    # One word ("no", "wait") is an answer or a pause, not an update.
+    return (bool(STEER.match(text or "")) and len(text.split()) >= 2 and len(text) <= 400) or is_correction(text)
+
+
+@dataclass
+class PausedTask:
+    """A task the user paused by moving the mouse."""
+
+    task: int
+    at: float
+    progress: tuple[list[str], str | None] | None = None  # (lines that ran, line in flight)
+
+    def note(self) -> str:
+        done, unsure = self.progress or ([], None)
+        parts = [RESUMED_NOTE]
+        if done:
+            parts.append("Already done before the pause (do not repeat these): " + " | ".join(done[-8:]) + ".")
+        if unsure:
+            parts.append(
+                f"Unknown whether this last action took effect: {unsure}. Check the screen before doing it again."
+            )
+        return " ".join(parts)
 GUIDE_HISTORY = 6  # earlier question/answer pairs a Guide follow-up sees
 # Planners with a local process to start before the first request (Codex's
 # app-server). HTTP providers already reuse one pooled connection.
-WARM_VENDORS = {"chatgpt", "codex"}
+WARM_VENDORS = {"chatgpt", "codex", "claude-code", "claude-plan", "claude-terra"}
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
 MAX_MEMORY_CHARS = 2000
@@ -200,13 +328,35 @@ def timed_out(text: str) -> bool:
     return "Timeout" in text or "timed out" in text or "time limit" in text
 
 
+_LIMIT = re.compile(r"hit your (?:usage )?limit|usage limit|plan limit|subscription limit", re.I)
+_RETRY_AT = re.compile(
+    r"(?:try again (?:at|after)[^.]*?|resets (?:at )?)(\d{1,2}:\d{2}\s*(?:[AP]M)?|\d{1,2}\s*[AP]M)\b", re.I
+)
+
+
+def usage_limit_message(result, reason: str) -> str:
+    """A planner out of plan usage, in plain words: which ones, and when to
+    try again when the error says. "" when it is not a usage limit."""
+    if not _LIMIT.search(reason):
+        return ""
+    model = (getattr(result, "failed_model", "") or "").lower()
+    name = "ChatGPT" if model.startswith(("chatgpt", "codex", "openai")) else "Claude" if "claude" in model else "The model"
+    before = getattr(result, "fell_back_from", "")
+    who = f"{before} and {name} are" if before and before != name else f"{name} is"
+    when = _RETRY_AT.search(reason)
+    tail = f" Try again after {when.group(1).strip()}." if when else " Try again later."
+    return f"{who} out of usage for now.{tail} Quick commands still work."
+
+
 def failure_message(result) -> str:
     """What the user sees when a planned task ends without `done`: the
     status in plain words, plus the error when there is one (keys scrubbed,
     one line). "without verification" is kept for a model that said done
     without the screen showing it."""
     reason = " ".join(redact(result.error or "").split())
-    if result.status == "error":
+    if result.status == "error" and (limit := usage_limit_message(result, reason)):
+        text = limit
+    elif result.status == "error":
         model = getattr(result, "failed_model", "")
         if model:
             text = f"Model call failed ({model})" + (f": {reason}" if reason else "")
@@ -328,6 +478,7 @@ class Session:
         # display.
         self.capture_mode = "screen"
         self.confirmations = getattr(cfg, "confirmations", True)
+        self.action_speed = "balanced"
         # True when this session presented the owner token of the app that
         # started the brain (Hub.is_owner, public #958). Only the owner may
         # loosen the brain's own settings; others can only tighten them.
@@ -374,6 +525,13 @@ class Session:
         self.guide_history = []  # Guide mode: (question, what was said and shown), oldest first
         self.planning = None  # the Brain of the running task, for draw.event feedback
         self.draw_notes = []  # draw.event feedback that arrived between tasks (next task's hints)
+        # (task id, when) of the task the user paused by moving the mouse; the
+        # app asks to resume it once the pointer is still (task.resume).
+        self.paused_by_move: PausedTask | None = None
+        self._voice_hold_until: float | None = None  # barge-in: actions wait until then
+        self._voice_free = asyncio.Event()
+        self._voice_free.set()
+        self.voice_holds = 0  # actions that waited for the user to finish talking
         self.guard_refresh = None
         self.guard_stopped = False
         # The user's local memory (recent tasks, stated preferences), sent by
@@ -412,15 +570,100 @@ class Session:
             self.media_seq += 1
             await self.ws.send(HEADER.pack(kind, self.clock.now(), self.media_seq) + payload)
 
-    async def label(self, value):
+    async def label(self, value, detail=None):
         if value in ("Paused", "Listening"):
             self.held.clear()
-        if value != self.status:
+        if value != self.status or detail:
             self.status = value
-            await self.emit("computer.label.updated", label=value)
+            if detail:
+                await self.emit("computer.label.updated", label=value, detail=detail)
+            else:
+                await self.emit("computer.label.updated", label=value)
+
+    # (button names, expiry, app): the app asked a question after a spoken
+    # close ("Save changes?"); local Live presses the button the user names.
+    voice_choice: tuple[list[str], float, str] | None = None
+
+    def open_choice(self) -> list[str]:
+        c = self.voice_choice
+        if c is None or time.monotonic() > c[1]:
+            self.voice_choice = None
+            return []
+        return c[0]
+
+    _choice_app: str | None = None  # the app whose question was just answered
+
+    async def answer_choice(self, pick: str) -> None:
+        """Press the button the user named. The app may ask again (TextEdit:
+        one "Save changes?" per document), which is read out the same way."""
+        names, _, app = self.voice_choice or ([], 0.0, "The app")
+        recorded, self._choice_question = self._choice_question, ""
+        self.voice_choice = None
+        if not self._same_dialog(app, recorded):
+            # PR #1: the window or the question changed since it was read out;
+            # a same-named button on another dialog must not be pressed.
+            await self.emit("say", text=f"The {app} window changed, so I did not press {pick}.")
+            await self.label("Listening")
+            return
+        self._choice_app = app  # before the click task starts, so it sees it
+        await self.start_now(f'click "{pick}"')
+
+    _choice_question: str = ""  # the question read out with the open choice
+
+    def _same_dialog(self, app: str, recorded: str) -> bool:
+        """Whether the newest table still shows the dialog that was read out:
+        same app, and the same question (the first part of it)."""
+        latest = self.elements.latest
+        if latest is None:
+            return False
+        if latest.app and app and latest.app != app:
+            return False
+        now = ""
+        for e in latest.elements.values():
+            if e.get("layer") in ("sheet", "dialog") and (e.get("dialog") or "").strip():
+                now = spoken_dialog((e.get("dialog") or "").strip())
+                break
+        return not recorded or not now or now[:80] == recorded[:80]
+
+    async def watch_close_sheet(self, app: str, before) -> None:
+        """After a spoken close: when the app asks first (unsaved changes, a
+        running download), read its question out and wait for a spoken
+        answer. Nothing is decided for the user: their answer is final."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + CLOSE_SHEET_WAIT_S
+        table = before
+        while (left := deadline - loop.time()) > 0:
+            try:
+                async with asyncio.timeout(left):
+                    table = await self.elements.next_table(table)
+            except TimeoutError:
+                return
+            if table.app and table.app != app:
+                continue  # whole screen: another app's table is not this dialog
+            names, question = [], ""
+            for e in table.elements.values():
+                if e.get("layer") not in ("sheet", "dialog") or e.get("role") not in ("AXButton",):
+                    continue
+                if e.get("enabled") is False:
+                    continue
+                name = (e.get("title") or e.get("label") or "").strip()
+                if name and name not in names and len(name) <= 40:
+                    names.append(name)
+                question = question or (e.get("dialog") or "").strip()
+            question = spoken_dialog(question)
+            if names:
+                self._choice_question = question
+                self.voice_choice = (names, time.monotonic() + VOICE_CHOICE_S, app)
+                said = ", ".join(names[:-1]) + (" or " if len(names) > 1 else "") + names[-1]
+                ask = f"{app} asks: {question[:200]}" if question else f"{app} is asking before it closes."
+                await self.emit("say", text=f"{ask} Say {said}.")
+                await self.label("Waiting for you", detail=f"Say {said}")
+                return
 
     async def request(self, key, kind, timeout, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
+        if kind == "confirm.request":
+            self.voice_confirm = key  # local Live may answer it by voice
         try:
             await self.emit(kind, **data)
             async with asyncio.timeout(timeout):
@@ -429,6 +672,36 @@ class Session:
             return None
         finally:
             self.pending.pop(key, None)
+            if getattr(self, "voice_confirm", None) == key:
+                self.voice_confirm = None
+
+    async def answer_by_words(self, text: str) -> bool:
+        """A typed or push-to-talk "yes" / "no" answers the confirmation that is
+        waiting right now, and a named button ("don't save") answers an open
+        question from the app. True when it did: the words are an answer, never
+        a new task. With nothing waiting it does nothing (a stray "yes" is not
+        a request). The click still works; this is the same answer by words."""
+        from ..audio.wake import strip_wake, yes_no
+        from ..live.local_live import pick_choice
+
+        said = strip_wake(text) or text
+        key = getattr(self, "voice_confirm", None)
+        if key:
+            answer = yes_no(said)
+            if answer is not None:
+                self.resolve(key, answer)
+                return True
+            if len(said.split()) <= 4 and not is_stop(said):
+                # A short, unclear reply to a waiting question: ask again and
+                # keep waiting, never guess and never start a task from it.
+                await self.emit("say", text="Sorry, I did not catch that. Yes or no?")
+                return True
+        names = self.open_choice()
+        if names and (pick := pick_choice(said, names)):
+            await self.emit("live.transcript", role="user", text=text)
+            await self.answer_choice(pick)
+            return True
+        return False
 
     def resolve(self, key, value):
         future = self.pending.get(key)
@@ -440,6 +713,12 @@ class Session:
             raise ValueError("mode unavailable on this client")
         if mode == "drive" and not self.consent:
             raise ValueError("drive requires explicit app consent")
+
+    @property
+    def uses_elements(self):
+        """Element tables come from a client bound to one target app, or from a
+        whole-screen client (the app it works in; the whole screen is shared already)."""
+        return not self.local and (bool(self.target_app) or self.capture_mode == "screen")
 
     def scripted_ok(self, mode):
         """May a scripted model (fake:) send input in `mode`? Dry-run and
@@ -468,6 +747,7 @@ class Session:
             self.display = data["displays"][0]["id"]
         self.displays = {d["id"]: d for d in displays if isinstance(d, dict) and type(d.get("id")) is int}
         self.capabilities = {c for c in data.get("capabilities", []) if isinstance(c, str)}
+        self.elements.expect_first = "ax.elements" in self.capabilities
         target = data.get("target_app")
         if target is not None and not (isinstance(target, str) and len(target) <= 256 and target.isprintable()):
             raise ValueError("invalid target_app")
@@ -478,6 +758,10 @@ class Session:
         # Clients from before capture modes limited capture to the target app.
         # ("app" without a target app: the client captures nothing.)
         self.capture_mode = capture or ("app" if self.target_app else "screen")
+        speed = data.get("action_speed")
+        if speed is not None and speed not in ACTION_SPEEDS:
+            raise ValueError("invalid action_speed")
+        self.action_speed = speed or "balanced"
         asked = data.get("confirmations")
         if asked is True:
             self.confirmations = True  # anyone may ask for confirmations
@@ -667,14 +951,16 @@ class Session:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
             failure = "Speech recognized. Task did not start."
+            if await self.answer_by_words(text):
+                return  # "yes" said while a prompt waits answers it
             if is_stop(text):
                 # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
                 # a task runs (a new task would only be refused as busy).
                 failure = "Heard stop. Could not stop the task."
                 await self.stop()
                 return
-            if not self.guard_tripped():
-                await self.start(text, user=True)  # spoken by the user
+            if not self.guard_tripped() and not await self.steer(text):
+                await self.start_now(text)  # spoken by the user
         except MissingSTTKey as exc:
             await self.audio_error(
                 _fit(
@@ -809,9 +1095,16 @@ class Session:
                     await self.heard(d["text"])
                 else:
                     self.request_pointer = _point(d.get("pointer"))
+                    if not replay and await self.answer_by_words(d["text"]):
+                        return  # "yes" typed while a prompt waits answers it
+                    if not replay and await self.steer(d["text"]):
+                        return
                     # Typed by the user, unless it is a History replay: a replayed
                     # title may be model text, so it never becomes a user task.
-                    await self.start(d["text"], user=not replay)
+                    if replay:
+                        await self.start(d["text"], user=False)
+                    else:
+                        await self.start_now(d["text"])
             case "client.state":
                 held = d.get("held", [])
                 if not isinstance(held, list) or not all(isinstance(k, str) for k in held):
@@ -825,6 +1118,7 @@ class Session:
                 # The same for the front app's bundle id: a report without
                 # it (another app in front in Private mode) is unknown.
                 self.state.pop("frontmost_bundle", None)
+                self.state.pop("frontmost_app", None)
                 self.state.update(d)
                 self.state_t = time.monotonic()
                 if "drive_consent" in d:
@@ -843,9 +1137,30 @@ class Session:
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
                     self.resolve(d["confirm_id"], d["approved"] is True)
             case "computer.input.nack":
-                await self.stop()
+                paused = self.current if d.get("scope") == "user-input" and d.get("pause") is True else None
+                progress = self.progress_note() if paused is not None else None
+                await self.stop()  # also forgets any earlier pause
+                if paused is not None and self.tasks.get(paused):
+                    self.paused_by_move = PausedTask(paused, self.clock.now(), progress)
+                    await self.label("Paused", detail="Stop moving the mouse to continue")
                 if d.get("scope") == "escape":
                     await self.live_stop()  # Esc twice ends the live session too
+            case "task.resume":
+                # Only the task a mouse move paused, only soon after, and only
+                # when nothing else started since.
+                # Only the latest pause, only soon after, once, and only when
+                # nothing started or stopped since: start and stop forget the
+                # pause, so a late resume never restarts an older task.
+                paused, self.paused_by_move = self.paused_by_move, None
+                if paused is None:
+                    return
+                if self.clock.now() - paused.at > RESUME_WINDOW_S:
+                    return
+                if (self.job and not self.job.done()) or not self.tasks.get(paused.task):
+                    return
+                # The note reaches the resumed task's planner as a hint (start: draw_notes).
+                self.draw_notes = (self.draw_notes + [paused.note()])[-4:]
+                await self.start(self.tasks.get(paused.task).title, key=paused.task, user=paused.task in self.user_tasks)
             case "routines.set":
                 if "routines" not in self.capabilities:
                     raise ValueError("routines unavailable")
@@ -871,10 +1186,11 @@ class Session:
             case "ax.result":
                 self.resolve(d["query_id"], d)
             case "ax.elements":
-                # Only from a client bound to one target app: its tables hold
-                # that app's elements and nothing else (PROTOCOL.md).
-                if not self.target_app or self.local:
-                    raise ValueError("element tables need a client with a target app")
+                # From a client bound to one target app (its tables hold that
+                # app's elements only), or a whole-screen client (the elements of
+                # the app it works in; the whole screen is shared already).
+                if not self.uses_elements:
+                    raise ValueError("element tables need a client with a target app or whole-screen capture")
                 self.elements.receive(d)
             case "task.activate" | "task.dismiss" | "task.finish":
                 key = int(d["task_id"])
@@ -1005,7 +1321,7 @@ class Session:
             gate=WireGate(self, decision),
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
-            elements=self.elements if self.target_app and not self.local else None,
+            elements=self.elements if self.uses_elements else None,
             app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
             telemetry=self.telemetry,
             frames_held=lambda: self.frames_held,
@@ -1016,7 +1332,10 @@ class Session:
                 max_seconds=cfg.max_seconds,
                 max_tokens=cfg.max_tokens,
                 frames_per_turn=cfg.frames_per_turn,
-                app_response_timeout_s=cfg.app_response_timeout_s,
+                app_response_timeout_s=self.paced(cfg)[0],
+                settle_quiet_s=self.paced(cfg)[1],
+                reply_opens_in_thinking=cfg.reply_opens_in_thinking,
+                early_done_threshold=BrainConfig.early_done_threshold if cfg.early_done else None,
                 coordinate_space=cfg.coordinate_space,
                 language=cfg.stt_language,
                 guide=guide,
@@ -1093,11 +1412,93 @@ class Session:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0], self.platform)
 
-    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False):
+    async def start_now(self, text: str) -> None:
+        """A new command from the user (typed or spoken) that is not an update
+        to the running task: it replaces that task at once instead of being
+        refused as busy, so the user never waits on a stuck task."""
+        if self.turn_busy() and not self.stopping and text.strip():
+            await self.stop(notify=False)
+        await self.start(text, user=True)
+
+    async def steer(self, text: str) -> bool:
+        """When a task is running and `text` reads as an update to it, stop
+        the queued lines, then plan the same task again with the update and
+        what already ran. True when handled; False: treat `text` as usual."""
+        if not (self.job and not self.job.done()) or self.current is None or not is_steer(text):
+            return False
+        key = self.current
+        task = self.tasks.get(key)
+        if task is None:
+            return False
+        progress = self.progress_note()
+        user = key in self.user_tasks
+        await self.stop(notify=False)
+        note = STEER_NOTE.format(update=text.strip())
+        done, unsure = progress or ([], None)
+        if done:
+            note += " Already done (do not repeat these): " + " | ".join(done[-8:]) + "."
+        if unsure:
+            note += f" Unknown whether this last action took effect: {unsure}."
+        self.draw_notes = (self.draw_notes + [note])[-4:]
+        # The task keeps its title; the planner gets the update as a hint.
+        await self.emit("live.transcript", role="user", text=text.strip())
+        await self.start(task.title, key=key, user=user)
+        return True
+
+    def paced(self, cfg) -> tuple[float, float]:
+        """(app_response_timeout_s, settle_quiet_s) for the action speed."""
+        wait, quiet = cfg.app_response_timeout_s, cfg.settle_quiet_s
+        if self.action_speed == "deliberate":
+            return max(wait, 2.0), max(quiet, 0.6)
+        if self.action_speed == "fast":
+            return min(wait, 0.8), 0.0
+        return wait, quiet
+
+    def voice_hold(self, on: bool) -> None:
+        """Barge-in. on: the user started talking while a task runs, so its
+        next action waits (at most VOICE_HOLD_MAX_S). off: what they said was
+        handled (a stop, an update, or side talk the task ignores)."""
+        if on and self.job is not None and not self.job.done():
+            self._voice_hold_until = time.monotonic() + VOICE_HOLD_MAX_S
+            self._voice_free.clear()
+        elif not on:
+            self._voice_hold_until = None
+            self._voice_free.set()
+
+    async def voice_hold_wait(self) -> bool:
+        """Wait out a barge-in hold before an action is sent. True if it waited."""
+        until = self._voice_hold_until
+        if until is None or self._voice_free.is_set():
+            return False
+        self.voice_holds += 1
+        # No label: "Listening" tells the client to drop its commands and let
+        # go of held keys, which a short hold must not do.
+        try:
+            async with asyncio.timeout(max(0.0, until - time.monotonic())):
+                await self._voice_free.wait()
+        except TimeoutError:
+            if self._voice_hold_until == until:
+                self.voice_hold(False)  # never block for longer than the cap
+        return True
+
+    def progress_note(self) -> tuple[list[str], str | None] | None:
+        """The running task's action lines that ran, and the one in flight."""
+        b = self.planning
+        if b is None:
+            return None
+        done = [line.rsplit(" (", 1)[0] for line in getattr(b, "confirmed", []) if line.endswith(("(ok)", "(ok, simulated)"))]
+        return done, getattr(b, "in_flight", None)
+
+    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, split=True):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not."""
+        # Anything else said after the app's own question ends that question.
+        self.voice_choice = None
+        self._chain_token += 1  # a new request replaces a waiting "and then" part
         self.idle()
+        self.paused_by_move = None  # a new task: the earlier pause never resumes
+        self.voice_hold(False)
         if not text.strip():
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
@@ -1117,10 +1518,38 @@ class Session:
             front = self.state.get("frontmost_app")
             app = self.target_app or (front if isinstance(front, str) else None)
             intent = instant.match(
-                text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app
+                text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app,
+                background=(mode or self.mode) == "background", windows=self.window_lister(),
             )
+            if intent is None and user and self.private_capture and (mode or self.mode) != "guide":
+                frame = self.ring.newest()
+                table = self.elements.latest
+                if (
+                    frame
+                    and table
+                    and table.frame_seq == frame.seq
+                    and table.fits(frame.width, frame.height)
+                    and (label := instant.click_label(text))
+                    and (n := instant.exact_button(label, table))
+                ):
+                    intent = instant.Intent("element", element=(table.table, n))
+            if intent and intent.expected_app and (mode or self.mode) == "background" and not self.target_app:
+                # Untargeted Background shortcuts go to the last acted-on PID,
+                # which need not be the app reported in front.
+                intent = None
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user)
+            # "open Safari and search flights": Safari opens now, the
+            # planner does the rest when it has.
+            # Drive and Dry-run only: Background plans the whole request in
+            # one go and never brings an app forward on its own.
+            if (
+                split
+                and routine is None
+                and (mode or self.mode) in ("drive", "dry-run")
+                and (parts := instant.split_first(text, platform=self.platform, app=app)) is not None
+            ):
+                return self.start_chain(text, parts, mode, decider, user)
         self.require_key(provider or self.cfg.provider)
         # A scripted planner (fake:demo and friends) replays fixed clicks and
         # keys without looking at the screen: never let them reach a real app.
@@ -1138,6 +1567,7 @@ class Session:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
         if user:
             self.user_tasks.add(t.id)
+            relax_close_combos(b.gate, text)
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
@@ -1316,6 +1746,7 @@ class Session:
         "open_not_found": "no app or folder by that name",
         "off_target_app": "this session only acts in its target app",
         "stale_target": "the screen changed; try again",
+        "focus_changed": "the intended app is no longer in focus",
         "mode_unavailable": "that mode is not available",
         "guide_mode": "Guide mode never acts; switch to Background or Drive to run it",
     }
@@ -1324,6 +1755,38 @@ class Session:
         "no_change": "scrolled, but nothing on screen moved. Point at what should scroll and say it again.",
         "unchecked": "scroll sent, but no new screen frame came to check that anything moved.",
     }
+
+    _chain_token = 0
+    chain: asyncio.Task | None = None
+
+    def start_chain(self, text, parts, mode, decider, user):
+        """Run the instant first part now, then plan the whole request with
+        a note that the first part is done. A stop, a failure or any newer
+        request in between drops the rest."""
+        intent, first, rest = parts
+        self.require_key(self.cfg.provider)  # the rest needs the planner: say so before acting
+        out = self.start_instant(first, intent, mode, decider, user=user)
+        job, task_id, token = self.job, self.current, self._chain_token
+
+        async def follow():
+            try:
+                await asyncio.shield(job)
+            except BaseException:
+                return
+            if self._chain_token != token or task_id in self.stopped or self.stopping or self.guard_tripped():
+                return
+            note = (
+                f"Already done just before this plan: {first!r} (it ran as a shortcut and worked). "
+                f"Do not do it again; continue with: {rest!r}. Check the screenshot first."
+            )
+            self.draw_notes = (self.draw_notes + [note])[-4:]
+            try:
+                await self.start(text, mode, decider=decider, user=user, split=False)
+            except Exception as exc:
+                await self.emit("error", code="task", message=f"“{text[:80]}”: {error_text(exc)}"[:300])
+
+        self.chain = asyncio.create_task(follow())
+        return out
 
     def start_instant(self, text, intent, mode=None, decider=None, user=False):
         """Run an instant command as a task of its own (src/freefall/instant.py)."""
@@ -1338,6 +1801,46 @@ class Session:
         self.current = t.id
         self.job = asyncio.create_task(self.run_instant(t, intent, decider))
         return self.describe(t)
+
+    def same_mac(self):
+        """The client runs on this Mac (loopback): the brain's own screen is its screen."""
+        peer = getattr(self.ws, "remote_address", None)
+        return (
+            sys.platform == "darwin"
+            and resolve_platform(self.platform) == "macos"
+            and isinstance(peer, tuple)
+            and bool(peer)
+            and peer[0] in ("127.0.0.1", "::1")
+        )
+
+    def window_lister(self):
+        """freefall.windows.on_screen for spoken spatial switches, or None
+        when the client's screen is not this Mac's."""
+        if not self.same_mac():
+            return None
+        from .. import windows
+
+        return windows.on_screen
+
+    def live_pointer(self):
+        """Sample at the end of speech, before STT. Client state can be
+        tens of points out of date and a previous push-to-talk click is stale."""
+        peer = getattr(self.ws, "remote_address", None)
+        if (
+            sys.platform != "darwin"
+            or resolve_platform(self.platform) != "macos"
+            or not isinstance(peer, tuple)
+            or not peer
+            or peer[0] not in ("127.0.0.1", "::1")
+        ):
+            return None
+        try:
+            from ..capture.displays import cursor_position
+
+            x, y = cursor_position()
+            return _point({"x": x, "y": y})
+        except Exception:
+            return None
 
     def pointer_px(self, frame):
         """The pointer sent with this request (push to talk), in `frame`
@@ -1355,6 +1858,7 @@ class Session:
             async with asyncio.timeout(self.cfg.max_seconds):
                 await self.fresh(allow_held=True)
                 b = self.brain(decider=decider, model=NoModel())
+                b.user_instant = t.id in self.user_tasks
                 # Frames held by the app: the newest is from before the hold.
                 if (why := await b._wait_frames()) is not None:
                     raise instant.InstantError(f"Nothing was done: the app stopped sending the screen ({why}).")
@@ -1362,10 +1866,35 @@ class Session:
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
+                if intent.user_close and t.id in self.user_tasks:
+                    # The user said "close Notes" / "close the tab" themselves:
+                    # that is the confirmation, so the shortcut runs without
+                    # asking. Unsaved work makes the app ask, read out below.
+                    keys = set(intent.keys)
+                    b.gate.close_combos = [c for c in b.gate.close_combos if not c <= keys]
+                followup, self._choice_app = self._choice_app, None
+                if followup and intent.kind == "element" and t.id in self.user_tasks:
+                    # A button the user named when the app asked: already answered.
+                    b.gate.preapproved = True
+                b.executor.expected_app = intent.expected_app
                 await self.publish_tasks()
+                if intent.element:
+                    latest = self.ring.newest()
+                    table = self.elements.latest
+                    if (
+                        not table
+                        or table.table != intent.element[0]
+                        or not latest
+                        or table.frame_seq != latest.seq
+                        or not table.fits(latest.width, latest.height)
+                    ):
+                        raise instant.InstantError("The button changed before the click. Please try again.")
+                before = self.elements.latest
                 await b.raw(lines)
                 failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
                 ran = not failed and len(b.timings) >= len(lines)
+                if ran and not b.cfg.dry_run and (intent.user_close or followup):
+                    await self.watch_close_sheet(intent.expected_app or followup or "The app", before)
                 # A scroll the client accepted can still move nothing (the
                 # point is over a part that does not scroll, or the app
                 # ignores the event): it is done only when the screen shows it.
@@ -1422,7 +1951,8 @@ class Session:
         self.tasks.done(t.id)
         self.current = None
         await self.publish_tasks()
-        await self.label("Listening")
+        if not self.open_choice():
+            await self.label("Listening")
 
     def _log_instant(self, kind, status, timings):
         # Omit arguments, client errors and the placeholder model timestamps from raw().
@@ -1462,6 +1992,28 @@ class Session:
                 log(f"refused live.start: {exc}")
                 await self.emit("live.state", on=False, provider=redact(provider[:256]), error=str(exc))
                 raise LiveStartError(str(exc)) from None
+        if split_spec(spec)[0] == "local":
+            # Hands-free on this Mac: on-device speech, a wake word, no key
+            # (live/local_live.py). Allowed with "voice stays on this Mac".
+            from ..live.local_live import LOCAL_PAUSE_MS, LocalLiveAgent
+
+            try:
+                agent = LocalLiveAgent(self, silence_ms=max(LOCAL_PAUSE_MS, int(cfg.live_silence_ms)))
+                await agent.start()
+            except Exception as exc:
+                reason = " ".join(redact(f"{type(exc).__name__}: {exc}").split())[:300]
+                print(f"Live startup failed: {reason}", file=sys.stderr, flush=True)
+                await self.emit("live.state", on=False, provider=redact(spec), error=reason)
+                raise LiveStartError(reason) from None
+            self.live = agent
+            self.drop_audio()
+            self.audio_overflow = False
+            await self.emit(
+                "live.state", on=True, provider=agent.backend.name, fps=agent.backend.max_fps, audio_rate=24000
+            )
+            if not self.turn_busy():
+                await self.label("Listening")
+            return
         if voice_stays_local(cfg) and split_spec(spec)[0] != "fake":
             # Live streams the microphone to its model; "voice stays on this
             # Mac" (stt = whisper-local) rules that out, so refuse in code.
@@ -1499,7 +2051,7 @@ class Session:
                         grounder = None
                 ax = self.ax_query if "ax.query" in self.capabilities else None
                 decider = get_decider(cfg.decider, cfg)
-                elements = self.elements if self.target_app and not self.local else None
+                elements = self.elements if self.uses_elements else None
                 resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements, ring=self.ring)
                 agent = LiveAgent(self, backend, resolver, decider, speak=speak)
                 await agent.start()
@@ -1660,6 +2212,8 @@ class Session:
         return self.job
 
     async def stop(self, notify=True):
+        self.paused_by_move = None  # any stop forgets a pause (a mouse pause sets it again after)
+        self.voice_hold(False)
         self.stopping = True
         try:
             cancelled = []

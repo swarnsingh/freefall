@@ -77,6 +77,7 @@ from ..decide.base import Answer, Decider, MalformedDecision
 from ..decide.local import BACKS_OUT, LocalDecider, normalize, readings, risky
 from ..platforms import resolve_platform
 from ..types import Frame
+from .clipboard import CLIPBOARD_CAP, ClipboardUnreadable
 from .terminal import ask_line
 
 # Running a script straight from the network, however it is spelled:
@@ -1452,7 +1453,8 @@ SINGLE_LINE_ROLES = {"AXTextField", "AXSearchField", "AXComboBox", "field", "com
 # fields): Safari's and Firefox's identifiers, the Chromium browsers' name,
 # and Firefox's placeholder. Compared lowercase.
 ADDRESS_BAR_IDS = frozenset({"web_browser_address_and_search_field", "urlbar-input"})
-ADDRESS_BAR_NAMES = frozenset({"address and search bar", "search or enter address"})
+# "smart search field": Safari's address bar as its focus report names it.
+ADDRESS_BAR_NAMES = frozenset({"address and search bar", "search or enter address", "smart search field"})
 
 
 def presses_return(cmd: Command) -> bool:
@@ -1538,6 +1540,9 @@ CHAT_LIKE = re.compile(
 # A terminal view (an editor's built-in terminal, a debug console): Return
 # runs the line, as in Terminal.app.
 TERMINAL_LIKE = re.compile(r"(?i)\b(terminal|console|shell|bash|zsh|fish|powershell|pwsh|cmd|ssh|tty)\b")
+
+
+MULTILINE_REASON = "multiline text presses Return"
 
 
 def element_surroundings(el: dict) -> list[str]:
@@ -1693,6 +1698,12 @@ WINDOWS_SAFE_COMBOS = [{"control", key} for key in ("l", "t", "f", "c", "a", "z"
     {"control", "shift", "tab"},
     {"control", "shift", "t"},
 ]
+# Paste shortcuts. With a clipboard reader (safety/clipboard.py) the gate
+# checks the pasted text like typed text: the deny and agent rules, and a line
+# break asks, since pasting it into a terminal or chat runs or sends it.
+PASTE_COMBOS = [{"cmd", "v"}]
+WINDOWS_PASTE_COMBOS = [{"control", "v"}, {"control", "shift", "v"}, {"shift", "insert"}]
+PASTE_NOTE = " (pasted text)"
 CHECK_VERBS = {"click", "double", "drag", "type", "press", "el_press", "el_type", "open"}
 # Element commands are gated like the pixel commands they replace: `press #N`
 # like a click (always risk-checked, with the element's role and name in the
@@ -1823,6 +1834,14 @@ class Verdict:
     decision_ms: float | None = None
     backend: str = ""
     fast: bool = False  # allowed by the fast path, without a decider call
+    # Allowed only because confirmations are off: a live client runs it after
+    # a short countdown the user can cancel (stop, Esc twice), not at once.
+    countdown: bool = False
+    # The clipboard text the paste check read, when this verdict waits on the
+    # user: the paste only runs if it is still what is on the clipboard then.
+    checked: str | None = None
+    # This assessment saw only ordinary editor text areas and no held keys.
+    editor_multiline: bool = False
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -1868,8 +1887,12 @@ class SafetyGate:
         confirmations: bool = True,
         platform: str | None = None,
         fast_path: bool = True,
+        clipboard: Callable[[], str] | None = None,
     ):
         self.fast_path = fast_path
+        # Reads the clipboard's text for the paste check; None: pastes are
+        # risk-scored only (the clipboard is on another machine, or unknown).
+        self.clipboard = clipboard
         # The client's OS (session.create); None: the brain's own OS.
         self.platform = resolve_platform(platform)
         self.decider = decider
@@ -1891,6 +1914,47 @@ class SafetyGate:
         self.system_combos = WINDOWS_SYSTEM_COMBOS if self.platform == "windows" else []
         self.send_combos = WINDOWS_SEND_COMBOS if pc else SEND_COMBOS
         self.safe_combos = WINDOWS_SAFE_COMBOS if pc else SAFE_COMBOS
+        self.paste_combos = WINDOWS_PASTE_COMBOS if pc else PASTE_COMBOS
+
+    def pastes(self, keys: set[str]) -> bool:
+        return any(c <= keys for c in self.paste_combos)
+
+    def pasted_text(self) -> str | None:
+        """The clipboard's text, or None without a reader. Raises
+        ClipboardUnreadable when the reader fails."""
+        if self.clipboard is None:
+            return None
+        return self.clipboard()
+
+    def paste_check(self, keys: set[str]) -> Verdict | None:
+        """The typed-text rules on what a paste shortcut would put in."""
+        if not self.pastes(keys) or self.clipboard is None:
+            return None
+        try:
+            text = self.pasted_text() or ""
+        except ClipboardUnreadable:
+            return Verdict("confirm", "pastes text the gate could not read")
+        if len(text) > CLIPBOARD_CAP:
+            return Verdict("confirm", f"pastes over {CLIPBOARD_CAP} characters, too long to check", checked=text)
+        v = self.text_rules(text)
+        if v is not None:
+            return Verdict(v.action, v.reason + PASTE_NOTE, checked=text)
+        line = self.text_rules(self.typed_line + text) if self.typed_line else None
+        if line is not None:
+            return Verdict(line.action, line.reason + TYPED_LINE_NOTE, checked=text)
+        if has_line_break(text):
+            return Verdict("confirm", "pasted text has a line break, which can run or send it", checked=text)
+        return None
+
+    def still_checked(self, v: Verdict) -> bool:
+        """Whether the clipboard still holds what the paste check read for `v`.
+        A verdict that did not wait on a paste has nothing to recheck."""
+        if v.checked is None:
+            return True
+        try:
+            return (self.pasted_text() or "") == v.checked
+        except ClipboardUnreadable:
+            return False
 
     @property
     def typed_line(self) -> str:
@@ -2000,7 +2064,7 @@ class SafetyGate:
                 return v
             if has_line_break(text):
                 # Typing this presses Return mid-text in whatever app has focus.
-                return Verdict("confirm", "multiline text presses Return")
+                return Verdict("confirm", MULTILINE_REASON)
             mods = self.held_keys(held) & CHORD_MODIFIERS
             if mods:
                 # Under a held Cmd, Control or Option each typed character is
@@ -2014,7 +2078,10 @@ class SafetyGate:
             # A combo fires once a non-modifier key is down with it: holding
             # cmd alone does nothing yet, but cmd joining a held delete
             # repeats as Cmd+Delete.
-            return self._combo(keys)
+            paste = self.paste_check(keys)
+            if paste is not None and paste.action == "deny":
+                return paste
+            return self._combo(keys) or paste
         return None
 
     def needs_risk_check(self, cmd: Command, held: Iterable[str] = ()) -> bool:
@@ -2190,9 +2257,21 @@ class SafetyGate:
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
+        focus = self._elements(cmd, targets)
+        editor_multiline = (
+            v is not None and v.reason == MULTILINE_REASON and cmd.verb in TEXT_VERBS and self.platform == "macos"
+            and bool(focus) and all(editor_text_area(el, app) for el in focus)
+            and not self.held_keys(held) and leaves_field_at(cmd.args["text"]) < 0
+        )
+        if editor_multiline:
+            # Lines typed into a document or code editor (TextEdit, Notes, an
+            # editor's own text area): Return only starts a new line there.
+            # A terminal, a chat box or an app that is not known to be an
+            # editor still asks. The text rules above already ran.
+            v = None
         if v is None and self.needs_risk_check(cmd, held):
             why = self.fast_allow(cmd, held) if allow_fast else None
-            if why is not None:
+            if why is not None and not editor_multiline:
                 return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True)
             score, ms, backend = await self.risk(cmd, frame, context, under, targets)
             floor = self.floor(cmd, under, targets)
@@ -2230,7 +2309,9 @@ class SafetyGate:
                 v = Verdict("confirm", floor, score, ms, backend)
             else:
                 v = Verdict("allow", "", score, ms, backend)
-        return v or Verdict("allow")
+        v = v or Verdict("allow")
+        v.editor_multiline = editor_multiline and v.action == "allow"
+        return v
 
     async def check(self, cmd: Command, frame: Frame | None = None, context: str = "") -> Verdict:
         return await self.finalize(cmd, await self.assess(cmd, frame, context))
@@ -2244,7 +2325,13 @@ class SafetyGate:
         # only quit and close shortcuts ask; deny rules still hold.
         if v.action == "allow":
             again = self.rule_check(cmd)
-            if again is not None and again.action != "allow":
+            # The same newline rule was already checked against editor focus
+            # in assess(). Withdraw the exception if earlier input held keys.
+            editor_multiline = v.editor_multiline and not self.held_keys()
+            if (
+                again is not None and again.action != "allow"
+                and not (again.reason == MULTILINE_REASON and editor_multiline)
+            ):
                 v = Verdict(again.action, again.reason, v.risk, v.decision_ms, v.backend)
         line = self.line_check(cmd)
         if line is not None and v.action != "deny" and (line.action == "deny" or v.action == "allow"):
@@ -2261,7 +2348,9 @@ class SafetyGate:
             if closes:
                 # Quit and close shortcuts ask even with confirmations off.
                 return Verdict("confirm", closes, v.risk, v.decision_ms, v.backend)
-            return Verdict("allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend)
+            return Verdict(
+                "allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend, countdown=True
+            )
         return v
 
     def line_check(self, cmd: Command) -> Verdict | None:
@@ -2293,6 +2382,18 @@ class SafetyGate:
             line = self.typed_line + "\n"  # a backslash continues the line
         elif cmd.verb == "press" and cmd.args["keys"] == ["delete"]:
             line = self.typed_line[:-1]
+        elif self.clipboard is not None and self.pastes(self.keys_down(cmd)):
+            # The pasted text joins the line, so the Return that runs it
+            # checks the whole line again.
+            try:
+                pasted = self.pasted_text() or ""
+            except ClipboardUnreadable:
+                self.typed_overflow = True  # unknown text: the next Return asks
+                return
+            line = self.typed_line + pasted
+            rest = line_after(line)
+            if rest is not None:
+                line, self.typed_overflow = rest, False
         else:
             return
         if len(line) > TYPED_LINE_CAP:

@@ -34,6 +34,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from .act.keys import parse_combo
+from .elements import ElementTable
 from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote
 from .commands import MAX_OPEN_CHARS as MAX_LINK_CHARS
@@ -53,7 +54,146 @@ _TASKY = re.compile(
 )
 _ARTICLE = re.compile(r"^(a|an|the|my|some|this|that|new)\b", re.I)
 _OPEN_NAME = re.compile(r"^[\w .'&+~/-]+$")
-_POLITE = re.compile(r"^(?:please\s+|hey\s+freefall[,\s]+|freefall[,\s]+|can you\s+|could you\s+)+", re.I)
+
+# Well-known websites people name like apps ("open YouTube"). Used only when
+# no installed app has the name, so a YouTube or WhatsApp app still wins.
+_SITES = {
+    "youtube": "https://www.youtube.com",
+    "gmail": "https://mail.google.com",
+    "google": "https://www.google.com",
+    "google drive": "https://drive.google.com",
+    "google docs": "https://docs.google.com",
+    "google sheets": "https://sheets.google.com",
+    "google maps": "https://maps.google.com",
+    "github": "https://github.com",
+    "linkedin": "https://www.linkedin.com",
+    "facebook": "https://www.facebook.com",
+    "instagram": "https://www.instagram.com",
+    "twitter": "https://x.com",
+    "reddit": "https://www.reddit.com",
+    "wikipedia": "https://www.wikipedia.org",
+    "netflix": "https://www.netflix.com",
+    "amazon": "https://www.amazon.com",
+    "chatgpt": "https://chatgpt.com",
+    "whatsapp": "https://web.whatsapp.com",
+    "outlook": "https://outlook.live.com",
+    "icloud": "https://www.icloud.com",
+}
+_SEARCH_URLS = {
+    "google": "https://www.google.com/search?q=",
+    "youtube": "https://www.youtube.com/results?search_query=",
+    "amazon": "https://www.amazon.com/s?k=",
+    "wikipedia": "https://en.wikipedia.org/w/index.php?search=",
+}
+# "search google for X", "search for X on youtube", "google X", "youtube X".
+# A plain "search for X" stays with the model: it may mean the app in front.
+_SEARCH = re.compile(
+    r"^(?:(?:search|look\s+up|find)\s+(?:on\s+)?(?P<site>google|youtube|amazon|wikipedia)\s+(?:for\s+)?(?P<q>.+)"
+    r"|(?:search|look\s+up|find)\s+(?:for\s+)?(?P<q2>.+?)\s+(?:on|in)\s+(?P<site2>google|youtube|amazon|wikipedia)"
+    r"|(?P<site3>google|youtube)\s+(?P<q3>.+))$",
+    re.I,
+)
+# Window keys every Mac app shares. Only on macOS; the model handles the rest.
+_MAC_WINDOW_KEYS = {
+    "minimize": ("cmd", "m"), "minimise": ("cmd", "m"),
+    "full screen": ("ctrl", "cmd", "f"), "fullscreen": ("ctrl", "cmd", "f"),
+    "new window": ("cmd", "n"), "new document": ("cmd", "n"), "new file": ("cmd", "n"),
+    "copy": ("cmd", "c"), "paste": ("cmd", "v"), "select all": ("cmd", "a"),
+}
+_WINDOW_PHRASE = re.compile(
+    r"^(?:(?:open|make|enter|go)\s+(?:a\s+)?)?(?P<what>minimi[sz]e|full\s?screen|new\s+(?:window|document|file)|copy|paste|select\s+all)"
+    r"(?:\s+(?:this|the|current|that|it))?(?:\s+(?:window|app|text|page))?(?:\s+mode)?$",
+    re.I,
+)
+
+
+def search_link(text: str) -> str | None:
+    """The search URL a "search <site> for <query>" request names, or None."""
+    from urllib.parse import quote_plus
+
+    m = _SEARCH.match(text.strip())
+    if not m:
+        return None
+    site = (m["site"] or m["site2"] or m["site3"]).lower()
+    q = (m["q"] or m["q2"] or m["q3"]).strip()
+    if not q or len(q) > 200 or not q.isprintable():
+        return None
+    return _SEARCH_URLS[site] + quote_plus(q)
+
+
+_APP_DIRS = ("/Applications", "/System/Applications", "/System/Applications/Utilities", "~/Applications")
+
+
+def _installed_app(name: str) -> bool:
+    """An app bundle with this name (any case) in the usual folders."""
+    import os
+
+    want = name.lower() + ".app"
+    for d in _APP_DIRS:
+        try:
+            if any(f.lower() == want for f in os.listdir(os.path.expanduser(d))):
+                return True
+        except OSError:
+            continue
+    return False
+_POLITE = re.compile(
+    r"^(?:(?:please|kindly|just|uh|um|okay|ok)[,\s]+|(?:hey|hi)?\s*free[\s-]?fall[,\s]+"
+    r"|(?:can|could|would|will)\s+(?:you|u)\s+(?:please\s+)?)+",
+    re.I,
+)
+# Apps a voice command never quits (the desktop itself, Freefall).
+NEVER_QUIT = frozenset({"finder", "freefall", "dock", "loginwindow", "systemuiserver", "windowserver"})
+
+# A site name or a specific tab title needs the screen planner.
+_CLOSE_TAB = re.compile(
+    r"^(?:the\s+|this\s+|that\s+|current\s+|the\s+current\s+|my\s+)?(?:browser\s+)?tab"
+    r"(?:\s+(?:in|of|on)\s+(?:the\s+)?(?P<browser>chrome|google\s+chrome|safari|arc|firefox|edge|brave|browser))?$",
+    re.I,
+)
+
+# "close it", "close this window": the front window (or tab), never Quit.
+_CLOSE_WINDOW = re.compile(r"^(?:(?:the|this|that|current|the\s+current)\s+)?(?:window|it|this|that)$", re.I)
+# "quit this app", "close the app": the front app.
+_THIS_APP = re.compile(r"^(?:(?:the|this|that|current|the\s+current)\s+)?(?:app|application|program)$|^it$", re.I)
+# Hinglish / Hindi: "Notes band karo", "Notes बंद करो", "band karo Notes".
+_HINDI_CLOSE = re.compile(
+    r"^(?:(?P<a>.+?)\s+(?:ko\s+)?(?:bandh?|बंद)\s+(?:karo|kar\s+do|kardo|करो|कर\s+दो)"
+    r"|(?:bandh?|बंद)\s+(?:karo|kar\s+do|kardo|करो|कर\s+दो)\s+(?P<b>.+))$",
+    re.I,
+)
+
+# What people say for an app whose real name differs.
+_APP_ALIASES = {
+    "settings": "System Settings",
+    "system preferences": "System Settings",
+    "chrome": "Google Chrome",
+    "edge": "Microsoft Edge",
+    "brave": "Brave Browser",
+}
+
+
+def app_name(name: str) -> str:
+    name = " ".join(name.casefold().split()).removesuffix(".app")
+    return _APP_ALIASES.get(name, name).casefold()
+
+
+_FILLER_WORDS = ("for me", "now", "quickly", "please")
+
+
+def _drop_filler(request: str) -> str:
+    """Trailing filler and question marks, with string ops (no regex backtracking)."""
+    out = request.rstrip(" \t.!?")
+    while True:
+        low = out.lower()
+        for w in _FILLER_WORDS:
+            head = low[: -len(w)]
+            if low.endswith(w) and head[-1:] in (" ", ","):
+                out = out[: len(head)].rstrip(" \t,")
+                break
+        else:
+            return out if out != request.rstrip(" \t.!") else request
+
+
 # For trailing words (also app, folder and key below), match only the last
 # separator and strip the rest. On a miss, \s+ retries at every space in a run.
 _PLEASE_SUFFIX = re.compile(r"\splease[.!]*$", re.I)
@@ -176,6 +316,48 @@ class Intent:
     count: int = 1
     scale: float = 1.0  # repeat: 1 = again, 0.5 = a little more
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
+    element: tuple[str, int] | None = None  # table id and element number, never a bare ordinal
+    expected_app: str = ""  # recheck this shortcut target after the gate, before sending
+    # The user said "close Notes" / "close the tab" themselves: that is the
+    # confirmation, so the close shortcut runs without asking. If the app
+    # has unsaved work it shows its own "Save changes?" sheet, which is read
+    # out and answered by voice (session.watch_close_sheet).
+    user_close: bool = False
+
+
+_NAMED_CLICK = re.compile(r"(?:click|tap)\s+(?:on\s+)?(?:the\s+)?(.{1,80}?)(?:\s+button)?", re.I)
+_BUTTONS = {"AXButton", "AXMenuButton", "AXPopUpButton"}
+
+
+def click_label(text: str) -> str | None:
+    """A short literal request only. Never drop a second step or a qualifier."""
+    if len(text) > 128 or not text.isprintable():
+        return None
+    request = _drop_filler(_POLITE.sub("", text.strip())).rstrip(" .!?")
+    m = _NAMED_CLICK.fullmatch(request)
+    if not m:
+        return None
+    label = (_quoted(m[1]) or m[1]).strip().casefold()
+    if not label or _TASKY.search(label) or label in {"here", "there", "it", "that", "this", "button"}:
+        return None
+    return label
+
+
+def exact_button(label: str, table: ElementTable) -> int | None:
+    """Ambiguity, a hidden layer or a partial table needs visual reasoning."""
+    if table.truncated:
+        return None
+    layered = any(e.get("layer") for e in table.elements.values())
+    matches = [
+        n
+        for n, e in table.elements.items()
+        if e["role"] in _BUTTONS
+        and (not layered or e.get("layer"))
+        and any(e.get(k, "").strip().casefold() == label for k in ("title", "label", "help"))
+    ]
+    if len(matches) != 1 or table.elements[matches[0]].get("enabled") is False:
+        return None
+    return matches[0]
 
 
 def _quoted(s: str) -> str | None:
@@ -187,6 +369,22 @@ def _quoted(s: str) -> str | None:
     return None
 
 
+_SIDE = {"left": "left", "right": "right", "above": "above", "over": "above", "top": "above", "upper": "above",
+         "below": "below", "under": "below", "bottom": "below", "lower": "below", "beneath": "below"}
+# "switch to the window left of Safari", "go to the app to the right of Claude",
+# "switch to the window above Notes", "switch to the window on the left",
+# "go to the left window".
+_SPATIAL = re.compile(
+    r"^(?:switch|go|jump|move|change)\s+(?:back\s+)?(?:to|over to)\s+(?:the\s+)?"
+    r"(?:"
+    r"(?:window|app|application)\s+(?:(?:on|to)\s+the\s+)?(?P<side>left|right)(?:\s+(?:side\s+)?of\s+(?P<ref>.{1,40}))?"
+    r"|(?:window|app|application)\s+(?P<side2>above|over|below|under|beneath)\s+(?P<ref2>.{1,40})"
+    r"|(?P<side3>left|right|top|bottom|upper|lower)\s+(?:window|app|application)"
+    r")\s*$",
+    re.I,
+)
+
+
 def match(
     text: str,
     *,
@@ -194,8 +392,13 @@ def match(
     now: float | None = None,
     platform: str | None = None,
     app: str | None = None,
+    background: bool = False,
+    windows=None,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
+
+    `windows`: a callable giving the on-screen windows (freefall.windows),
+    for "switch to the window left of Safari"; None: those go to the model.
 
     `last_scroll` is (time, dx, dy) of the last scroll that ran in this
     session; "again" and "a little more" match only within 15 s of it.
@@ -211,6 +414,8 @@ def match(
     request = _POLITE.sub("", text.strip())
     if please := _PLEASE_SUFFIX.search(request):
         request = request[: please.start()].rstrip().removesuffix(",")
+    if not re.match(r"^type\s", request, re.I) and not any(q in request for q in "\"'“”‘«»"):
+        request = _drop_filler(request)
     if match_open := re.fullmatch(r"open\s+(.+)", request, re.I):
         rest = match_open[1]
         quoted = _quoted(rest)
@@ -261,6 +466,44 @@ def match(
                 return None
             return Intent("press", keys=_shortcut_keys(m.lastgroup, platform))
 
+    if resolve_platform(platform) == "macos" and not any(q in s for q in "\"'“”‘«»"):
+        if (link := search_link(s)) is not None:
+            return Intent("open", text=link)
+        if w := _WINDOW_PHRASE.match(s):
+            key = re.sub(r"\s+", " ", w["what"].lower()).replace("fullscreen", "full screen")
+            return Intent("press", keys=_MAC_WINDOW_KEYS[key])
+        # "switch to the window left of Safari", "go to the window on the right".
+        if not background and windows is not None and (sp := _SPATIAL.match(s)):
+            side = _SIDE[(sp["side"] or sp["side2"] or sp["side3"]).lower()]
+            ref = sp["ref"] or sp["ref2"]
+            if ref is not None:
+                ref = re.sub(r"^(?:the|my)\s+", "", ref.strip(), flags=re.I)
+                ref = re.sub(r"\s+(?:window|app|application)$", "", ref, flags=re.I).strip()
+                if ref.lower() in ("this", "this one", "it", "current", "the current one", "this window", ""):
+                    ref = None
+            try:
+                from . import windows as _w
+
+                found = _w.neighbour(windows(), ref, side)
+            except Exception:
+                found = None
+            return Intent("open", text=found) if found and _OPEN_NAME.match(found) else None
+        # "switch to Notes", "go to YouTube": an installed app or a known site
+        # only, so "go to the next page" still goes to the model.
+        # Background mode never brings an app forward: there a switch is the planner's.
+        if not background and (sw := re.match(r"^(?:switch|go|jump)\s+(?:back\s+)?to\s+(.+)$", s, re.I)):
+            target = re.sub(r"^(the|my)\s+", "", sw[1], flags=re.I).strip()
+            target = re.sub(r"\s(app|application)$", "", target, flags=re.I).strip()
+            low_t = target.lower()
+            if (link := instant_link(target)) and link.startswith("https://"):
+                return Intent("open", text=link)
+            full = next((v for k, v in _APP_ALIASES.items() if k.casefold() == low_t), target)
+            if _installed_app(full) and _OPEN_NAME.match(full):
+                return Intent("open", text=full)
+            if site := _SITES.get(low_t):
+                return Intent("open", text=site)
+            # Anything else ("go to the previous tab") is left to the rules below.
+
     if verb == "type" and rest:
         q = _quoted(rest)
         if q is not None:
@@ -275,6 +518,42 @@ def match(
             return None
         return Intent("type", text=body)
 
+    if ("band" in low or "बंद" in s) and len(s) <= 80 and (hi := _HINDI_CLOSE.fullmatch(s)) and resolve_platform(platform) == "macos":
+        verb, rest = "close", (hi["a"] or hi["b"] or "").strip()
+        if re.fullmatch(r"(?:ise|isko|yeh|ye|ye\s+wala|यह|इसे|इसको)", rest, re.I):
+            rest = "it"
+
+    if verb in ("close", "quit", "exit") and rest and resolve_platform(platform) == "macos":
+        if not app or app_name(app) in {"freefall", "loginwindow", "systemuiserver", "windowserver", "dock"}:
+            return None
+        front = app_name(app)
+        if verb == "close" and (tab := _CLOSE_TAB.fullmatch(rest)):
+            browser = tab["browser"]
+            if not is_browser(app) or (browser and browser.lower() != "browser" and app_name(browser) != front):
+                return None
+            return Intent("press", keys=("cmd", "w"), expected_app=app, user_close=True)
+        # "close it", "close this window": Cmd+W on the front window (a tab in
+        # a browser). Never turn a window request into Quit.
+        if verb == "close" and (w := _CLOSE_WINDOW.fullmatch(rest)):
+            # In a browser Cmd+W closes the tab; the window is Cmd+Shift+W.
+            window = is_browser(app) and "window" in w[0].lower()
+            keys = ("cmd", "shift", "w") if window else ("cmd", "w")
+            return Intent("press", keys=keys, expected_app=app, user_close=True)
+        if front in NEVER_QUIT:
+            return None
+        # "quit it", "close this app": the front app.
+        if _THIS_APP.fullmatch(rest):
+            return Intent("press", keys=("cmd", "q"), expected_app=app, user_close=True)
+        name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
+        # Anything else about tabs or windows ("close all tabs", "close the
+        # Notes window") needs the planner to see the window controls.
+        if re.search(r"\b(?:tabs?|windows?|all|everything|it|this|that)\b", name, re.I):
+            return None
+        name = re.sub(r"\s(app|application)$", "", name, flags=re.I).strip()
+        if name and app_name(name) == front and not _TASKY.search(name):
+            return Intent("press", keys=("cmd", "q"), expected_app=app, user_close=True)
+        return None
+
     if verb == "open" and rest:
         name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
         name = re.sub(r"\s(app|application)$", "", name, flags=re.I).strip()
@@ -286,9 +565,13 @@ def match(
             or not _OPEN_NAME.match(name)
             or _ARTICLE.match(name)
             or _TASKY.search(name)
+            or (rest.lower().startswith("the ") and name.lower().endswith(" tab"))
             or name.lower() in {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab"}
         ):
             return None
+        # "open YouTube" means the website when no app has that name.
+        if (site := _SITES.get(name.lower())) and not _installed_app(name):
+            return Intent("open", text=site)
         return Intent("open", text=name)
 
     m = _SCROLL.match(low)
@@ -372,6 +655,37 @@ def _scaled(v: int, k: float) -> int:
     return int(math.copysign(max(40, round(abs(v) * k)), v))
 
 
+# "open Safari and search flights to Goa": the first part runs at once as an
+# instant command, the rest goes to the planner (session.start_chain).
+_SPLIT = re.compile(
+    r"^(?P<first>[^,;]{2,60}?)(?:\s*,\s*(?:and\s+)?then\s+|\s*,\s*and\s+|\s+and\s+then\s+|\s+then\s+|\s+and\s+|\s*;\s*)"
+    r"(?P<rest>\S.{2,})$",
+    re.I | re.S,
+)
+
+
+def split_first(text: str, **kw) -> tuple[Intent, str, str] | None:
+    """(intent, first part, rest) when `text` starts with an instant "open
+    <app or site>" or keyboard shortcut followed by more to do, else None.
+    Only an app that is installed or a real web address: "open the notes
+    and reminders app" stays one request."""
+    if not isinstance(text, str) or len(text) > 400 or "\n" in text.strip():
+        return None
+    m = _SPLIT.match(text.strip())
+    if not m:
+        return None
+    first, rest = m["first"].strip(), m["rest"].strip()
+    it = match(first, **kw)
+    if it is None or it.user_close:
+        return None
+    if it.kind == "open":
+        if not (it.text.startswith("https://") or _installed_app(it.text)):
+            return None
+    elif it.kind != "press":
+        return None
+    return it, first, rest
+
+
 def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | None = None) -> list[str]:
     """Command lines for `intent` on a frame of `width` x `height` pixels.
 
@@ -393,6 +707,8 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         return [f"scroll {x} {y} {intent.dx} {dy}"]
     if k == "repeat":
         return [f"scroll {x} {y} {_scaled(intent.dx, intent.scale)} {_scaled(intent.dy, intent.scale)}"]
+    if k == "element" and intent.element:
+        return [f"press #{intent.element[1]}"]
     if k == "press":
         return ["press " + "+".join(intent.keys)]
     if k == "type":

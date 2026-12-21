@@ -36,6 +36,15 @@ public final class BuddyModel: ObservableObject {
             let per = min(0.022, 0.9 / Double(max(1, text.count)))
             return min(text.count, max(0, Int((time - start) / per)))
         }
+        /// What the user said stays while Freefall works on it; once it is
+        /// idle again the text goes `transcriptLinger` s after the task ended,
+        /// and never sooner than `transcriptMin` s after it appeared.
+        public static let transcriptMin = 8.0
+        public static let transcriptLinger = 3.0
+        public func transcriptExpired(at time: Double, busy: Bool, lastBusyEnd: Double?) -> Bool {
+            guard style == .transcript, !busy else { return false }
+            return time > max(start + Self.transcriptMin, (lastBusyEnd ?? 0) + Self.transcriptLinger)
+        }
         public func expired(at time: Double) -> Bool {
             guard style == .say else { return false }
             let typed = min(0.9, 0.022 * Double(text.count))
@@ -132,8 +141,13 @@ public final class BuddyModel: ObservableObject {
         set(state: s, text: s == .working ? String((detail ?? label).prefix(28)) : (s == .idle ? "" : label))
     }
 
+    /// When the pill last left thinking, working or waiting.
+    var lastBusyEnd: Double?
+    static func isBusy(_ s: BuddyState) -> Bool { s == .thinking || s == .working || s == .waiting }
+
     public func set(state s: BuddyState, text: String? = nil) {
         let changed = s != state
+        if changed, Self.isBusy(state), !Self.isBusy(s) { lastBusyEnd = Self.now }
         state = s
         labelText = text ?? s.word
         if changed {
@@ -385,7 +399,9 @@ public final class BuddyModel: ObservableObject {
             p.shake = 0
         }
         if let r = stateReset, t > r { stateReset = nil; set(state: .idle, text: "") }
-        if let b = bubble, b.expired(at: t) { bubble = nil }
+        if let b = bubble, b.expired(at: t) || b.transcriptExpired(at: t, busy: Self.isBusy(state), lastBusyEnd: lastBusyEnd) {
+            bubble = nil
+        }
         if let c = confirm, c.remaining(at: t) <= 0 { answerConfirm(false) }  // time-out means no
         if ink.contains(where: { $0.until < t }) { ink.removeAll { $0.until < t } }
         if let h = holdUntil, t >= h { holdUntil = nil; velocity = .zero }

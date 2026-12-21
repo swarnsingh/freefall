@@ -301,9 +301,14 @@ extension OnboardingView {
                 if isStatic {
                     OBFieldLook(text: state.model, mono: true).frame(width: 220)
                 } else {
-                    TextField("Model", text: $state.model).font(.system(.body, design: .monospaced))
-                        .textFieldStyle(.roundedBorder).frame(width: 220)
-                        .onSubmit { state.applyBrainSettings() }  // as in Settings: a running brain picks it up
+                    Picker("", selection: Binding(get: { state.model }, set: { model in
+                        state.model = model
+                        state.applyBrainSettings()  // as in Settings: a running brain picks it up
+                    })) {
+                        ForEach(BrainLaunch.models(for: chosen.vendor, current: state.model), id: \.self) {
+                            Text($0).tag($0)
+                        }
+                    }.labelsHidden().frame(width: 220)
                 }
             }
             .obControl("Model name", hint: "The model id for \(chosen.name). The default is fine.")

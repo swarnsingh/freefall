@@ -29,7 +29,9 @@ parser has the element table the model was shown (`elements=`); the id must
 be in it. They carry no coordinates: the client acts on the element itself. The parser is lenient with what models
 actually write: bullets, numbering, backticks, code fences, commas between
 numbers, `click(10, 20)` and smart quotes are accepted. Prose lines that do
-not start with a verb are ignored (kept in `LineParser.prose`).
+not start with a verb are ignored (kept in `LineParser.prose`). A reasoning
+model's inline thinking (`<think>` to `</think>`) is skipped whole: the lines
+written inside it never run.
 """
 
 from __future__ import annotations
@@ -185,6 +187,19 @@ def element_text(cmd: "Command") -> str:
     return element_describe(el) if el else ""
 
 
+def action_key(cmd: "Command") -> str:
+    """What a command does, with the wording taken out: the verb and the
+    arguments it parsed to. Two lines with the same key perform the same
+    action, however they were written.
+
+    The repeated-step guard compares these rather than the lines themselves,
+    because one action has many spellings. `click 10 20`, `click 10, 20`,
+    `click  10  20`, `CLICK 10 20`, `click 10 20 left` and `click \u0661\u0660 \u0662\u0660`
+    (\\d matches any Unicode decimal digit) all parse to the same arguments.
+    """
+    return f"{cmd.verb} {sorted((k, repr(v)) for k, v in cmd.args.items())!r}"
+
+
 def describe_command(cmd: "Command") -> str:
     """The line plus what an element id stands for, for the confirmation pill
     and logs: `press #12 (button "Send")`."""
@@ -297,6 +312,24 @@ def _label(tail: str) -> str | None:
     return text
 
 
+def _named_element(rest: str, elements) -> int | None:
+    """The id of the one enabled element whose name is exactly the quoted
+    `rest` ("4", "Equals"); None when it is not quoted or not exactly one."""
+    rest = rest.strip()
+    if not (len(rest) >= 3 and rest[0] in "\"'" and rest[-1] == rest[0]):
+        return None
+    want = _unquote(rest).strip()
+    if not want:
+        return None
+    table = getattr(elements, "elements", None)
+    items = table.items() if isinstance(table, dict) else elements.items() if isinstance(elements, dict) else ()
+    hits = [
+        n for n, el in items
+        if isinstance(el, dict) and el.get("enabled") is not False and element_name(el) == want
+    ]
+    return hits[0] if len(hits) == 1 else None
+
+
 def _element_line(verb: str, verb_raw: str, verb_word: str, rest: str, raw: str, index: int, elements) -> Parsed | None:
     """`press #N`, `click #N`, `type #N "text"`, `focus #N`, `point #N "label"`."""
 
@@ -395,6 +428,10 @@ def parse_line(
             return None if verb_word[0].isupper() else bad("ink needs a shape: box, circle, arrow, line, pen, clear...")
         verb, rest = sub_verb, sub.group(2).strip()
 
+    if verb in {"press", "click"} and elements is not None and (n := _named_element(rest, elements)):
+        # press "4": the one element named exactly that. A digit key's
+        # label is never confused with its #N id (Calculator: #12 is "4").
+        return _element_line(verb, verb_raw, m.group(1), f"#{n}", raw, index, elements)
     if verb == "focus" or (verb in {"press", "click", "type", "point"} and rest.startswith("#")):
         return _element_line(verb, verb_raw, m.group(1), rest, raw, index, elements)
 
@@ -626,6 +663,25 @@ def grid_to_frame(cmd: Command, width: int, height: int) -> Parsed:
     return out
 
 
+# A reasoning model's thinking, when the reply text carries it between
+# THINK_OPEN and THINK_CLOSE instead of a separate reasoning field: a model
+# that writes both tags itself (Qwen3 in thinking mode) on a server that does
+# not split the thinking out (vLLM started without a reasoning parser, LM
+# Studio when reasoning is not separated), or a host that returns the whole
+# output. There the model talks to itself: it drafts lines for later turns,
+# writes lines it then decides against, and writes done before anything is
+# done. None of that is its reply.
+# Not covered: a chat template that puts THINK_OPEN in the prompt (DeepSeek
+# R1, QwQ-32B). Such a reply starts inside the thinking and carries only
+# THINK_CLOSE; its lines have run by the time that tag arrives, so it is read
+# as before.
+THINK_OPEN, THINK_CLOSE = "<think>", "</think>"
+THINK_UNCLOSED = (
+    "the reply ended inside this thinking block, so nothing after it ran. Keep the thinking short, "
+    f"close it with {THINK_CLOSE}, then write the command lines"
+)
+
+
 @dataclass
 class LineParser:
     """Feed streamed text; get complete, validated commands back immediately.
@@ -639,11 +695,17 @@ class LineParser:
     buffer: str = ""
     count: int = 0
     in_fence: bool = False
+    thinking: bool = field(default=False, init=False)  # inside a thinking block (THINK_OPEN): not the reply
+    # The provider's chat template already opened the thinking block (it put
+    # <think> in the prompt): the reply starts inside it, so command-shaped
+    # lines are planning until </think> arrives (PR #1).
+    preopened_thinking: bool = False
     prose: list[str] = field(default_factory=list)
     space: str = PIXELS
     elements: Any = None  # the element table shown to the model this turn
 
     def __post_init__(self) -> None:
+        self.thinking = self.preopened_thinking
         if self.space not in COORDINATE_SPACES:
             raise ValueError(f"unknown coordinate space {self.space!r}; use one of {COORDINATE_SPACES}")
         if self.space == NORM1000 and not (self.width and self.height and self.width > 0 and self.height > 0):
@@ -661,9 +723,25 @@ class LineParser:
 
     def flush(self) -> list[Parsed]:
         line, self.buffer = self.buffer, ""
-        return self._line(line) if line.strip() else []
+        out = self._line(line) if line.strip() else []
+        if self.thinking:
+            # The reply ended inside its thinking (cut off at the output
+            # limit, or never closed). Nothing of the block ran; the model is
+            # told why, like for any other line it cannot use.
+            self.thinking = False
+            out.append(Rejected(raw=THINK_OPEN, reason=THINK_UNCLOSED, index=self.count))
+            self.count += 1
+        return out
 
     def _line(self, line: str) -> list[Parsed]:
+        while self.thinking or line.lstrip().startswith(THINK_OPEN):
+            # Thinking is skipped whole: not run, not rejected, not prose.
+            # Text after the closing tag on the same line is read as a line.
+            end = line.find(THINK_CLOSE)
+            self.thinking = end < 0
+            if self.thinking:
+                return []
+            line = line[end + len(THINK_CLOSE) :]
         stripped = line.strip()
         if stripped.startswith("```"):
             self.in_fence = not self.in_fence

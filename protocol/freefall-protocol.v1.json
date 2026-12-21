@@ -72,7 +72,7 @@
       "properties": {
         "type": {"enum": [
           "session.create", "input.text.append", "input.audio.end", "computer.command.results", "computer.input.nack",
-          "task.activate", "task.dismiss", "task.finish", "confirm.reply", "client.state", "media.frame.meta",
+          "task.activate", "task.dismiss", "task.finish", "task.resume", "confirm.reply", "client.state", "media.frame.meta",
           "live.start", "live.stop", "ax.result", "ax.elements", "memory.set", "answer.insert", "draw.event", "routines.set",
           "session.created", "computer.label.updated", "computer.commands", "computer.safety.started",
           "computer.safety.finished", "confirm.request", "ink.draw", "say", "task.updated", "clock.report", "error",
@@ -90,6 +90,7 @@
         {"if": {"properties": {"type": {"const": "computer.command.results"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/CommandResults"}}}},
         {"if": {"properties": {"type": {"const": "computer.input.nack"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/InputNack"}}}},
         {"if": {"properties": {"type": {"enum": ["task.activate", "task.dismiss", "task.finish"]}}}, "then": {"properties": {"data": {"$ref": "#/$defs/TaskAction"}}}},
+        {"if": {"properties": {"type": {"const": "task.resume"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/TaskResume"}}}},
         {"if": {"properties": {"type": {"const": "confirm.reply"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ConfirmReply"}}}},
         {"if": {"properties": {"type": {"const": "client.state"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/ClientState"}}}},
         {"if": {"properties": {"type": {"const": "media.frame.meta"}}}, "then": {"properties": {"data": {"$ref": "#/$defs/FrameMeta"}}}},
@@ -147,6 +148,7 @@
         "drive_consent": {"type": "boolean"},
         "capture": {"enum": ["screen", "app"]},
         "confirmations": {"type": "boolean"},
+        "action_speed": {"enum": ["deliberate", "balanced", "fast"], "description": "Settings > Safety > Action speed. Absent: balanced. Deliberate spaces actions and waits for the screen to settle; fast waits less for a reaction."},
         "platform": {"enum": ["macos", "windows", "linux"], "description": "The keyboard the planner writes for: ctrl shortcuts on windows and linux, cmd on macos. Absent: the brain assumes its own OS."},
         "app_notes": {"type": "boolean"},
         "owner_nonce": {"type": "string", "pattern": "^[A-Za-z0-9]{32,128}$", "description": "Fresh per session, from the app that started the brain only."},
@@ -263,9 +265,16 @@
       "properties": {
         "scope": {"enum": ["user-input", "escape", "permission"]},
         "cmd_ids": {"type": "array", "items": {"type": "string"}},
-        "released": {"type": "array", "items": {"type": "string"}}
+        "released": {"type": "array", "items": {"type": "string"}},
+        "pause": {"type": "boolean", "description": "user-input by plain mouse motion: keep the task to resume (task.resume) once the pointer is still"}
       },
-      "examples": [{"scope": "escape", "cmd_ids": ["0003"], "released": []}]
+      "examples": [{"scope": "escape", "cmd_ids": ["0003"], "released": []}, {"scope": "user-input", "cmd_ids": [], "released": [], "pause": true}]
+    },
+    "TaskResume": {
+      "x-events": ["task.resume"], "x-direction": "client-to-brain", "x-swift": "TaskResume",
+      "description": "The pointer has been still after a pause by mouse motion: resume that task (only within 60 s, and only if nothing else started).",
+      "type": "object", "additionalProperties": false, "properties": {},
+      "examples": [{}]
     },
     "TaskAction": {
       "x-events": ["task.activate", "task.dismiss", "task.finish"], "x-direction": "client-to-brain",
@@ -358,7 +367,7 @@
     },
     "AXElements": {
       "x-events": ["ax.elements"], "x-direction": "client-to-brain", "x-swift": "AXElements",
-      "description": "Only from a client bound to one target app (pid plus start time).",
+      "description": "From a client bound to one target app (pid plus start time), or from a whole-screen client (the app it works in, named in `app`).",
       "type": "object", "required": ["table", "frame_seq", "frame"], "additionalProperties": false,
       "properties": {
         "table": {"type": "string"},
@@ -366,7 +375,8 @@
         "frame": {"$ref": "#/$defs/Size"},
         "elements": {"type": "array", "maxItems": 150, "items": {"$ref": "#/$defs/AXElement"}},
         "truncated": {"type": "boolean"},
-        "unchanged": {"type": "boolean"}
+        "unchanged": {"type": "boolean"}, "app": {"type": "string", "maxLength": 160, "description": "Whole-screen clients only: the name of the app the table was read from."},
+        "scan": {"enum": ["node_budget", "no_windows", "no_access"], "description": "Why the read is incomplete, when it is: node_budget (the walk stopped at its node cap, so more may exist), no_windows (the app exposed no window), no_access (Accessibility is not granted). Absent when the read was complete."}
       },
       "examples": [{"table": "t1", "frame_seq": 17, "frame": [1280, 800], "elements": [{"n": 1, "role": "button", "title": "Search", "x": 700, "y": 130, "w": 68, "h": 28}]}]
     },

@@ -4,6 +4,7 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 from io import BytesIO
+from unittest.mock import AsyncMock
 
 import pytest
 from PIL import Image
@@ -161,11 +162,17 @@ def test_held_modifier_runs_without_confirmation_but_delete_asks(monkeypatch):
     asyncio.run(run())
 
 
-def test_confirmations_off_never_asks():
+def test_confirmations_off_never_asks(monkeypatch):
+    from freefall.server import dispatch
+
+    monkeypatch.setattr(dispatch, "RISKY_COUNTDOWN_S", 0.05)
+
     async def run():
         async with client("background", confirmations=False) as (ws, s):
             assert s.confirmations is False and s.capture_mode == "screen"
             work = asyncio.create_task(s.call("act", lines=[DELETE]))
+            # Not asked, but told first: a short countdown the user can stop.
+            assert "Say stop" in (await until(ws, "say"))["text"]
             command = (await until(ws, "computer.commands"))["cmds"][0]
             assert command["line"] == DELETE
             await ack(ws, command)
@@ -226,6 +233,28 @@ def test_stale_replans(monkeypatch):
             assert c["seq"] == 18 and c["line"] == 'done "new"'
             await ack(ws, c)
             await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("newer_frame", [False, True])
+def test_stale_instant_click_reports_the_refusal_without_waiting_to_replan(newer_frame):
+    async def run():
+        display = dict(id=7, origin=[0, 0], width_pt=128, height_pt=96)
+        async with client(capture="screen", displays=[display]) as (ws, s):
+            s.ring.wait_for = AsyncMock(return_value=None)
+            await send(ws, "input.text.append", text="click", pointer=dict(x=20, y=20))
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == "click 20 20" and cmd["frame_seq"] == 17
+            if newer_frame:
+                await ws.send(frame(18, "red"))
+            await ack(ws, cmd, False)  # stale_target
+            error = await until(ws, "error", code="instant")
+            assert "screen changed" in error["message"]
+            await until(ws, "task.updated", state="stopped")
+            s.ring.wait_for.assert_not_awaited()
+            # The next request still needs a fresh screen if none has arrived.
+            assert (s.fresh_after is None) == newer_frame
 
     asyncio.run(run())
 
@@ -346,6 +375,21 @@ def test_http_auth(monkeypatch):
             assert response.status_code == 200 and "freefall_observe" in response.text
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("token", ["short", "x" * 31, "a" * 20 + " " + "b" * 20, "é" * 40])
+def test_http_refuses_a_weak_token(monkeypatch, token):
+    monkeypatch.setenv("FREEFALL_MCP_TOKEN", token)
+    with pytest.raises(ValueError, match="FREEFALL_MCP_TOKEN"):
+        build(http=True).streamable_http_app()
+
+
+@pytest.mark.parametrize("where", ["0.0.0.0:8766", "192.168.1.5:8766", "localhost:8766"])
+def test_http_listens_on_loopback_only(where):
+    from freefall.mcp import run
+
+    with pytest.raises(ValueError, match="127.0.0.1"):
+        run(where)
 
 
 def test_sdk_tools():

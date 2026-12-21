@@ -5,6 +5,7 @@ from freefall.act.ax import AXElement
 from freefall.act.executor import Executor
 from freefall.act.quartz import DryRunBackend
 from freefall.brain import Brain, BrainConfig, timing_table
+from freefall.brain.prompt import build_context
 from freefall.capture.ring import FrameRing
 from freefall.clock import SessionClock
 from freefall.decide.fake import FakeDecider
@@ -133,6 +134,31 @@ def test_context_carries_held_modifiers_and_confirmed_commands():
     assert "click 5 5 (ok, simulated" in second_ctx and "would ask user" not in second_ctx
     assert "Mode: dry-run" in second_ctx
     assert brain.executor.held.describe() == "none"
+
+
+def test_build_context_drops_waits_before_evicting_actions():
+    frame = Frame(b"\xff\xd8jpeg", 1280, 720, 1.0, display=DISPLAY)
+
+    def confirmed_line(items):
+        ctx = build_context(task="t", frame=frame, turn=2, max_turns=10, held="none", confirmed=items, feedback=[])
+        return next(line for line in ctx.splitlines() if line.startswith("Confirmed commands: "))
+
+    assert confirmed_line([]) == "Confirmed commands: none"
+
+    short = ["press ctrl+c (ok)", "wait 500 (ok)", "click 10 20 (ok)"]
+    assert "wait 500 (ok)" in confirmed_line(short)
+
+    long_with_waits = ["press ctrl+c (ok)"] + ["wait 500 (ok)"] * 12 + ["click 10 20 (ok)"]
+    line = confirmed_line(long_with_waits)
+    assert "press ctrl+c (ok)" in line and "click 10 20 (ok)" in line and "wait 500" not in line
+
+    many_actions = [f"click {i} 0 (ok)" for i in range(30)] + ["wait 200 (ok)"] * 5
+    capped = confirmed_line(many_actions)
+    assert "click 5 0" not in capped and "click 6 0 (ok)" in capped and "click 29 0 (ok)" in capped
+
+    only_waits = [f"wait {i} (ok)" for i in range(15)]
+    fallback = confirmed_line(only_waits)
+    assert "wait 2 (ok)" not in fallback and "wait 3 (ok)" in fallback and "wait 14 (ok)" in fallback
 
 
 def test_rejected_lines_feed_back_and_risky_commands_are_flagged():
@@ -322,6 +348,59 @@ def test_missing_verifier_preserves_dry_run_and_explicit_opt_out():
         brain.decider = None
         result = asyncio.run(brain.run("check the label"))
         assert result.status == "done" and result.verified_p is None
+
+
+def test_written_answer_then_done_without_actions_skips_step_done():
+    """prompt.py tells the model to answer questions with `answer "...", then done`.
+    An answer card is an overlay that changes nothing in the app, so step_done
+    must not fail or loop on a missing or low screen-change verdict."""
+    from freefall.decide.base import Answer
+
+    class NoProbability(FakeDecider):
+        async def decide(self, questions, **kwargs):
+            self.calls.append({"questions": [q.name for q in questions], "text": kwargs.get("text", "")})
+            return [Answer("step_done", "predicate")]
+
+    for decider in (NoProbability(), FakeDecider({"risk": 0, "step_done": 0.0})):
+        brain, provider, _, _ = make(
+            'answer "The build failed on line 12."\ndone "explained the error"\n',
+            decider=decider,
+            dry_run=False,
+            max_turns=3,
+        )
+        result = asyncio.run(brain.run("why did the build fail?"))
+        assert result.status == "done" and result.summary == "explained the error"
+        assert result.turns == 1 and len(provider.calls) == 1
+        assert not any("step_done" in c["questions"] for c in decider.calls)
+
+
+def test_written_answer_after_acting_still_verifies_step_done():
+    decider = FakeDecider({"risk": 0, "step_done": 0.0})
+    brain, _, _, _ = make(
+        ["click 10 10\n", 'answer "Clicked it"\ndone "clicked"\n'],
+        decider=decider,
+        dry_run=False,
+        max_turns=2,
+        early_done_threshold=None,
+        app_response_timeout_s=0.01,
+    )
+    result = asyncio.run(brain.run("click the button"))
+    assert result.status == "unverified"
+    assert any("step_done" in c["questions"] for c in decider.calls)
+
+
+def test_refused_answer_does_not_skip_step_done():
+    decider = FakeDecider({"risk": 0, "step_done": 0.0})
+    brain, _, _, _ = make(
+        'answer "The error is 404"\ndone "explained"\n',
+        decider=decider,
+        dry_run=False,
+        draw=False,
+        max_turns=1,
+    )
+    result = asyncio.run(brain.run("what is the error?"))
+    assert result.status == "unverified"
+    assert any("step_done" in c["questions"] for c in decider.calls)
 
 
 def test_a_question_to_the_user_ends_the_run_instead_of_asking_again():
@@ -545,3 +624,55 @@ def test_a_change_stamped_with_the_dispatch_time_still_counts_as_a_change():
     _screen_moves_after_each_action(brain)
     result = asyncio.run(brain.run("submit the form"))
     assert result.status == "done" and result.turns == 1 and len(provider.calls) == 1
+
+
+def test_claude_plan_limit_falls_back_before_any_command():
+    from freefall.providers.base import ClaudePlanLimit
+
+    brain, terra, _, _ = make('done "verified"\n', verify_done=False)
+
+    class Claude:
+        name = "claude-code:sonnet"
+        plan_limit_fallback = staticmethod(lambda: terra)
+
+        async def stream(self, *args, **kwargs):
+            if False:
+                yield ""
+            raise ClaudePlanLimit("Claude plan limit reached", status=429)
+
+    brain.provider = Claude()
+    result = asyncio.run(brain.run("test"))
+    assert result.status == "done" and result.fell_back_from == "Claude"
+    assert brain.provider is terra
+    assert len(terra.calls) == 1
+
+
+def test_terra_plan_limit_falls_back_to_local_ollama_before_any_command():
+    """The chain Claude -> Terra -> local model. Each step only before the
+    turn's first command; the local model is free (no key)."""
+    from freefall.providers.base import ProviderError
+
+    brain, local, _, _ = make('done "verified"\n', verify_done=False)
+
+    class Terra:
+        name = "chatgpt:gpt-6.1-terra"
+        plan_limit_fallback = staticmethod(lambda: local)
+
+        async def stream(self, *args, **kwargs):
+            if False:
+                yield ""
+            raise ProviderError("You have hit your usage limit for this plan.", status=429)
+
+    brain.provider = Terra()
+    result = asyncio.run(brain.run("test"))
+    assert result.status == "done" and brain.provider is local
+    assert result.fell_back_from == "ChatGPT"  # the first plan that ran out
+    assert len(local.calls) == 1
+
+
+def test_a_blip_is_not_a_plan_limit():
+    from freefall.providers.base import ProviderError, is_plan_limit
+
+    assert is_plan_limit(ProviderError("Claude plan limit reached", status=429))
+    assert not is_plan_limit(ProviderError("model busy, try again", status=503))
+    assert not is_plan_limit(ProviderError("invalid API key", status=401))

@@ -143,6 +143,13 @@ struct SettingsView: View {
             }
             LabeledContent("Stop") { Text("Esc twice, always on").foregroundStyle(P.ink2) }
             VStack(alignment: .leading, spacing: 4) {
+                Picker("Action speed", selection: $state.actionSpeed) {
+                    ForEach(ActionSpeed.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text(state.actionSpeed.note).font(T.callout).foregroundStyle(P.ink2)
+            }
+            VStack(alignment: .leading, spacing: 4) {
                 Picker("Pointer tolerance", selection: $state.pointerTolerance) {
                     ForEach(PointerTolerance.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
@@ -174,15 +181,32 @@ struct SettingsView: View {
             LabeledContent("Provider and model") {
                 HStack {
                     Picker("", selection: Binding(get: { state.provider }, set: { name in
-                        state.provider = name
-                        state.model = ModelChoice.preselectedModel(provider: name)
+                        state.selectProvider(name)
                         state.brainSettingsChanged()
                     })) {
                         ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
                     }.labelsHidden().frame(width: 110)
-                    TextField("", text: $state.model).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 130)
-                        .onSubmit { state.brainSettingsChanged() }
+                    if state.provider == ChatGPTPlan.providerName {
+                        Text("Selected automatically").font(T.callout).foregroundStyle(P.ink2)
+                            .frame(width: 200, alignment: .leading)
+                    } else {
+                        Picker("", selection: Binding(get: { state.model }, set: { model in
+                            state.model = model
+                            state.brainSettingsChanged()
+                        })) {
+                            ForEach(BrainLaunch.models(for: BrainLaunch.provider(named: state.provider).vendor, current: state.model), id: \.self) {
+                                Text($0).tag($0)
+                            }
+                        }.labelsHidden().frame(width: 200)
+                    }
                 }
+            }
+            if state.provider == ChatGPTPlan.providerName {
+                Text("Your ChatGPT plan chooses the model. Freefall cannot see the exact model or list the models available to your account.")
+                    .font(T.callout).foregroundStyle(P.ink2)
+            } else {
+                Text("Freefall shows preset model IDs and your saved custom choice. It does not check which models your provider account can use.")
+                    .font(T.callout).foregroundStyle(P.ink2)
             }
             ModelPicksNote(provider: state.provider, model: state.model)
             ChatGPTPlanRow(state: state)
@@ -255,8 +279,8 @@ struct SettingsView: View {
                 }
                 Text(state.sendingText + ".").font(T.callout).foregroundStyle(P.ink2)
                 Text(state.captureMode == .screen
-                     ? "Every window on the display you are using streams to the model while Freefall runs, plus your voice and the text of the app you are using."
-                     : "Only that app's windows are sent; everything else is blacked out, and Freefall reads and acts in that app only.")
+                     ? "Every window on the display you are using streams to the model while Freefall runs, plus your voice and the text of the app you are using. The accessibility element list the planner can act on with #N commands is shared only in Private mode."
+                     : "Only that app's windows are sent; everything else is blacked out, and Freefall reads and acts in that app only, including its accessibility element list.")
                     .font(T.callout).foregroundStyle(P.ink2)
                 if state.companion.memoryEnabled {
                     Text(state.shownRecipients.isEmpty ? Disclosure.memoryLocal : Disclosure.memorySent)

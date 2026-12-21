@@ -129,6 +129,9 @@ def _key_vendor(spec: str) -> str | None:
         "whisper-local",
         "chatgpt",
         "codex",
+        "claude-terra",
+        "claude-code",  # the signed-in Claude Code CLI: the Claude plan, no key
+        "claude-plan",
         "parakeet",
         "canary",
         "whisper",
@@ -908,6 +911,7 @@ async def _run_async(args, cfg: Config) -> int:
     from .providers import get_provider
     from .providers._http import aclose_all
     from .safety import KillSwitch, SafetyGate, terminal_confirm
+    from .safety.clipboard import local_clipboard
     from .tasks import TaskStore
     from .telemetry import Telemetry
 
@@ -982,6 +986,7 @@ async def _run_async(args, cfg: Config) -> int:
         live=live,
         confirmations=cfg.confirmations and not getattr(args, "no_confirm", False),
         fast_path=cfg.risk_fast_path,
+        clipboard=local_clipboard(None),
     )
     tasks = TaskStore(Path(cfg.data_dir) / "tasks.sqlite", session=tele.session_id)
     from .act.ax import element_chain
@@ -1009,6 +1014,9 @@ async def _run_async(args, cfg: Config) -> int:
             max_tokens=cfg.max_tokens,
             frames_per_turn=cfg.frames_per_turn,
             app_response_timeout_s=cfg.app_response_timeout_s,
+            settle_quiet_s=cfg.settle_quiet_s,
+            reply_opens_in_thinking=cfg.reply_opens_in_thinking,
+            early_done_threshold=BrainConfig.early_done_threshold if cfg.early_done else None,
             coordinate_space=cfg.coordinate_space,
             language=cfg.stt_language,
             dry_run=not live,
@@ -1150,11 +1158,12 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
             f"No key for speech to text {stt.name}, so nothing was recorded. Set "
             f"{KEY_ENV_FOR.get(vendor, 'an API key for ' + vendor)}, pick another --stt, or run freefall doctor."
         )
+    require_wake_word = getattr(args, "require_wake_word", False)
     first: asyncio.Future = asyncio.get_running_loop().create_future()
 
     def on_intent(text: str) -> None:
         out(f"voice intent: {text!r}")
-        brain.task_from_partial = True
+        brain.task_from_partial = not require_wake_word
         if not first.done():
             first.set_result(text)
 
@@ -1168,10 +1177,13 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
         partial_every_s=cfg.partial_every_s,
         on_intent=on_intent,
         on_final=on_final,
-        early=early_enabled(cfg),
+        early=early_enabled(cfg) and not require_wake_word,
+        require_wake_word=require_wake_word,
     )
     source = wav_chunks(args.voice_file, realtime=True) if args.voice_file else mic_chunks()
     out(f"voice: {'file ' + args.voice_file if args.voice_file else 'microphone'} -> VAD -> {stt.name}")
+    if require_wake_word:
+        out('Start each request with "Freefall". The check happens after transcription.')
 
     async def mic_with_feedback():
         # A microphone has no end of file. Report each kind of final failure
@@ -1230,6 +1242,9 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
 
 
 def cmd_run(args) -> int:
+    if getattr(args, "require_wake_word", False) and not (args.voice or args.voice_file):
+        print("--require-wake-word needs --voice or --voice-file", file=sys.stderr)
+        return 2
     cfg = _config_from_args(args)
     # A blank path is falsy below and would quietly fall back to the mic or --text.
     if args.voice_file is not None and not args.voice_file.strip():
@@ -1299,6 +1314,15 @@ def cmd_replay(args) -> int:
             print(safe, file=file)
 
     path = Path(args.run)
+    if getattr(args, "compare", None) is not None:
+        from .replay_compare import compare
+
+        try:
+            emit(compare(Path(args.compare), path))
+        except ValueError as exc:
+            emit(f"cannot compare runs: {exc}", file=sys.stderr)
+            return 1
+        return 0
     if path.exists() and not path.is_dir() and not path.is_file():
         emit(f"cannot replay {path}: not a regular file", file=sys.stderr)
         return 1
@@ -1477,6 +1501,11 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--voice", action="store_true", help="listen on the microphone")
     r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")
     r.add_argument(
+        "--require-wake-word",
+        action="store_true",
+        help='only accept completed voice requests starting with "Freefall" (checked after transcription)',
+    )
+    r.add_argument(
         "--stt",
         help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe, deepseek:asr, or parakeet:v3 or "
         "whisper-local to keep the audio on this Mac (setup: the README section Voice that stays on your Mac)",
@@ -1515,6 +1544,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     rp = sub.add_parser("replay", help="print a recorded run (JSONL) with its timing table")
     rp.add_argument("run", nargs="?", default="runs", help="run file or runs/ directory (latest)")
+    rp.add_argument(
+        "--compare", metavar="BASELINE", help="compare action latency against a previous log, without command text"
+    )
     rp.set_defaults(func=cmd_replay)
 
     b = sub.add_parser("bench", help="measure capture and provider latency, or Live mode vs the planner (bench live)")
@@ -1565,6 +1597,14 @@ def build_parser() -> argparse.ArgumentParser:
         "FREEFALL_DECIDER / FREEFALL_STT or --decider / --stt), never just because its key is set",
     )
     serve.set_defaults(func=cmd_serve)
+    tr = sub.add_parser("transcribe", help="transcribe a short PCM16 WAV with an installed local model only")
+    tr.add_argument("wav", type=Path)
+    tr.add_argument(
+        "--model", required=True, choices=["parakeet:v3", "canary:180m-flash", "whisper:small", "whisper:turbo"]
+    )
+    tr.add_argument("--json", action="store_true")
+    tr.set_defaults(func=cmd_transcribe)
+
     speech = sub.add_parser("speech-model", help="on-device speech-to-text: download, check or remove the model")
     speech.add_argument("action", choices=["install", "status", "remove"])
     speech.add_argument(
@@ -1866,6 +1906,36 @@ def cmd_serve(args):
         raise
     except KeyboardInterrupt:
         return 0
+
+
+def cmd_transcribe(args) -> int:
+    import wave
+
+    from .audio import local_speech, read_wav
+
+    try:
+        if not args.wav.is_file():
+            raise ValueError("expected a regular WAV file")
+        with wave.open(str(args.wav), "rb") as source:
+            if not 0 < source.getnframes() <= 30 * source.getframerate() or args.wav.stat().st_size > 32 << 20:
+                raise ValueError("expected a nonempty WAV up to 30 seconds and 32 MiB")
+        pcm, rate = read_wav(args.wav)
+    except (EOFError, OSError, ValueError, wave.Error) as exc:
+        print(f"cannot read WAV: {exc or 'incomplete header'}", file=sys.stderr)
+        return 1
+    try:
+        text = asyncio.run(local_speech.LocalTranscription(args.model).transcribe(pcm, rate))
+    except local_speech.LocalSpeechError as exc:
+        print(f"cannot transcribe: {exc}", file=sys.stderr)
+        return 1
+    except Exception as exc:
+        print(f"local transcription failed ({type(exc).__name__})", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(dict(model=args.model, duration_ms=round(len(pcm) * 500 / rate), text=text)))
+    else:
+        print(text)
+    return 0
 
 
 def cmd_speech_model(args):

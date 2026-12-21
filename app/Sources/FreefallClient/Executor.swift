@@ -85,12 +85,38 @@ public final class Executor {
     /// click now, front to back, marked when the target owns it; nil when the
     /// target is not running. Replaceable in tests.
     public lazy var windowStack: () -> [StackedWindow]? = { [unowned self] in
-        guard let name = self.targetApp, let pid = Apps.find(name)?.processIdentifier else { return nil }
+        guard self.targetApp != nil, let pid = self.sharedTargetPID() else { return nil }
         guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return []
         }
         let own = OwnWindows.snapshot()
         return Self.clickStack(info, target: pid, own: self.ownPID, ownClickThrough: own.clickThrough, ownTakingClicks: own.takingClicks)
+    }
+
+    /// Every on-screen window, front to back, marked when `pid` owns it: what
+    /// WindowView judges after `open`. Replaceable in tests.
+    public lazy var openedStack: (pid_t) -> [StackedWindow] = { [unowned self] pid in
+        guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+        let own = OwnWindows.snapshot()
+        return Self.clickStack(info, target: pid, own: self.ownPID, ownClickThrough: own.clickThrough, ownTakingClicks: own.takingClicks)
+    }
+
+    /// The normal (layer 0) windows of `pid` that are not on screen: on
+    /// another Space, minimized, or the app hidden. Replaceable in tests.
+    public lazy var offScreenWindows: (pid_t) -> [StackedWindow] = { pid in
+        guard let all = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+        return all.compactMap { w in
+            guard (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+                  (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  (w[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue != true,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { return nil }
+            return StackedWindow(x: Double(b["X"] ?? 0), y: Double(b["Y"] ?? 0), w: Double(b["Width"] ?? 0),
+                                 h: Double(b["Height"] ?? 0), isTarget: true)
+        }
     }
 
     /// The windows a HID click can land on, front to back, from
@@ -147,7 +173,12 @@ public final class Executor {
 
     func keyTarget() -> ProcessIdentity? {
         if let bound = boundTarget() { return bound }
-        return targetApp.flatMap { Apps.find($0)?.processIdentifier }.flatMap { ProcessIdentity.of($0) }
+        return targetApp.flatMap { ScreenCapturer.targetProcess($0)?.processIdentifier }.flatMap { ProcessIdentity.of($0) }
+    }
+
+    func sharedTargetPID() -> pid_t? {
+        guard let target = keyTarget(), targetAlive(target) else { return nil }
+        return target.pid
     }
 
     struct TargetLeftFront: Error {}
@@ -229,14 +260,20 @@ public final class Executor {
     // MARK: - Target resolution
 
     public func targetPID(at point: CGPoint?) -> pid_t? {
-        if let name = targetApp {
-            return Apps.find(name)?.processIdentifier
+        targetPID(at: point, waitForLaunch: true)
+    }
+
+    /// Only input may wait for a pending Background launch and consume it.
+    /// A state report runs on the main thread that updates the running app list.
+    func targetPID(at point: CGPoint?, waitForLaunch: Bool) -> pid_t? {
+        if targetApp != nil {
+            return sharedTargetPID()
         }
         if let p = point, let pid = Apps.pidAt(p, excluding: [ownPID]) { return pid }
         if let path = launchingPath {
             // A Background `open` of an app still launching: its keys wait for
             // it, and never go to the app used before or the one in front.
-            guard let pid = waitRunning(path) else { return nil }
+            guard waitForLaunch, let pid = waitRunning(path) else { return nil }
             launchingPath = nil
             lastPID = pid
             return pid
@@ -276,7 +313,7 @@ public final class Executor {
         if cmd.element != nil {  // only executeElement acts on table ids
             return ExecOutcome(ok: false, error: "bad_command: element commands need an element table", via: "none")
         }
-        if case .open(let name) = cmd { return open(name) }
+        if case .open(let name) = cmd { return open(name, mapping: mapping) }
         // The picture travels with the wire command; the session calls copyPicture.
         if case .copyRegion = cmd { return copyPicture(nil) }
         var planHeld = held
@@ -458,6 +495,8 @@ public final class Executor {
             }
         case .press(let keys) where keys.count == 1:
             if let out = axPress(keys[0], app: app, planned: planned) { return out }
+        case .press(let keys):
+            if let out = axMenuShortcut(keys, app: app, planned: planned) { return out }
         default:
             break
         }
@@ -687,6 +726,32 @@ public final class Executor {
         return ExecOutcome(ok: true, via: "ax-confirm", postedAt: t, observed: f.summary, planned: planned)
     }
 
+    /// A shortcut that is also a menu item (cmd+shift+n in Chrome is File >
+    /// New Incognito Window): press that item through Accessibility. Apps
+    /// ignore key equivalents posted to a process that is not frontmost, so
+    /// the keys alone would be reported sent and do nothing.
+    func axMenuShortcut(_ keys: [String], app: AXNode, planned: [OSEvent]) -> ExecOutcome? {
+        let modifierNames: Set<String> = ["cmd", "shift", "option", "control"]
+        let mods = Set(keys.filter { modifierNames.contains($0) })
+        let rest = keys.filter { !modifierNames.contains($0) }
+        guard mods.contains("cmd"), rest.count == 1, rest[0].count == 1 else { return nil }
+        let want = rest[0].uppercased()
+        // AXMenuItemCmdModifiers: shift 1, option 2, control 4 (cmd implied).
+        var mask = 0
+        if mods.contains("shift") { mask |= 1 }
+        if mods.contains("option") { mask |= 2 }
+        if mods.contains("control") { mask |= 4 }
+        guard let bar = app.node(kAXMenuBarAttribute) else { return nil }
+        let hit = bar.first(maxNodes: 8000) { n in
+            n.role == "AXMenuItem" && n.enabled
+                && n.string("AXMenuItemCmdChar")?.uppercased() == want
+                && (n.attr("AXMenuItemCmdModifiers") as? Int) == mask
+        }
+        let t = clock.now()
+        guard let item = hit, item.perform(kAXPressAction) else { return nil }
+        return ExecOutcome(ok: true, via: "ax-menu", postedAt: t, observed: ["menu_item": item.title], planned: planned)
+    }
+
     // MARK: - open "name"
 
     /// Name -> app or folder on this Mac (OpenTarget), else a running app by
@@ -747,7 +812,6 @@ public final class Executor {
     /// Set by the session. Missing capture identity must never select a default browser.
     public var targetBrowser: () -> URL? = { nil }
     public var defaultHandler: (URL) -> URL? = { NSWorkspace.shared.urlForApplication(toOpen: $0) }
-
     /// With a target app, `open` may only bring that app forward.
     func isTargetApp(_ path: String) -> Bool {
         guard let t = targetApp?.lowercased() else { return true }
@@ -761,7 +825,7 @@ public final class Executor {
     /// Background opens without bringing anything forward; drive brings it
     /// forward. A session with a target app opens only that app. Drive
     /// reports only the opened app's display name for verification.
-    func open(_ name: String) -> ExecOutcome {
+    func open(_ name: String, mapping: Mapping? = nil) -> ExecOutcome {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
         // execute() refuses this first in Guide; kept here too so no path opens an app.
         if mode == .guide { return fail(Self.guideRefusal) }
@@ -832,6 +896,16 @@ public final class Executor {
            let app = NSRunningApplication(processIdentifier: pid), app.bundleURL?.path == path {
             observed["opened_app"] = app.localizedName
         }
+        // Can the frames show it? Background leaves windows where they are,
+        // so behind another window or on another display it never appears
+        // (#1051). Drive brings it forward after this returns: only the
+        // display is settled now.
+        if case .app(let path) = target, let m = mapping, let pid = runningPID(path),
+           let view = WindowView.of(stack: openedStack(pid), offScreen: offScreenWindows(pid),
+                                    area: (m.display.x, m.display.y, m.display.widthPt, m.display.heightPt)),
+           mode == .background || view == .otherDisplay {
+            observed["window"] = view.rawValue
+        }
         return ExecOutcome(ok: true, via: "workspace", postedAt: t, observed: observed)
     }
 
@@ -866,7 +940,13 @@ public final class Executor {
     /// The running process for an app bundle path. Replaceable in tests.
     public var runningPID: (String) -> pid_t? = { path in
         let url = URL(fileURLWithPath: path).standardizedFileURL
-        return NSWorkspace.shared.runningApplications.first { $0.bundleURL?.standardizedFileURL == url }?.processIdentifier
+        let apps = NSWorkspace.shared.runningApplications
+        if let app = apps.first(where: { $0.bundleURL?.standardizedFileURL == url }) { return app.processIdentifier }
+        // System apps such as Safari run from a cryptex path
+        // (/System/Volumes/Preboot/Cryptexes/...), not the /Applications path
+        // `open` resolves: match the bundle identifier instead.
+        guard let id = Bundle(url: url)?.bundleIdentifier else { return nil }
+        return apps.first(where: { $0.bundleIdentifier == id })?.processIdentifier
     }
 
     /// The app a Background `open` launched that was not in the running list
@@ -889,7 +969,7 @@ public final class Executor {
 
     /// Act on an element of an `ax.elements` table. Refuses an element that
     /// is not in the target app (`off_target_element`) and one whose role,
-    /// name or frame changed since the table was sent (`stale_target`).
+    /// name, frame or dialog changed since the table was sent (`stale_target`).
     /// Dry-run only re-reads it. Otherwise the AX action comes first; when the
     /// element has none, the command falls back to a click or typed keys at
     /// the element (the same path, and checks, as pixel commands).
@@ -898,7 +978,7 @@ public final class Executor {
     /// refuse with `ax_focus_failed` instead, so the brain checks the line
     /// the normal way before it is sent again.
     public func executeElement(_ cmd: Command, node: AXNode, expected: ElementSnapshot, mapping: Mapping?,
-                               axOnly: Bool = false) -> ExecOutcome {
+                               axOnly: Bool = false, isCurrent: () -> Bool = { true }) -> ExecOutcome {
         injected.begin()
         defer { injected.end() }
         let selection = selectedAll
@@ -907,11 +987,38 @@ public final class Executor {
             ExecOutcome(ok: false, error: why, via: "none", observed: detail.map { ["detail": $0] } ?? [:])
         }
         if mode == .guide && !cmd.isGuideSafe { return fail(Self.guideRefusal) }
-        guard let name = targetApp, let pid = Apps.find(name)?.processIdentifier else { return fail("no_target_app") }
+        // Whole screen (no target app): the app the element was read from, while it still runs.
+        let pid: pid_t
+        if targetApp != nil {
+            guard let p = sharedTargetPID() else { return fail("no_target_app") }
+            pid = p
+        } else {
+            guard NSRunningApplication(processIdentifier: expected.pid) != nil else { return fail("no_target_app") }
+            pid = expected.pid
+        }
         guard expected.pid == pid, node.pid == pid else { return fail("off_target_element") }
+        // A button can keep its name and position while the question changes.
+        var dialogMatches = true
+        if let text = expected.dialog {
+            guard !node.isSecure else { return fail("stale_target") }
+            let now = withoutActuallyEscaping(isCurrent) { current in
+                ElementContext.currentDialogText(from: node.parent, mayRead: { current() && $0.pid == pid },
+                                                 mayReadText: { _ in current() })
+            }
+            dialogMatches = now.map { ElementContext.sameDialog(text, $0) } ?? false
+        }
         let now = ElementReader.snapshot(node)
         if let why = ElementCheck.changed(expected, now) { return fail("stale_target", why) }
         guard let now else { return fail("stale_target", "element gone") }
+        guard isCurrent() else { return fail("stale_target") }
+        if !cmd.isShow {
+            if case .focusElement = cmd {} else if !now.enabled { return fail("element_disabled") }
+            if mode != .dryRun && !held.isEmpty && lastPID != pid {
+                releaseAll()
+                return fail("target_changed")
+            }
+        }
+        guard dialogMatches else { return fail("stale_target", "dialog changed") }
         let center = now.center.map { CGPoint(x: $0.x, y: $0.y) }
         if cmd.isShow {
             // Re-read and checked like any element line; then only shown.
@@ -919,13 +1026,8 @@ public final class Executor {
             if now.frame.count == 4 { out.area = CGRect(x: now.frame[0], y: now.frame[1], width: now.frame[2], height: now.frame[3]) }
             return out
         }
-        if case .focusElement = cmd {} else if !now.enabled { return fail("element_disabled") }
         if mode == .dryRun {
             return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: node.summary, cursor: center)
-        }
-        if !held.isEmpty && lastPID != pid {
-            releaseAll()
-            return fail("target_changed")
         }
         lastPID = pid
         let app = AXNode.application(pid: pid)
