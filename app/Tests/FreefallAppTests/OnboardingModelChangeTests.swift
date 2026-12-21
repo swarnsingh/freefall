@@ -123,6 +123,23 @@ import Testing
     #expect(relaunched.model == "my-openai-compatible-model")
 }
 
+@MainActor
+@Test func switchingKeepsTheModelFromBeforeProviderSettingsWereStored() {
+    let suite = "ai.freefall.app.legacy-provider-model-tests"
+    guard let store = UserDefaults(suiteName: suite) else { return }
+    store.removePersistentDomain(forName: suite)
+    defer { store.removePersistentDomain(forName: suite) }
+    store.set("custom-legacy-model", forKey: "model")
+    // Older installs saved their model but did not save the implicit provider.
+    store.set("background", forKey: "mode")
+    let state = AppState(store: store)
+    #expect(state.provider == "OpenAI")
+    #expect(state.model == "custom-legacy-model")
+    state.selectProvider("Anthropic")
+    state.selectProvider("OpenAI")
+    #expect(state.model == "custom-legacy-model")
+}
+
 @Test func demoLineDoesNotPromiseNothingLeavesTheMac() {
     #expect(OnboardingView.demoLine.hasPrefix("Demo runs on this Mac and never acts."))
     #expect(!OnboardingView.demoLine.contains("Nothing leaves"))

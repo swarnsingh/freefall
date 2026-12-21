@@ -936,8 +936,10 @@ final class AppState: ObservableObject {
     /// versions and brain launch code.
     func selectProvider(_ name: String) {
         guard provider != name else { return }
+        var models = defaults.dictionary(forKey: "providerModels") as? [String: String] ?? [:]
+        models[provider] = model
+        defaults.set(models, forKey: "providerModels")
         provider = name
-        let models = defaults.dictionary(forKey: "providerModels") as? [String: String] ?? [:]
         model = models[name] ?? ModelChoice.preselectedModel(provider: name)
     }
 
