@@ -369,6 +369,22 @@ def _quoted(s: str) -> str | None:
     return None
 
 
+_SIDE = {"left": "left", "right": "right", "above": "above", "over": "above", "top": "above", "upper": "above",
+         "below": "below", "under": "below", "bottom": "below", "lower": "below", "beneath": "below"}
+# "switch to the window left of Safari", "go to the app to the right of Claude",
+# "switch to the window above Notes", "switch to the window on the left",
+# "go to the left window".
+_SPATIAL = re.compile(
+    r"^(?:switch|go|jump|move|change)\s+(?:back\s+)?(?:to|over to)\s+(?:the\s+)?"
+    r"(?:"
+    r"(?:window|app|application)\s+(?:(?:on|to)\s+the\s+)?(?P<side>left|right)(?:\s+(?:side\s+)?of\s+(?P<ref>.{1,40}))?"
+    r"|(?:window|app|application)\s+(?P<side2>above|over|below|under|beneath)\s+(?P<ref2>.{1,40})"
+    r"|(?P<side3>left|right|top|bottom|upper|lower)\s+(?:window|app|application)"
+    r")\s*$",
+    re.I,
+)
+
+
 def match(
     text: str,
     *,
@@ -377,8 +393,12 @@ def match(
     platform: str | None = None,
     app: str | None = None,
     background: bool = False,
+    windows=None,
 ) -> Intent | None:
     """The instant command `text` asks for, or None (send it to the model).
+
+    `windows`: a callable giving the on-screen windows (freefall.windows),
+    for "switch to the window left of Safari"; None: those go to the model.
 
     `last_scroll` is (time, dx, dy) of the last scroll that ran in this
     session; "again" and "a little more" match only within 15 s of it.
@@ -452,6 +472,22 @@ def match(
         if w := _WINDOW_PHRASE.match(s):
             key = re.sub(r"\s+", " ", w["what"].lower()).replace("fullscreen", "full screen")
             return Intent("press", keys=_MAC_WINDOW_KEYS[key])
+        # "switch to the window left of Safari", "go to the window on the right".
+        if not background and windows is not None and (sp := _SPATIAL.match(s)):
+            side = _SIDE[(sp["side"] or sp["side2"] or sp["side3"]).lower()]
+            ref = sp["ref"] or sp["ref2"]
+            if ref is not None:
+                ref = re.sub(r"^(?:the|my)\s+", "", ref.strip(), flags=re.I)
+                ref = re.sub(r"\s+(?:window|app|application)$", "", ref, flags=re.I).strip()
+                if ref.lower() in ("this", "this one", "it", "current", "the current one", "this window", ""):
+                    ref = None
+            try:
+                from . import windows as _w
+
+                found = _w.neighbour(windows(), ref, side)
+            except Exception:
+                found = None
+            return Intent("open", text=found) if found and _OPEN_NAME.match(found) else None
         # "switch to Notes", "go to YouTube": an installed app or a known site
         # only, so "go to the next page" still goes to the model.
         # Background mode never brings an app forward: there a switch is the planner's.

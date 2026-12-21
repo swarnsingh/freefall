@@ -1424,7 +1424,7 @@ class Session:
             app = self.target_app or (front if isinstance(front, str) else None)
             intent = instant.match(
                 text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app,
-                background=(mode or self.mode) == "background",
+                background=(mode or self.mode) == "background", windows=self.window_lister(),
             )
             if intent is None and user and self.private_capture and (mode or self.mode) != "guide":
                 frame = self.ring.newest()
@@ -1705,6 +1705,26 @@ class Session:
         self.current = t.id
         self.job = asyncio.create_task(self.run_instant(t, intent, decider))
         return self.describe(t)
+
+    def same_mac(self):
+        """The client runs on this Mac (loopback): the brain's own screen is its screen."""
+        peer = getattr(self.ws, "remote_address", None)
+        return (
+            sys.platform == "darwin"
+            and resolve_platform(self.platform) == "macos"
+            and isinstance(peer, tuple)
+            and bool(peer)
+            and peer[0] in ("127.0.0.1", "::1")
+        )
+
+    def window_lister(self):
+        """freefall.windows.on_screen for spoken spatial switches, or None
+        when the client's screen is not this Mac's."""
+        if not self.same_mac():
+            return None
+        from .. import windows
+
+        return windows.on_screen
 
     def live_pointer(self):
         """Sample at the end of speech, before STT. Client state can be
