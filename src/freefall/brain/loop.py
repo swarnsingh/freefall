@@ -66,6 +66,11 @@ from .prompt import build_context, system_prompt
 from .stream_guard import StreamGuard
 
 
+# After a command ran, a planner that goes quiet ends the reply: the command is
+# never replayed; the turn reports what ran and the next screenshot is read.
+POST_COMMAND_IDLE_S = 30.0
+
+
 class PlannerStalled(RuntimeError):
     """No complete command reached the dispatcher before the deadline."""
 
@@ -2131,7 +2136,21 @@ class Brain:
             deadline = asyncio.get_running_loop().time() + budget if budget else None
             while True:
                 try:
-                    if deadline is not None and not n_cmds:
+                    if n_cmds:
+                        idle = asyncio.timeout(POST_COMMAND_IDLE_S)
+                        try:
+                            async with idle:
+                                chunk = await anext(stream)
+                        except TimeoutError:
+                            if not idle.expired():
+                                raise  # the provider's own failure, not our quiet
+                            self.print("planner went quiet after a step; stopping this reply")
+                            self._log("stream_stalled", turn=turn, commands=n_cmds)
+                            self.feedback.append(
+                                "The planner stopped answering after a step ran. Look at the new screenshot and plan from there."
+                            )
+                            return
+                    elif deadline is not None and not n_cmds:
                         timer = asyncio.timeout_at(deadline)
                         try:
                             async with timer:

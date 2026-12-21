@@ -274,3 +274,28 @@ def test_provider_failure_after_dispatch_is_never_replayed():
     provider.stream = stream
     result = asyncio.run(brain.run("click Search"))
     assert result.status == "error" and len(attempts) == _clicks(backend) == 1
+
+
+def test_planner_that_goes_quiet_after_a_command_ends_the_reply(monkeypatch):
+    """PR #1: a stream that stalls after a dispatched command must not hold the
+    turn forever, and the command is not replayed."""
+    import freefall.brain.loop as loop
+
+    monkeypatch.setattr(loop, "POST_COMMAND_IDLE_S", 0.05)
+    brain, provider, backend, _ = make("", max_turns=1)
+    provider.first_command_timeout_s = 0.02
+    attempts = []
+
+    async def stream(*args, **kwargs):
+        attempts.append(True)
+        yield "click 70 30\n"
+        await asyncio.Future()  # then silence
+
+    provider.stream = stream
+
+    async def run():
+        async with asyncio.timeout(5):
+            return await brain.run("click Search")
+
+    asyncio.run(run())
+    assert len(attempts) == 1 and _clicks(backend) == 1
