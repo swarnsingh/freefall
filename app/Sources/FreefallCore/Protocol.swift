@@ -354,8 +354,13 @@ public struct AXElements: Codable, Equatable, Sendable {
     public var truncated: Bool?
     public var unchanged: Bool?
     public var app: String?  // whole screen only: the app the table was read from
+    /// Why the read is incomplete, when it is: "node_budget" (the walk
+    /// stopped at its node cap, so more may exist), "no_windows" (the app
+    /// exposed no window to read), "no_access" (Accessibility not granted).
+    public var scan: String?
     public init(table: String, frameSeq: UInt32, frame: [Int], elements: [AXElementInfo]?, truncated: Bool? = nil, unchanged: Bool? = nil,
-                app: String? = nil) {
+                app: String? = nil, scan: String? = nil) {
+        self.scan = scan
         self.table = table
         frame_seq = frameSeq
         self.frame = frame

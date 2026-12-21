@@ -597,3 +597,50 @@ def test_whole_screen_table_names_its_app_and_says_when_it_is_behind():
     front = build_context(**common, frontmost="Calculator")
     assert 'Elements of "Calculator"' in front and "Do not open" not in front
     assert parse_table({"table": "t2", "frame_seq": 1, "frame": [10, 10], "elements": []}).app == ""
+
+
+# Missing control vs. unread part of the app (OsmoDive #19's idea).
+
+
+def _scan_table(scan=None, elements=None, truncated=None):
+    data = {"table": "t9", "frame_seq": 3, "frame": [400, 300],
+            "elements": elements if elements is not None else [dict(n=1, role="AXButton", title="OK", x=10, y=10, w=40, h=20)]}
+    if scan is not None:
+        data["scan"] = scan
+    if truncated:
+        data["truncated"] = True
+    return parse_table(data)
+
+
+def test_the_scan_reason_is_kept_only_when_known():
+    assert _scan_table("node_budget").scan == "node_budget"
+    assert _scan_table("no_windows", elements=[]).scan == "no_windows"
+    assert _scan_table().scan == ""
+    assert _scan_table("<script>").scan == "" and _scan_table(7).scan == ""
+
+
+def _header(table, source=True):
+    from freefall.brain.prompt import build_context
+    from freefall.types import Frame
+
+    ctx = build_context(
+        task="t", frame=Frame(jpeg=b"x", width=400, height=300, t=0.0), turn=1, max_turns=5, held="none",
+        confirmed=[], feedback=[], tasks_summary="", notes=[], transcript=[], cursor_px=None, hints=[],
+        dry_run=False, space="px", elements=table.lines("px") if table else None,
+        elements_truncated=bool(table and table.truncated),
+        elements_scan=(table.scan or ("" if len(table) else "empty")) if table is not None else None,
+        elements_app=table.app if table is not None else "", frontmost="", elements_source=source,
+    )
+    return ctx
+
+
+def test_the_planner_hears_whether_a_missing_control_was_read_at_all():
+    assert "INCOMPLETE" in _header(_scan_table("node_budget"))
+    plain = _header(_scan_table())
+    assert "INCOMPLETE" not in plain and "more not listed" not in plain and "No elements" not in plain
+    assert "more not listed" in _header(_scan_table(truncated=True))
+    assert "not a sign the control is gone" in _header(_scan_table("no_windows", elements=[]))
+    assert "not a sign the control is gone" in _header(_scan_table(elements=[]))
+    assert "no Accessibility permission" in _header(_scan_table("no_access", elements=[]))
+    # A session that never sends tables keeps its own note.
+    assert "No accessibility element table this session" in _header(None, source=False)

@@ -326,6 +326,7 @@ def build_context(
     space: str = "pixels",
     elements: list[str] | None = None,
     elements_truncated: bool = False,
+    elements_scan: str | None = None,
     elements_app: str = "",
     frontmost: str | None = None,
     elements_source: bool = True,
@@ -366,7 +367,13 @@ def build_context(
         lines.append(f"Cursor at: {cx} {cy}")
     if elements:
         where = "0-1000 grid" if grid else "px"
-        more = ", more not listed" if elements_truncated else ""
+        # Missing from the list vs not read: the model should not hunt the
+        # list (or give up) for a control the walk never reached.
+        if elements_scan == "node_budget":
+            more = (", INCOMPLETE: the app is large and the read stopped early, so a control missing here may "
+                    "still be on screen: find it in the screenshot")
+        else:
+            more = ", more not listed" if elements_truncated else ""
         # Whole screen: which app the elements belong to, and whether it is behind others.
         app = plain_note(elements_app) if elements_app else ""
         of = f" of {quote_app(app)}" if app else ""
@@ -378,6 +385,18 @@ def build_context(
                 "screenshot may not show it. The elements above are its live controls: act with press/type/focus #N "
                 f"and read results from their values. Do not open {quote_app(app)} again."
             )
+    elif elements_scan == "no_access":
+        lines.append(
+            "No elements: Freefall has no Accessibility permission, so #N commands do not work. Aim clicks by X Y "
+            "from the screenshot, and say the user can grant it in System Settings > Privacy & Security > Accessibility."
+        )
+    elif elements_scan in ("no_windows", "empty"):
+        what = quote_app(plain_note(elements_app)) if elements_app else "the app"
+        why = "shows no accessible window yet" if elements_scan == "no_windows" else "exposes no controls here"
+        lines.append(
+            f"No elements: {what} {why}. This is not a sign the control is gone: aim clicks by X Y from the "
+            "screenshot; the list may fill on a later turn."
+        )
     elif not elements_source:
         # The session can never deliver a table (the client shares no single
         # app): say so, or the model blind-clicks without a signal (#1726).

@@ -85,6 +85,12 @@ def _int(v: Any) -> int | None:
     return v if type(v) is int and -(2**31) <= v < 2**31 else None
 
 
+# AXElements.scan: why a read is incomplete. node_budget: the walk stopped at
+# its node cap (more may exist); no_windows: the app exposed no window;
+# no_access: Accessibility is not granted.
+SCAN_REASONS = ("node_budget", "no_windows", "no_access")
+
+
 @dataclass
 class ElementTable:
     table: str  # the client's id for this table; element commands carry it back
@@ -95,6 +101,7 @@ class ElementTable:
     truncated: bool = False
     t: float = field(default_factory=time.monotonic)
     app: str = ""  # whole screen only: the app the client read the table from
+    scan: str = ""  # why the client's read was incomplete (SCAN_REASONS), "" when it was not
 
     def get(self, n: int) -> dict | None:
         return self.elements.get(n)
@@ -187,7 +194,10 @@ def parse_table(data: dict) -> ElementTable:
             break
     capped = len(out) >= MAX_ELEMENTS and len(els) > len(out)
     app = _clean_text(data.get("app")) or ""
-    return ElementTable(table, seq, w, h, out, truncated=data.get("truncated") is True or capped, app=app[:80])
+    scan = data.get("scan") if data.get("scan") in SCAN_REASONS else ""
+    return ElementTable(
+        table, seq, w, h, out, truncated=data.get("truncated") is True or capped, app=app[:80], scan=scan
+    )
 
 
 class ElementStore:

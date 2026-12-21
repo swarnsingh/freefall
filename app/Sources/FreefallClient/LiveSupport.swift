@@ -52,16 +52,19 @@ public enum AXSearch {
 
     /// The walk behind `elements` and the element table (`ElementReader`):
     /// each listed element with its AX handle.
-    static func collect(of a: NSRunningApplication?, mapping: Mapping?, limit: Int, maxNodes: Int) -> (String?, [(AXNode, AXElementInfo)]) {
+    static func collect(of a: NSRunningApplication?, mapping: Mapping?, limit: Int, maxNodes: Int,
+                        scan: ((String) -> Void)? = nil) -> (String?, [(AXNode, AXElementInfo)]) {
         guard let a, let m = mapping else { return (nil, []) }
         let root = AXNode.application(pid: a.processIdentifier)
         let windows = root.allWindows
+        if windows.isEmpty { scan?(AXIsProcessTrusted() ? "no_windows" : "no_access") }
         let transient = transientRoots(root, windows: windows).map {
             (node: $0.node, layer: $0.layer, dialog: ElementContext.inheritedDialogText($0.node))
         }
         let found = collect(roots: windows, transient: transient, mapping: m, limit: limit, maxNodes: maxNodes,
                             read: { $0.attributes($1) }, children: { $0.children },
-                            isSame: { CFEqual($0.element, $1.element) })
+                            isSame: { CFEqual($0.element, $1.element) },
+                            budgetHit: { scan?("node_budget") })
         return (a.localizedName, found)
     }
 
@@ -69,14 +72,16 @@ public enum AXSearch {
     static func collect<Node>(roots: [Node], transient: [(node: Node, layer: String, dialog: String)] = [],
                               mapping m: Mapping, limit: Int, maxNodes: Int,
                               read: (Node, [String]) -> AXAttributes, children: (Node) -> [Node],
-                              isSame: (Node, Node) -> Bool = { _, _ in false }) -> [(Node, AXElementInfo)] {
+                              isSame: (Node, Node) -> Bool = { _, _ in false },
+                              budgetHit: () -> Void = {}) -> [(Node, AXElementInfo)] {
         var out: [(Node, AXElementInfo)] = []
         // Preserve open-container priority, inherited safety context and the
         // original walk caps. An open container is not walked twice.
         var stack: [(Node, String, String, String?, Bool)] = roots.map { ($0, "", "", nil, false) }
         stack += transient.reversed().map { ($0.node, "", $0.dialog, $0.layer, true) }
         var seen = 0
-        while let (n, ancestor, dialog, inherited, isRoot) = stack.popLast(), seen < maxNodes, out.count < limit {
+        // The caps come first, so the stack keeps what was never walked.
+        while seen < maxNodes, out.count < limit, let (n, ancestor, dialog, inherited, isRoot) = stack.popLast() {
             seen += 1
             if !isRoot, transient.contains(where: { isSame($0.node, n) }) { continue }
             let identity = read(n, [kAXRoleAttribute, kAXSubroleAttribute])
@@ -115,6 +120,9 @@ public enum AXSearch {
                 stack.append(contentsOf: children(n).reversed().map { ($0, childAncestor, childDialog, layer, false) })
             }
         }
+        // Out of nodes with more left to walk (not out of room in the table,
+        // which the caller reports as truncated): a missing control may be unread.
+        if seen >= maxNodes, out.count < limit, !stack.isEmpty { budgetHit() }
         return out
     }
 

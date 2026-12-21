@@ -1997,6 +1997,8 @@ class Brain:
             space=self.space,
             elements=table.lines(self.space) if table else None,
             elements_truncated=bool(table and table.truncated),
+            # An empty table is falsy: still say why it is empty.
+            elements_scan=(table.scan or ("" if len(table) else "empty")) if table is not None else None,
             elements_app=table.app if table else "",
             frontmost=front,
             elements_source=self.elements is not None,

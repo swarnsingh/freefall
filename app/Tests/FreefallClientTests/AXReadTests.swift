@@ -160,6 +160,32 @@ import Testing
         #expect(Tree().collect([a, b], maxNodes: 0).isEmpty)
     }
 
+    /// A walk that ran out of nodes says so; one that filled the table, or
+    /// read everything, does not (missing control vs. unread part of the app).
+    @Test func runningOutOfNodesIsReportedButAFullTableOrACompleteWalkIsNot() {
+        let a = Node("a", role: "AXWindow"), b = Node("b", role: "AXWindow")
+        a.children = [Node("a1", title: "A1"), Node("a2", title: "A2")]
+        b.children = [Node("b1", title: "B1"), Node("b2", title: "B2")]
+        let t = Tree()
+        func hit(limit: Int = 300, maxNodes: Int = 4000) -> Bool {
+            var stopped = false
+            _ = AXSearch.collect(roots: [a, b], mapping: t.mapping, limit: limit, maxNodes: maxNodes,
+                                 read: t.read, children: t.children, budgetHit: { stopped = true })
+            return stopped
+        }
+        #expect(hit(maxNodes: 3))  // a, a1, a2 still to walk
+        #expect(!hit())  // everything read
+        #expect(!hit(maxNodes: 6))  // exactly enough: nothing left
+        #expect(!hit(limit: 1, maxNodes: 3))  // the table filled first: that is truncation, not this
+    }
+
+    @Test func theScanReasonTravelsOnTheWireOnlyWhenSet() throws {
+        let plain = try JSONEncoder().encode(AXElements(table: "t1", frameSeq: 1, frame: [10, 10], elements: []))
+        #expect(!String(decoding: plain, as: UTF8.self).contains("scan"))
+        let partial = try JSONEncoder().encode(AXElements(table: "t1", frameSeq: 1, frame: [10, 10], elements: [], scan: "node_budget"))
+        #expect(String(decoding: partial, as: UTF8.self).contains("\"scan\":\"node_budget\""))
+    }
+
     @Test func transientPriorityDeduplicationAndInheritedContextArePreserved() throws {
         let window = Node("window", role: "AXWindow")
         let behind = Node("behind", title: "Covered")
