@@ -2289,7 +2289,18 @@ class SafetyGate:
             # A terminal, a chat box or an app that is not known to be an
             # editor still asks. The text rules above already ran.
             v = None
-        if v is None and self.needs_risk_check(cmd, held):
+        # Backspace or Delete with the caret in an ordinary document or editor text area removes
+        # the selected text or one character: that is editing, not "delete" the destructive action
+        # (live run: the offline checker scored a plain Delete key 1.00 and the task stopped).
+        text_edit = (
+            v is None
+            and cmd.verb == "press"
+            and {str(k).casefold() for k in cmd.args.get("keys", ())} in ({"delete"}, {"backspace"})
+            and bool(focus)
+            and all(editor_text_area(el, app) for el in focus)
+            and not self.held_keys(held)
+        )
+        if v is None and not text_edit and self.needs_risk_check(cmd, held):
             why = self.fast_allow(cmd, held) if allow_fast else None
             if why is not None and not editor_multiline:
                 return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True)

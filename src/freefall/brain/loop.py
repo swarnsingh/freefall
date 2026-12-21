@@ -171,6 +171,32 @@ BACKGROUND_OPENED = (
 TEXT_ROLES = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"}
 
 
+SELECT_ALL = ({"cmd", "a"}, {"ctrl", "a"})
+
+# Keys that edit or move the caret inside a text field and leave focus where it is.
+_CARET_KEYS = {"left", "right", "up", "down", "home", "end", "pageup", "pagedown", "backspace", "delete"}
+_CLIPBOARD_EDIT = {"a", "c", "x", "z"}  # with Cmd or Ctrl: select all, copy, cut, undo
+
+
+def stays_in_field(cmd: Command) -> bool:
+    """A `press` that only moves the caret or edits text in the field that has focus (arrows,
+    Home, End, Cmd+arrows, Backspace, Cmd+A, Cmd+C): focus stays on that field. Return, Tab,
+    Escape, Space and other shortcuts are not here, since they can submit, move or close.
+    Live finding: after Cmd+End and Home the next multi-line type asked 'multiline text presses
+    Return', although the caret never left the text area."""
+    if cmd.verb != "press":
+        return False
+    keys = {str(k).casefold() for k in cmd.args["keys"]}
+    mods = keys & {"cmd", "ctrl", "option", "alt", "shift"}
+    rest = keys - mods
+    if len(rest) != 1:
+        return False
+    key = next(iter(rest))
+    if key in _CARET_KEYS:
+        return True
+    return key in _CLIPBOARD_EDIT and bool(mods & {"cmd", "ctrl"}) and not mods & {"option", "alt"}
+
+
 def moves_focus(cmd: Command) -> bool:
     """A line after which keyboard focus may be somewhere else: the client's
     last focus report no longer counts until a newer one arrives."""
@@ -181,6 +207,11 @@ def moves_focus(cmd: Command) -> bool:
         # Any key but a lone modifier: arrows, Escape, letters with a held
         # Cmd (a shortcut may open a window) all may move focus.
         return a.get("key") == "all" or a.get("key") not in MODIFIER_KEYS
+    # Select all stays in the focused field: "replace everything with ..." is
+    # Cmd+A then type, and the type must still know it lands in the editor
+    # (live run: it asked "multiline text presses Return" after Cmd+A).
+    if v == "press" and {k.casefold() for k in a["keys"]} in SELECT_ALL:
+        return False
     # Every press but plain modifiers: arrows move through a list or a
     # dialog's buttons, Escape closes a sheet, Cmd+N opens a window.
     return v == "press" and not set(a["keys"]) <= MODIFIER_KEYS
@@ -1050,6 +1081,8 @@ class Brain:
                 self._focus = a.get("element")
             elif v == "type":
                 pass  # typing stays in the focused element
+            elif stays_in_field(cmd) and focus_before and focus_before.get("role") in TEXT_ROLES:
+                pass  # caret keys and select-all keep the text field focused
             elif v in ("el_press", "click", "double") or focus_key:
                 # A text field keeps focus once clicked; a button may open a
                 # dialog whose default button takes it.
