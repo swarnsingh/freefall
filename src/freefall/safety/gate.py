@@ -1840,6 +1840,8 @@ class Verdict:
     # The clipboard text the paste check read, when this verdict waits on the
     # user: the paste only runs if it is still what is on the clipboard then.
     checked: str | None = None
+    # This assessment saw only ordinary editor text areas and no held keys.
+    editor_multiline: bool = False
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -2255,10 +2257,13 @@ class SafetyGate:
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
-        if (
+        focus = self._elements(cmd, targets)
+        editor_multiline = (
             v is not None and v.reason == MULTILINE_REASON and cmd.verb in TEXT_VERBS and self.platform == "macos"
-            and any(editor_text_area(el, app) for el in self._elements(cmd, targets))
-        ):
+            and bool(focus) and all(editor_text_area(el, app) for el in focus)
+            and not self.held_keys(held) and leaves_field_at(cmd.args["text"]) < 0
+        )
+        if editor_multiline:
             # Lines typed into a document or code editor (TextEdit, Notes, an
             # editor's own text area): Return only starts a new line there.
             # A terminal, a chat box or an app that is not known to be an
@@ -2266,7 +2271,7 @@ class SafetyGate:
             v = None
         if v is None and self.needs_risk_check(cmd, held):
             why = self.fast_allow(cmd, held) if allow_fast else None
-            if why is not None:
+            if why is not None and not editor_multiline:
                 return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True)
             score, ms, backend = await self.risk(cmd, frame, context, under, targets)
             floor = self.floor(cmd, under, targets)
@@ -2304,7 +2309,9 @@ class SafetyGate:
                 v = Verdict("confirm", floor, score, ms, backend)
             else:
                 v = Verdict("allow", "", score, ms, backend)
-        return v or Verdict("allow")
+        v = v or Verdict("allow")
+        v.editor_multiline = editor_multiline and v.action == "allow"
+        return v
 
     async def check(self, cmd: Command, frame: Frame | None = None, context: str = "") -> Verdict:
         return await self.finalize(cmd, await self.assess(cmd, frame, context))
@@ -2318,7 +2325,13 @@ class SafetyGate:
         # only quit and close shortcuts ask; deny rules still hold.
         if v.action == "allow":
             again = self.rule_check(cmd)
-            if again is not None and again.action != "allow":
+            # The same newline rule was already checked against editor focus
+            # in assess(). Withdraw the exception if earlier input held keys.
+            editor_multiline = v.editor_multiline and not self.held_keys()
+            if (
+                again is not None and again.action != "allow"
+                and not (again.reason == MULTILINE_REASON and editor_multiline)
+            ):
                 v = Verdict(again.action, again.reason, v.risk, v.decision_ms, v.backend)
         line = self.line_check(cmd)
         if line is not None and v.action != "deny" and (line.action == "deny" or v.action == "allow"):

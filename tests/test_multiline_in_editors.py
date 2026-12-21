@@ -32,6 +32,35 @@ def test_textedit_text_area_takes_lines_without_asking():
     assert v.action == "allow"
 
 
+@pytest.mark.parametrize("held_after_assessment", [False, True])
+def test_editor_exception_survives_finalization_only_without_held_keys(held_after_assessment):
+    async def run():
+        prompted = []
+
+        async def refuse(cmd, verdict):
+            prompted.append(verdict.reason)
+            return False
+
+        gate = SafetyGate(FakeDecider({"risk": 0}), platform="macos", live=True, confirm=refuse)
+        v = await gate.assess(CMD, targets=[{"role": "AXTextArea"}], app="com.apple.TextEdit")
+        assert v.action == "allow"
+        if held_after_assessment:
+            gate.held.add("cmd")
+        # The macOS wire gate applies the ordered check before base finalize.
+        v = await gate.finalize(CMD, gate.ordered_verdict(CMD, v))
+        assert v.action == ("deny" if held_after_assessment else "allow")
+        assert prompted == ([MULTILINE_REASON] if held_after_assessment else [])
+
+    asyncio.run(run())
+
+
+def test_conflicting_focus_and_field_changes_still_ask():
+    editor = {"role": "AXTextArea"}
+    chat = {"role": "AXTextArea", "title": "Message"}
+    assert assess([editor, chat], "com.apple.TextEdit").reason == MULTILINE_REASON
+    assert assess([editor], "com.apple.TextEdit", text="word\t\nnext").reason == MULTILINE_REASON
+
+
 def test_notes_document_takes_lines_without_asking():
     assert assess([{"role": "AXTextArea", "title": "Note"}], "com.apple.notes").action == "allow"
 
