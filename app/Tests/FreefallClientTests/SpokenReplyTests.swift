@@ -12,10 +12,21 @@ import Testing
 
     /// Writes audio buffers without playing them. A voice that fails to
     /// report completion fails this test instead of hanging the entire suite.
+    /// AVSpeechSynthesizer.write does not always send a final empty buffer
+    /// (macOS 26 ends with a 1-frame buffer), so the end of the render is the
+    /// delegate's didFinish, or an empty buffer where the OS still sends one.
+    final class Finisher: NSObject, AVSpeechSynthesizerDelegate {
+        let onEnd: () -> Void
+        init(_ onEnd: @escaping () -> Void) { self.onEnd = onEnd }
+        func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) { onEnd() }
+        func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) { onEnd() }
+    }
+
     @MainActor
     static func render(_ u: AVSpeechUtterance, to path: String?) async -> (frames: Int, rate: Double, peak: Float)? {
         typealias Rendered = (frames: Int, rate: Double, peak: Float)
         let synth = AVSpeechSynthesizer()
+        var finisherKeeper: Finisher?
         let rendered = await withCheckedContinuation { (done: CheckedContinuation<Rendered?, Never>) in
             let lock = NSLock()
             var finished = false
@@ -30,6 +41,16 @@ import Testing
                 done.resume(returning: nil)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: deadline)
+            let finisher = Finisher {
+                lock.lock()
+                defer { lock.unlock() }
+                guard !finished else { return }
+                finished = true
+                deadline.cancel()
+                done.resume(returning: (frames, rate, peak))
+            }
+            synth.delegate = finisher
+            finisherKeeper = finisher
             synth.write(u) { buffer in
                 lock.lock()
                 defer { lock.unlock() }
@@ -58,7 +79,7 @@ import Testing
         }
         // Keep the synthesizer alive while suspended waiting for its callback.
         if rendered == nil { synth.stopSpeaking(at: .immediate) }
-        withExtendedLifetime(synth) {}
+        withExtendedLifetime((synth, finisherKeeper)) {}
         return rendered
     }
 
