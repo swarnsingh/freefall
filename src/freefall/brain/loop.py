@@ -52,6 +52,7 @@ from ..safety.gate import (
     CHORD_MODIFIERS,
     FOCUS_KEYS,
     MODIFIER_KEYS,
+    MULTILINE_REASON,
     SafetyGate,
     Verdict,
     leaves_field_at,
@@ -1485,7 +1486,16 @@ class Brain:
                 f"{cmd.as_written} refused: move the pointer to the start point first (move X Y), then hold mouse."
             )
         else:
-            verdict = await self._finalize(cmd, await assessment)
+            checked = await assessment
+            if checked.action == "confirm" and checked.reason == MULTILINE_REASON and cmd.verb in ("type", "el_type"):
+                # Planned before the client had reported which app keys go to
+                # (a button earlier in the turn drops it): ask again with the
+                # app as it is now, so lines typed into a document run.
+                fresh = await self.front_bundle()
+                if fresh:
+                    context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
+                    checked = await self.gate.assess(cmd, frame, context, **{**(plan or {}), "app": fresh})
+            verdict = await self._finalize(cmd, checked)
         timing.extra["verdict"] = verdict.action
         if verdict.fast:
             timing.extra["risk_backend"] = verdict.backend
