@@ -116,6 +116,10 @@ class _Spare:
 
 
 _spares: dict[str, _Spare] = {}
+# One in-flight refill per model: two calls must not both see "no spare" and
+# both spawn, which would orphan the first process.
+_refills: dict[str, asyncio.Task] = {}
+_closing = False  # set while close_all runs: a refill that lands now is ended
 _workdir: str | None = None
 
 
@@ -152,15 +156,26 @@ async def _take(binary: str, model: str) -> _Spare:
 
 def _refill(binary: str, model: str) -> None:
     """Start the next step's process now, while this one answers."""
+    pending = _refills.get(model)
+    if pending is not None and not pending.done():
+        return  # one refill at a time per model
 
     async def go():
         if model in _spares and _spares[model].alive:
             return
-        with contextlib.suppress(Exception):
-            _spares[model] = await _spawn(binary, model)
+        try:
+            spare = await _spawn(binary, model)
+        except Exception:
+            return
+        if _closing or (model in _spares and _spares[model].alive):
+            # Shut down meanwhile, or another spawn already filled the slot:
+            # this process has no owner, so it is ended here.
+            await _end(spare.proc)
+            return
+        _spares[model] = spare
 
     with contextlib.suppress(RuntimeError):
-        asyncio.get_running_loop().create_task(go())
+        _refills[model] = asyncio.get_running_loop().create_task(go())
 
 
 async def _end(proc: asyncio.subprocess.Process) -> None:
@@ -178,9 +193,20 @@ async def _end(proc: asyncio.subprocess.Process) -> None:
 
 
 async def close_all() -> None:
-    for model in list(_spares):
-        spare = _spares.pop(model)
-        await _end(spare.proc)
+    global _closing
+    _closing = True
+    try:
+        # Let refills in flight finish; they end their own process (see _refill).
+        pending = [t for t in _refills.values() if not t.done()]
+        if pending:
+            with contextlib.suppress(Exception):
+                async with asyncio.timeout(5):
+                    await asyncio.gather(*pending, return_exceptions=True)
+        for model in list(_spares):
+            spare = _spares.pop(model)
+            await _end(spare.proc)
+    finally:
+        _closing = False
 
 
 def _error_text(ev: dict) -> str:
