@@ -1394,12 +1394,13 @@ class Session:
         done = [line.rsplit(" (", 1)[0] for line in getattr(b, "confirmed", []) if line.endswith(("(ok)", "(ok, simulated)"))]
         return done, getattr(b, "in_flight", None)
 
-    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False):
+    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, split=True):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not."""
         # Anything else said after the app's own question ends that question.
         self.voice_choice = None
+        self._chain_token += 1  # a new request replaces a waiting "and then" part
         self.idle()
         self.paused_by_move = None  # a new task: the earlier pause never resumes
         self.voice_hold(False)
@@ -1443,6 +1444,17 @@ class Session:
                 intent = None
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user)
+            # "open Safari and search flights": Safari opens now, the
+            # planner does the rest when it has.
+            # Drive and Dry-run only: Background plans the whole request in
+            # one go and never brings an app forward on its own.
+            if (
+                split
+                and routine is None
+                and (mode or self.mode) in ("drive", "dry-run")
+                and (parts := instant.split_first(text, platform=self.platform, app=app)) is not None
+            ):
+                return self.start_chain(text, parts, mode, decider, user)
         self.require_key(provider or self.cfg.provider)
         # A scripted planner (fake:demo and friends) replays fixed clicks and
         # keys without looking at the screen: never let them reach a real app.
@@ -1647,6 +1659,38 @@ class Session:
         "no_change": "scrolled, but nothing on screen moved. Point at what should scroll and say it again.",
         "unchecked": "scroll sent, but no new screen frame came to check that anything moved.",
     }
+
+    _chain_token = 0
+    chain: asyncio.Task | None = None
+
+    def start_chain(self, text, parts, mode, decider, user):
+        """Run the instant first part now, then plan the whole request with
+        a note that the first part is done. A stop, a failure or any newer
+        request in between drops the rest."""
+        intent, first, rest = parts
+        self.require_key(self.cfg.provider)  # the rest needs the planner: say so before acting
+        out = self.start_instant(first, intent, mode, decider, user=user)
+        job, task_id, token = self.job, self.current, self._chain_token
+
+        async def follow():
+            try:
+                await asyncio.shield(job)
+            except BaseException:
+                return
+            if self._chain_token != token or task_id in self.stopped or self.stopping or self.guard_tripped():
+                return
+            note = (
+                f"Already done just before this plan: {first!r} (it ran as a shortcut and worked). "
+                f"Do not do it again; continue with: {rest!r}. Check the screenshot first."
+            )
+            self.draw_notes = (self.draw_notes + [note])[-4:]
+            try:
+                await self.start(text, mode, decider=decider, user=user, split=False)
+            except Exception as exc:
+                await self.emit("error", code="task", message=f"“{text[:80]}”: {error_text(exc)}"[:300])
+
+        self.chain = asyncio.create_task(follow())
+        return out
 
     def start_instant(self, text, intent, mode=None, decider=None, user=False):
         """Run an instant command as a task of its own (src/freefall/instant.py)."""

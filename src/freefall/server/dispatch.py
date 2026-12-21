@@ -553,6 +553,8 @@ class WireSink(Executor):
 OPEN_KINDS = frozenset({"app", "folder", "url", "draft"})
 
 RECOVERY_HINTS = {
+    "focus_not_text": "a new window or tab opened, but the keyboard focus is not in a text box, so nothing was "
+    "typed. Click the text box you mean (or use its #N), then type.",
     "no_target_app": 'no app is receiving input yet. Write open "App name" for the app you need, or click '
     "inside one of its windows first; system-wide shortcuts such as Spotlight do not work here.",
     "open_not_found": "no app or folder has that name on this computer. Use the exact app name, or do the job "
@@ -606,8 +608,44 @@ def spoken_question(reason: str, target: str = "") -> str:
     return q + " Say yes or no."
 
 
+# Focus roles that take no typing: text typed there goes nowhere, or presses
+# keys in a list. Text boxes, web areas and anything unknown are not here,
+# so a web editor that reports an odd role is never refused.
+NOT_TYPABLE_ROLES = frozenset(
+    "AXWindow AXApplication AXButton AXRadioButton AXCheckBox AXMenuButton AXPopUpButton AXList AXTable AXOutline "
+    "AXRow AXCell AXToolbar AXTabGroup AXSplitGroup AXImage AXLink AXMenuItem AXMenuBar AXSheet AXDialog "
+    "AXDisclosureTriangle AXSlider AXColorWell".split()
+)
+
+
+def opens_something(cmd) -> bool:
+    """A line that opens a window, tab, document or app (Cmd+N, Cmd+T,
+    Cmd+Shift+N, `open`): until the new focus is known, typing is blind."""
+    if cmd.verb == "open":
+        return True
+    keys = set(cmd.args.get("keys", ())) if cmd.verb == "press" else set()
+    return "cmd" in keys and bool(keys & {"n", "t"}) and keys <= {"cmd", "shift", "option", "n", "t"}
+
+
 class SessionBrain(Brain):
+    def focus_report_after(self, serial):
+        """The client's focus report if it was read after command `serial`
+        ran (its after_cmd), else None. {role, title}."""
+        s = self.executor.s
+        f = s.state.get("ax_focus")
+        if not isinstance(f, dict) or not (serial <= _cmd_serial(f.get("after_cmd")) <= s.serial):
+            return None
+        role, title = _clean_text(f.get("role")), _clean_text(f.get("title"))
+        return {"role": role[:64], "title": title or ""} if role else None
+
+    async def focus_after(self, serial, wait_s=FOCUS_REPORT_LAG_S + 0.6):
+        deadline = time.monotonic() + wait_s
+        while (el := self.focus_report_after(serial)) is None and time.monotonic() < deadline:
+            await asyncio.sleep(0.1)
+        return el
+
     user_instant = False
+    _opened_serial: int | None = None  # the last line that opened a window, until something typed or clicked
     recording: Recording | None = None
     _recoveries = 0
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
@@ -755,9 +793,40 @@ class SessionBrain(Brain):
         else:
             await s.emit("computer.safety.started", cmd_id=cmd_id)
         one_shot = self.user_instant and not self._releasing
+        blind = None
+        if (
+            cmd.verb == "type"
+            and self._opened_serial is not None
+            and not s.local
+            and s.mode != "guide"
+            and isinstance(s.state.get("ax_focus"), dict)  # a client that never reports focus: nothing to wait for
+        ):
+            # OsmoDive #18: after a new window, sheet or tab, find out where
+            # the keys go before typing. A clear non-text focus (the window
+            # itself, a button, a list), still so a moment later, refuses the
+            # line once, so the planner clicks the text box first. No report:
+            # type as before.
+            opened, self._opened_serial = self._opened_serial, None
+            el = await self.focus_after(opened)
+            if el is not None and el.get("role") in NOT_TYPABLE_ROLES:
+                await asyncio.sleep(0.4)  # a new window can take focus a moment after it shows
+                el = self.focus_report_after(opened)
+                if el is not None and el.get("role") in NOT_TYPABLE_ROLES:
+                    blind = el
         try:
             scripted_blocked = getattr(self.executor, "scripted", False) and not s.scripted_ok(s.mode)
-            if not s.local and not scripted_blocked and stale(self._snap(cmd), frame, s.ring.newest(), s.clock.now()):
+            if blind is not None:
+                self._not_run(cmd)
+                if assessment:
+                    assessment.cancel()
+                await self.gate.finalize(cmd, Verdict("deny", "focus is not a text box"))
+                timing.dispatched_t = s.clock.now()
+                timing.extra["error"] = "focus_not_text"
+                what = blind["role"].removeprefix("AX") + (f" {blind['title']!r}" if blind.get("title") else "")
+                self.confirmed.append(f"{cmd.as_written} (error: focus_not_text)")
+                self.feedback.append(f"{cmd.as_written} not typed: the keyboard focus is on {what[:60]}, not a text box")
+                self._finish_timing(timing)
+            elif not s.local and not scripted_blocked and stale(self._snap(cmd), frame, s.ring.newest(), s.clock.now()):
                 # Already stale before asking the user or posting: drop it and
                 # replan on a fresh frame without prompting a wasted confirm.
                 self._not_run(cmd)
@@ -772,7 +841,13 @@ class SessionBrain(Brain):
                 self.feedback.append(f"{cmd.as_written} failed: stale_target")
                 self._finish_timing(timing)
             else:
+                if opens_something(cmd):
+                    self._opened_serial = s.serial  # before it is sent: the next line may be gated meanwhile
+                elif cmd.verb in ("click", "double", "el_focus", "el_type", "el_press"):
+                    self._opened_serial = None  # the planner chose where the keys go
                 await super()._dispatch(cmd, timing, frame, assessment, plan)
+                if timing.extra.get("error") and opens_something(cmd):
+                    self._opened_serial = None
             if one_shot and timing.extra.get("error") == "stale_target" and s.fresh_after is None:
                 # A user-started instant command has no next planning turn.
                 # Mark the frame stale before notifying the client.
@@ -810,7 +885,9 @@ class SessionBrain(Brain):
                     return
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
-            elif (hint := recoverable(error, s.mode)) and self._recoveries < MAX_RECOVERIES:
+            elif (
+                hint := RECOVERY_HINTS["focus_not_text"] if error == "focus_not_text" else recoverable(error, s.mode)
+            ) and self._recoveries < MAX_RECOVERIES:
                 # The client refused the line and posted nothing: tell the
                 # planner why and let it try another way on the next turn.
                 self._recoveries += 1

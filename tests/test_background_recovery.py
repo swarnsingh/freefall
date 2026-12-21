@@ -184,7 +184,8 @@ def test_everything_else_still_stops_the_task(monkeypatch, mode, error):
     async def run():
         async with client(mode, platform="macos", drive_consent=True) as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
-            await send(ws, "input.text.append", text="open Safari and search for kites")
+            # No leading "open Safari and": in Drive that part would run first, on its own.
+            await send(ws, "input.text.append", text="search Safari for kites")
             c = (await until(ws, "computer.commands"))["cmds"][0]
             await refuse(ws, c, error)
             await until(ws, "task.updated", state="stopped")

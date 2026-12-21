@@ -618,6 +618,37 @@ def _scaled(v: int, k: float) -> int:
     return int(math.copysign(max(40, round(abs(v) * k)), v))
 
 
+# "open Safari and search flights to Goa": the first part runs at once as an
+# instant command, the rest goes to the planner (session.start_chain).
+_SPLIT = re.compile(
+    r"^(?P<first>[^,;]{2,60}?)(?:\s*,\s*(?:and\s+)?then\s+|\s*,\s*and\s+|\s+and\s+then\s+|\s+then\s+|\s+and\s+|\s*;\s*)"
+    r"(?P<rest>\S.{2,})$",
+    re.I | re.S,
+)
+
+
+def split_first(text: str, **kw) -> tuple[Intent, str, str] | None:
+    """(intent, first part, rest) when `text` starts with an instant "open
+    <app or site>" or keyboard shortcut followed by more to do, else None.
+    Only an app that is installed or a real web address: "open the notes
+    and reminders app" stays one request."""
+    if not isinstance(text, str) or len(text) > 400 or "\n" in text.strip():
+        return None
+    m = _SPLIT.match(text.strip())
+    if not m:
+        return None
+    first, rest = m["first"].strip(), m["rest"].strip()
+    it = match(first, **kw)
+    if it is None or it.user_close:
+        return None
+    if it.kind == "open":
+        if not (it.text.startswith("https://") or _installed_app(it.text)):
+            return None
+    elif it.kind != "press":
+        return None
+    return it, first, rest
+
+
 def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | None = None) -> list[str]:
     """Command lines for `intent` on a frame of `width` x `height` pixels.
 
