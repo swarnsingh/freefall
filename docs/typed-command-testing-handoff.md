@@ -8,13 +8,18 @@ Date: 2026-12-21. Repository: `swarnsingh/freefall`, base `main` at `67d3757`. S
 |---|---|---|---|
 | Q&A-01 | Drive, Live off; type `What is the capital of France?` | Freefall reported 2 actions and 3.9 s. History showed `Answered` / `Answered the question`. The visible Answer card still contained older text, `What would you like me to check?`. No new answer was verified. | Fail: correctness and answer display unverified; stale UI confirmed. |
 
-Three additional commands were typed visibly into the installed Freefall command box with Live off and Drive selected. The installed app may differ from checkout HEAD. Source inspection and offline tests are separate from these live results.
+Seven additional commands were typed visibly into the installed Freefall command box with Live off and Drive selected. The installed app may differ from checkout HEAD. Source inspection and offline tests are separate from these live results.
 
 | Q&A-03 | Drive, Live off; type `What is 2 plus 2?` | History: `Answered: 4.`, 2 actions, 4.1 s. Old Answer card still read `What would you like me to check?` after completion. | Correct result in History; visible answer UI fail. |
 | Q&A-04 | Drive, Live off; type `What is the capital of Japan?` | History: `Answered: Tokyo.`, 2 actions, 4.4 s. Old Answer card remained. | Correct result in History; visible answer UI fail. |
 | INT-01 | Drive, Live off; type `Wait 20 seconds, then say ready.` and press Stop task while thinking | History: 0 actions, 2.4 s; command box said Paused. No `ready` answer observed before stop. | Stop worked in this run; interruption latency and absence of later action were not independently timed. |
 
-Live count in this handoff: **3 commands run here**, plus **1 prior user-reported smoke test**. No broad desktop navigation, clarification, or natural wait scenario was executed.
+Live count in this handoff: **7 commands run here**, plus **1 prior user-reported smoke test**. Navigation, instant scroll, and a unique Settings-tab request were exercised. A natural wait-to-completion and an ambiguous clarification case were not executed.
+
+| Q&A-05 | Drive, Live off; type `What is 7 times 8?` | History: `Answered: 56.`, 2 actions, 4.2 s. Old Answer card remained. | Correct in History; answer card fail. |
+| NAV-01 | Drive, Live off; type `Open Calculator.` | History: instant `open "Calculator" (ok)`, 1 action, 0.1 s. | Reported success; Calculator foreground not independently checked. |
+| SCROLL-01 | Drive, Live off; type `Scroll down.` | History: instant scroll (ok), 1 action, 0.2 s. | Reported success; scroll displacement not independently checked. |
+| NAV-02 | Drive, Live off; type `Open the settings tab if you can see one.` | History: `Opened the Settings tab.`, 3 actions, 8.0 s; no clarification observed. | Reported success; destination contents not independently checked. |
 
 ## Source findings and changes
 
@@ -38,6 +43,10 @@ Use a fixture app and stubbed model/client for automated runs. Only the dedicate
 | UI-01 | Dismiss an answer and reopen it from History | Transient card clears without losing accessible text in History. |
 
 For each run record scenario ID, version, provider/model, start/end clocks, correctness, elapsed milliseconds, action count, stall duration, clarification count, interruption behavior, answer text, failure reason and evidence path. Aggregate pass rate and median/p95 elapsed time only over comparable scenarios; display missing baselines explicitly. Gate PR readiness on all defined fixture scenarios passing. Do not merge this PR until the suite and a same-task recorded baseline exist and are reviewed.
+
+## Test gate observed
+
+`swift test --package-path app --filter FreefallAppTests` ran 102 tests with one failure: `everyOnboardingScreenGivesVoiceOverLabelsAndHints`, expectation at `OnboardingAccessibilityTests.swift:102`. This is unrelated to the narrow `AppState.ask` edit on its face, but remains a failed gate. The installed app was not rebuilt from this branch, so the stale-card fix has not been live-verified.
 
 ## Outstanding work
 
