@@ -575,6 +575,7 @@ def client_to_session(at, frame):
 
 
 class SessionBrain(Brain):
+    user_instant = False
     recording: Recording | None = None
     _recoveries = 0
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
@@ -721,6 +722,7 @@ class SessionBrain(Brain):
             await s.emit("computer.safety.started", cmd_id=cmd_id, target=preview, frame_seq=frame.seq)
         else:
             await s.emit("computer.safety.started", cmd_id=cmd_id)
+        one_shot = self.user_instant and not self._releasing
         try:
             scripted_blocked = getattr(self.executor, "scripted", False) and not s.scripted_ok(s.mode)
             if not s.local and not scripted_blocked and stale(self._snap(cmd), frame, s.ring.newest(), s.clock.now()):
@@ -739,6 +741,12 @@ class SessionBrain(Brain):
                 self._finish_timing(timing)
             else:
                 await super()._dispatch(cmd, timing, frame, assessment, plan)
+            if one_shot and timing.extra.get("error") == "stale_target" and s.fresh_after is None:
+                # A user-started instant command has no next planning turn.
+                # Mark the frame stale before notifying the client.
+                latest = s.ring.newest()
+                if latest is None or latest.seq <= frame.seq:
+                    s.fresh_after = s.clock.now()
         finally:
             if preview and s.sent_cmd_id != cmd_id:
                 # It showed where it would act but never went out (blocked,
@@ -766,6 +774,8 @@ class SessionBrain(Brain):
             self._refused_turn = True
             self.interrupt("command rejected")
             if error == "stale_target":
+                if one_shot:
+                    return
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
                     self.killswitch.trigger("no fresh frame")
             elif (hint := recoverable(error, s.mode)) and self._recoveries < MAX_RECOVERIES:
