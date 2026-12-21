@@ -85,9 +85,9 @@ async def replay(brain, routine: Routine, request: str | None = None) -> RunResu
     `request`: what the user just said, which supplies the text of a slot step."""
     # A saved routine never carries an approval: every step is gated again,
     # and an approval granted for something else is not spent here.
-    brain.gate.approvals.clear()
-    brain.attempted_step = None
     with brain.acting():
+        brain.gate.approvals.clear()
+        brain.attempted_step = None
         result = await _replay(brain, routine, request)
     # Whatever path returned: once a stop or the kill switch is in force the
     # replay ends as stopped, never done, an error, or None (None hands off to
