@@ -696,11 +696,16 @@ class LineParser:
     count: int = 0
     in_fence: bool = False
     thinking: bool = field(default=False, init=False)  # inside a thinking block (THINK_OPEN): not the reply
+    # The provider's chat template already opened the thinking block (it put
+    # <think> in the prompt): the reply starts inside it, so command-shaped
+    # lines are planning until </think> arrives (PR #1).
+    preopened_thinking: bool = False
     prose: list[str] = field(default_factory=list)
     space: str = PIXELS
     elements: Any = None  # the element table shown to the model this turn
 
     def __post_init__(self) -> None:
+        self.thinking = self.preopened_thinking
         if self.space not in COORDINATE_SPACES:
             raise ValueError(f"unknown coordinate space {self.space!r}; use one of {COORDINATE_SPACES}")
         if self.space == NORM1000 and not (self.width and self.height and self.width > 0 and self.height > 0):

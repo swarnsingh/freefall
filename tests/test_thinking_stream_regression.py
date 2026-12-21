@@ -14,9 +14,8 @@ def test_unclosed_thinking_rejects_without_dispatch():
     out = p.flush()
     assert len(out) == 1 and isinstance(out[0], Rejected)
 
-@pytest.mark.xfail(strict=True, reason="pre-opened template state is not passed to the parser")
 def test_preopened_thinking_template_does_not_dispatch_planning():
     # The prompt supplied <think>; the model emits only its continuation.
-    p = LineParser(width=1280, height=800)
+    p = LineParser(width=1280, height=800, preopened_thinking=True)
     out = p.feed('click 20 20\n</think>\ndone "ok"\n')
     assert [c.verb for c in out if isinstance(c, Command)] == ["done"]
