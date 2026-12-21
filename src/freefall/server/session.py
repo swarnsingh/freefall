@@ -684,12 +684,14 @@ class Session:
         a new task. With nothing waiting it does nothing (a stray "yes" is not
         a request). The click still works; this is the same answer by words."""
         from ..audio.wake import strip_wake, yes_no
-        from ..live.local_live import pick_choice
+        from ..live.local_live import ambiguous_choice, pick_choice, pick_ordinal
 
         said = strip_wake(text) or text
         key = getattr(self, "voice_confirm", None)
         if key:
             answer = yes_no(said)
+            if answer is None:  # typed single letters; spoken "y" is too easily misheard
+                answer = {"y": True, "n": False}.get(said.strip().casefold())
             if answer is not None:
                 self.resolve(key, answer)
                 return True
@@ -699,9 +701,13 @@ class Session:
                 await self.emit("say", text="Sorry, I did not catch that. Yes or no?")
                 return True
         names = self.open_choice()
-        if names and (pick := pick_choice(said, names)):
+        if names and (pick := pick_choice(said, names) or pick_ordinal(said, names)):
             await self.emit("live.transcript", role="user", text=text)
             await self.answer_choice(pick)
+            return True
+        if names and (fits := ambiguous_choice(said, names)):
+            # Two buttons fit: press neither, ask which, and keep listening.
+            await self.emit("say", text="Which one: " + ", ".join(fits[:-1]) + " or " + fits[-1] + "?")
             return True
         return False
 

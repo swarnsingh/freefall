@@ -70,3 +70,51 @@ def test_a_named_button_answers_the_apps_question():
 def test_an_unclear_button_answer_presses_nothing():
     st, _, answered = _stub(names=["Delete", "Cancel", "Save"])
     assert run(st, "don't click save") is False and answered == []
+
+
+# --- T12: letters, places, ties, silence ---------------------------------------------------
+
+
+def test_typed_y_and_n_answer():
+    for text, want in (("y", True), ("N", False)):
+        st, resolved, _ = _stub(key="k1")
+        assert run(st, text) is True and resolved == [("k1", want)]
+
+
+def test_an_answer_before_any_prompt_is_ignored():
+    for text in ("y", "yes", "no", "the first one"):
+        st, resolved, answered = _stub()
+        assert run(st, text) is False and resolved == [] and answered == []
+
+
+def test_a_button_can_be_named_by_its_place():
+    names = ["Save", "Don't Save", "Cancel"]
+    for text, want in (("the first one", "Save"), ("second", "Don't Save"), ("last one", "Cancel")):
+        st, _, answered = _stub(names=names)
+        assert run(st, text) is True and answered == [want]
+    for text in ("fourth", "the first one but not now", "first or second"):
+        st, _, answered = _stub(names=names)
+        assert run(st, text) is False and answered == []
+
+
+def test_two_save_buttons_asks_which():
+    st, _, answered = _stub(names=["Save to iCloud", "Save to Mac", "Cancel"])
+    spoken = []
+
+    async def emit(kind, **data):
+        spoken.append((kind, data))
+
+    st.emit = emit
+    assert run(st, "save") is True and answered == []
+    assert spoken[0][0] == "say" and "Which one: Save to iCloud or Save to Mac?" == spoken[0][1]["text"]
+    assert run(st, "save to mac") is True and answered == ["Save to Mac"]
+
+
+def test_silence_is_no():
+    from freefall.server.session import Session
+
+    async def go():
+        st = SimpleNamespace(pending={}, emit=lambda *a, **k: asyncio.sleep(0))
+        return await Session.request(st, "k", "confirm.request", 0.05, summary="x")
+
+    assert asyncio.run(go()) is None  # dispatch treats None as no (see dispatch.py: `approved is None`)
