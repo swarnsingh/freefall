@@ -188,23 +188,18 @@ struct SettingsView: View {
                     })) {
                         ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
                     }.labelsHidden().frame(width: 110)
-                    if state.provider == ChatGPTPlan.providerName {
-                        Text("Selected automatically").font(T.callout).foregroundStyle(P.ink2)
-                            .frame(width: 200, alignment: .leading)
-                    } else {
-                        Picker("", selection: Binding(get: { state.model }, set: { model in
-                            state.model = model
-                            state.brainSettingsChanged()
-                        })) {
-                            ForEach(BrainLaunch.models(for: BrainLaunch.provider(named: state.provider).vendor, current: state.model), id: \.self) {
-                                Text($0).tag($0)
-                            }
-                        }.labelsHidden().frame(width: 200)
-                    }
+                    Picker("", selection: Binding(get: { state.model }, set: { model in
+                        state.model = model
+                        state.brainSettingsChanged()
+                    })) {
+                        ForEach(BrainLaunch.models(for: BrainLaunch.provider(named: state.provider).vendor, current: state.model), id: \.self) {
+                            Text($0 == "default" ? "default (Codex chooses)" : $0).tag($0)
+                        }
+                    }.labelsHidden().frame(width: 200)
                 }
             }
             if state.provider == ChatGPTPlan.providerName {
-                Text("Your ChatGPT plan chooses the model. Freefall cannot see the exact model or list the models available to your account.")
+                Text("Terra is selected by default. A model your ChatGPT plan does not include fails with a clear message; choose \u{201C}default\u{201D} to let Codex decide.")
                     .font(T.callout).foregroundStyle(P.ink2)
             } else {
                 Text("Freefall shows preset model IDs and your saved custom choice. It does not check which models your provider account can use.")

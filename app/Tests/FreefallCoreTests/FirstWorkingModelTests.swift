@@ -46,7 +46,7 @@ import Testing
     }
 
     @Test func thenTheChatGPTPlanOtherKeysLocalAndTheDemo() {
-        #expect(pick(keys("ANTHROPIC_API_KEY"), .chatgpt) == "chatgpt:default")
+        #expect(pick(keys("ANTHROPIC_API_KEY"), .chatgpt) == "chatgpt:gpt-6.1-terra")
         #expect(pick(keys("ANTHROPIC_API_KEY"), .signedOut, ["qwen3-vl:4b-instruct"]) == "anthropic:claude-haiku-5-5")
         #expect(pick(keys(), .apiKey, ["llama3:8b", "qwen3-vl:4b-instruct"]) == "ollama:qwen3-vl:4b-instruct",
                 "Codex on an API key is not the ChatGPT plan")

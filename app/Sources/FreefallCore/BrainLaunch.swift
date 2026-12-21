@@ -54,7 +54,7 @@ public enum BrainLaunch {
         Provider(name: "Local", vendor: "ollama", keyAccount: nil,
                  defaultModel: "qwen3-vl:4b-instruct", keyHint: "Runs on this Mac with Ollama, no key needed"),
         Provider(name: ChatGPTPlan.providerName, vendor: "chatgpt", keyAccount: nil,
-                 defaultModel: "default", keyHint: "Uses your own Codex CLI (codex login), no API key"),
+                 defaultModel: "gpt-6.1-terra", keyHint: "Uses your own Codex CLI (codex login), no API key"),
         Provider(name: "Claude plan with Terra fallback", vendor: "claude-terra", keyAccount: nil,
                  defaultModel: "sonnet", keyHint: "Uses Claude Code. OpenAI receives the task if Claude hits its plan limit."),
         Provider(name: "Demo", vendor: "fake", keyAccount: nil,
@@ -288,7 +288,8 @@ public enum BrainLaunch {
         "gemini": ["gemini-3.1-flash-lite"],
         "deepseek": ["deepseek-flash"],
         "ollama": ["qwen3-vl:4b-instruct"],
-        "chatgpt": ["default"],
+        // Terra first (the default). "default" leaves the choice to Codex and your plan.
+        "chatgpt": ["gpt-6.1-terra", "gpt-6.2-sol", "gpt-6-luna", "default"],
         "fake": ["demo"],
     ]
 
