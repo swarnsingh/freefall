@@ -644,6 +644,29 @@ class Session:
             if getattr(self, "voice_confirm", None) == key:
                 self.voice_confirm = None
 
+    async def answer_by_words(self, text: str) -> bool:
+        """A typed or push-to-talk "yes" / "no" answers the confirmation that is
+        waiting right now, and a named button ("don't save") answers an open
+        question from the app. True when it did: the words are an answer, never
+        a new task. With nothing waiting it does nothing (a stray "yes" is not
+        a request). The click still works; this is the same answer by words."""
+        from ..audio.wake import strip_wake, yes_no
+        from ..live.local_live import pick_choice
+
+        said = strip_wake(text) or text
+        key = getattr(self, "voice_confirm", None)
+        if key:
+            answer = yes_no(said)
+            if answer is not None:
+                self.resolve(key, answer)
+                return True
+        names = self.open_choice()
+        if names and (pick := pick_choice(said, names)):
+            await self.emit("live.transcript", role="user", text=text)
+            await self.answer_choice(pick)
+            return True
+        return False
+
     def resolve(self, key, value):
         future = self.pending.get(key)
         if future and not future.done():
@@ -892,6 +915,8 @@ class Session:
                 await self.emit("error", code="audio", message="No speech heard")
                 return
             failure = "Speech recognized. Task did not start."
+            if await self.answer_by_words(text):
+                return  # "yes" said while a prompt waits answers it
             if is_stop(text):
                 # "stop", "arrête", "توقف" ...: stop like Esc twice, even while
                 # a task runs (a new task would only be refused as busy).
@@ -1034,6 +1059,8 @@ class Session:
                     await self.heard(d["text"])
                 else:
                     self.request_pointer = _point(d.get("pointer"))
+                    if not replay and await self.answer_by_words(d["text"]):
+                        return  # "yes" typed while a prompt waits answers it
                     if not replay and await self.steer(d["text"]):
                         return
                     # Typed by the user, unless it is a History replay: a replayed
