@@ -84,6 +84,8 @@ struct SettingsView: View {
                     }
                     Text("Careful waits for the screen to settle after every step.").font(T.callout).foregroundStyle(P.ink2)
                 }
+                Toggle("New bar (preview)", isOn: $state.newBar)
+                Text("A single small bar replaces this window's main view. Off keeps the current one.").font(T.callout).foregroundStyle(P.ink2)
                 Toggle("Show the buddy", isOn: $state.showBuddy)
                 Toggle("Follow my cursor when idle", isOn: $state.followCursor)
             }

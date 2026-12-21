@@ -47,6 +47,13 @@ enum Shots {
             w.isOpaque = false
             w.backgroundColor = .clear
             w.contentView = host
+        case "new-bar":  // the new bar at rest (see docs/mockups/new-bar.html)
+            state.newBar = true
+            let host = NSHostingView(rootView: PopoverView(state: state))
+            w = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless], backing: .buffered, defer: false)
+            w.isOpaque = false
+            w.backgroundColor = .clear
+            w.contentView = host
         case _ where name == "onboarding" || name.hasPrefix("onboarding-"):
             // onboarding (agent), onboarding-share, -permissions, -voice, -practice (old names still work)
             let step = OnboardingRender.step(named: String(name.dropFirst("onboarding".count).drop { $0 == "-" }))

@@ -213,6 +213,8 @@ final class AppState: ObservableObject {
             session?.confirmCountdown = Double(countdown)
         }
     }
+    /// The new bar (docs/mockups/new-bar.html) instead of the popover's main view. Off until chosen.
+    @Published var newBar: Bool { didSet { defaults.set(newBar, forKey: "newBar") } }
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
     @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
@@ -548,6 +550,7 @@ final class AppState: ObservableObject {
         actionSpeed = (d.string(forKey: "actionSpeed")).flatMap(ActionSpeed.init(rawValue:)) ?? .balanced
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
         countdown = min(10, max(1, storedCountdown))
+        newBar = d.bool(forKey: "newBar")
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
         speed = d.object(forKey: "speed") as? Double ?? 0.5
