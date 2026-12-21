@@ -537,6 +537,7 @@ class Brain:
         self.confirmed: list[str] = []
         self.in_flight: str | None = None  # the action line sent and not yet answered
         self.feedback: list[str] = []
+        self.element_presses = 0  # numbered buttons pressed in this task (see restarts_work)
         self.transcript: list[str] = []
         self.hints: list[str] = []
         # Hints that go to the model but stay out of run logs (the user's memory).

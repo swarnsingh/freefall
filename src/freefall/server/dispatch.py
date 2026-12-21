@@ -23,6 +23,7 @@ from ..commands import (
     MUTATING,
     Command,
     describe_command,
+    element_name,
     parse_line,
 )
 from ..elements import MAX_ELEMENTS, _clean_text, parse_table
@@ -39,6 +40,21 @@ from ..safety.gate import (
     search_or_address_field,
 )
 from ..tasks.routines import Recording
+
+
+# A button that starts a calculation over. Pressed after a task has already
+# entered numbers, it throws the work away (PR #1: the planner restarted a
+# 12 x 34 + 100 sum three times, and the last one was wrong).
+RESET_NAMES = frozenset({"all clear", "clear", "ac", "reset"})
+RESET_AFTER_PRESSES = 3
+
+
+def restarts_work(cmd, presses_so_far: int) -> bool:
+    """A reset button pressed once this task already pressed a few buttons."""
+    if cmd.verb not in ELEMENT_REF_VERBS or presses_so_far < RESET_AFTER_PRESSES:
+        return False
+    el = cmd.args.get("element") or {}
+    return element_name(el).strip().lower() in RESET_NAMES
 
 
 def target(cmd, frame):
@@ -793,6 +809,18 @@ class SessionBrain(Brain):
             return  # past this turn's mouse-drawing limit: no command id, the run goes on next turn
         if self.refuses_long_type(cmd, timing, assessment):
             return  # too long for Windows Drive: no command id, the model splits it next turn
+        if restarts_work(cmd, self.element_presses):
+            self._not_run(cmd)
+            if assessment is not None:
+                assessment.cancel()
+            timing.extra["verdict"] = "deny"
+            self.confirmed.append(f"{cmd.as_written} (refused: it would erase the work already entered)")
+            self.feedback.append(
+                "That reset button would erase the numbers already entered. Read the display and continue from it."
+            )
+            return
+        if cmd.verb in ELEMENT_REF_VERBS:
+            self.element_presses += 1
         if not s.local:
             self.executor.held.keys = list(s.state.get("held", []))
         s.serial += 1
