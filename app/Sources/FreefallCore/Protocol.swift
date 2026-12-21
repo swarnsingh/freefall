@@ -664,12 +664,18 @@ public struct RoutineStep: Codable, Equatable, Sendable {
     public var role: String?
     public var label: String?
     public var word: Int?
+    /// Schema v2: a typed step whose text comes from the request at replay.
+    public var slot: String?
+    /// Schema v2: one result check (`{"appears": {...}}`, `{"none": true}`, ...).
+    public var expect: JSONValue?
 }
 
 public struct RoutinePlan: Codable, Equatable, Sendable {
     public var request: String
     public var target: String
     public var steps: [RoutineStep]
+    /// Absent for a version 1 plan; 2 when a step carries a slot or an expectation.
+    public var version: Int?
 }
 
 public struct NamedRoutine: Codable, Equatable, Sendable {

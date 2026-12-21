@@ -21,6 +21,7 @@ Slot text (what the user typed) is only compared, never stored or logged here.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 
 from ..commands import element_name
@@ -182,3 +183,41 @@ def step_result(before: ElementTable | None, after: ElementTable | None, acted: 
         return UNKNOWN, dict(NONE)
     expect = diff(before, after, acted)
     return check(expect, before, after), expect
+
+
+_SLOT = re.compile(r"[a-z][a-z0-9_]{0,23}")
+
+
+def slot_name(value: object) -> bool:
+    """A slot is a short lowercase name; its text lives only in the request."""
+    return isinstance(value, str) and _SLOT.fullmatch(value) is not None
+
+
+def _spec_ok(spec: object, need_label: bool) -> bool:
+    if not isinstance(spec, dict) or not set(spec) <= {"role", "label"}:
+        return False
+    role, label = spec.get("role"), spec.get("label")
+    if not (isinstance(role, str) and role.startswith("AX") and role.isalnum() and len(role) <= 40):
+        return False
+    if label is None:
+        return not need_label
+    return isinstance(label, str) and 0 < len(label) <= 200 and label.isprintable() and bool(label.strip())
+
+
+def valid_expect(expect: object, slot: str | None = None) -> bool:
+    """True for one well-formed expectation from the closed set. A saved skill
+    only ever carries these, never free text from the screen."""
+    if not isinstance(expect, dict) or len(expect) != 1:
+        return False
+    (kind, arg), = expect.items()
+    if kind == "none":
+        return arg is True
+    if kind == "appears":
+        return _spec_ok(arg, need_label=False)
+    if kind == "disappears":
+        return _spec_ok(arg, need_label=True)
+    if kind == "focused_value_contains":
+        return slot is not None and arg == f"slot:{slot}"
+    if kind == "window_count_delta":
+        return type(arg) is int and -5 <= arg <= 5 and arg != 0
+    return False
