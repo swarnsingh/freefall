@@ -105,3 +105,17 @@ def test_without_reader_behaviour_is_unchanged():
 def test_cmd_c_is_not_a_paste():
     g = SafetyGate(platform="macos", clipboard=lambda: "sudo rm -rf /")
     assert g.rule_check(parse_line("press cmd+c")) is None
+
+
+def test_clipboard_changed_after_the_paste_check_is_not_trusted():
+    """PR #1: the paste runs later, so the text checked must still be there."""
+    current = {"text": "hello"}
+    g = SafetyGate(platform="macos", clipboard=lambda: current["text"])
+    assert g.paste_check({"cmd", "v"}) is None  # clean text: nothing waits
+    # A text that waits on the user (a line break) keeps the snapshot.
+    current["text"] = "one\ntwo"
+    v = g.paste_check({"cmd", "v"})
+    assert v is not None and v.action == "confirm" and v.checked == "one\ntwo"
+    assert g.still_checked(v)
+    current["text"] = "one\nthree"  # changed while the user decided
+    assert not g.still_checked(v)

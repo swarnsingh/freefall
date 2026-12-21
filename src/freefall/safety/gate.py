@@ -1834,6 +1834,9 @@ class Verdict:
     # Allowed only because confirmations are off: a live client runs it after
     # a short countdown the user can cancel (stop, Esc twice), not at once.
     countdown: bool = False
+    # The clipboard text the paste check read, when this verdict waits on the
+    # user: the paste only runs if it is still what is on the clipboard then.
+    checked: str | None = None
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -1927,16 +1930,26 @@ class SafetyGate:
         except ClipboardUnreadable:
             return Verdict("confirm", "pastes text the gate could not read")
         if len(text) > CLIPBOARD_CAP:
-            return Verdict("confirm", f"pastes over {CLIPBOARD_CAP} characters, too long to check")
+            return Verdict("confirm", f"pastes over {CLIPBOARD_CAP} characters, too long to check", checked=text)
         v = self.text_rules(text)
         if v is not None:
-            return Verdict(v.action, v.reason + PASTE_NOTE)
+            return Verdict(v.action, v.reason + PASTE_NOTE, checked=text)
         line = self.text_rules(self.typed_line + text) if self.typed_line else None
         if line is not None:
-            return Verdict(line.action, line.reason + TYPED_LINE_NOTE)
+            return Verdict(line.action, line.reason + TYPED_LINE_NOTE, checked=text)
         if has_line_break(text):
-            return Verdict("confirm", "pasted text has a line break, which can run or send it")
+            return Verdict("confirm", "pasted text has a line break, which can run or send it", checked=text)
         return None
+
+    def still_checked(self, v: Verdict) -> bool:
+        """Whether the clipboard still holds what the paste check read for `v`.
+        A verdict that did not wait on a paste has nothing to recheck."""
+        if v.checked is None:
+            return True
+        try:
+            return (self.pasted_text() or "") == v.checked
+        except ClipboardUnreadable:
+            return False
 
     @property
     def typed_line(self) -> str:

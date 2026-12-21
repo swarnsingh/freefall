@@ -19,4 +19,12 @@ import Testing
         #expect(!ElementContext.sameDialog("Export finished.", "Export failed."))
         #expect(!ElementContext.sameDialog("", "Delete everything? This cannot be undone."))
     }
+
+    @Test func aChangedStatementIsADifferentDialog() {
+        // PR #1: the same question after a different object is not the same dialog.
+        #expect(!ElementContext.sameDialog("Report A will be deleted. Are you sure?",
+                                           "Report B will be deleted. Are you sure?"))
+        #expect(ElementContext.sameDialog("Report A will be deleted. Are you sure?",
+                                          "Where: Report A will be deleted. Are you sure? Tags:"))
+    }
 }

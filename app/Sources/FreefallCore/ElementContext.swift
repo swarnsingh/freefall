@@ -110,14 +110,19 @@ public enum ElementContext {
         }
     }
 
+    /// The sentences of a dialog that say what it does ("Report A will be
+    /// deleted.", "Are you sure?"). A label ending in ":" ("Where:") is not
+    /// one. Dropping the statements let "Report A will be deleted. Are you
+    /// sure?" match "Report B ..." too.
     static func questions(_ text: String) -> [String] {
         var out: [String] = []
         var current = ""
         for ch in text {
+            if ch == ":" { current = ""; continue }
             current.append(ch)
-            if ch == "?" || ch == "." || ch == "!" || ch == ":" {
+            if ch == "?" || ch == "." || ch == "!" {
                 let s = current.trimmingCharacters(in: .whitespaces)
-                if ch == "?", !s.isEmpty { out.append(s) }
+                if !s.isEmpty { out.append(s) }
                 current = ""
             }
         }

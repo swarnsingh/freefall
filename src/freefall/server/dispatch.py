@@ -290,6 +290,11 @@ class WireGate(SafetyGate):
                 await s.emit("say", text="No answer, so I did not do it.")
         elif approved is False and self.live:
             await s.emit("say", text="Okay, I did not do it.")
+        if approved is True and not self.still_checked(verdict):
+            # The clipboard changed while the user decided: the paste would
+            # now put in text nobody checked. Nothing runs.
+            await s.emit("error", code="clipboard_changed", message="The clipboard changed after it was checked, so nothing was pasted.")
+            return False
         return approved is True
 
     async def finalize(self, cmd, v):
