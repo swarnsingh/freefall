@@ -95,6 +95,22 @@ def type_too_long(cmd: Command, mode: str, platform: str | None) -> str | None:
     )
 
 
+FREEFALL_BUNDLE = "ai.freefall.app"
+
+
+def own_input_refusal(cmd: Command, mode: str, bundle: str | None) -> str | None:
+    """The refusal for a Drive `type` or `press` while Freefall's own window is
+    in front (its command field would take the keys, and a Return would submit
+    them as a new task), else None. `bundle` is the fresh frontmost bundle id."""
+    if cmd.verb not in ("type", "press") or mode != "drive" or bundle != FREEFALL_BUNDLE:
+        return None
+    return (
+        f"{cmd.verb} refused: Freefall's own window is in front, so the keys would go to its "
+        "command field, not the app you are working in. Nothing was sent. "
+        "Open or focus the target app first, then repeat the command."
+    )
+
+
 def crop_png(frame, a):
     """`copy X Y W H`: that region of `frame` as a base64 PNG with its size,
     clipped to the frame, or None when nothing of it is inside."""
@@ -811,6 +827,8 @@ class SessionBrain(Brain):
             return  # over a limit or not drawable on this client: no command id, the run goes on
         if self.skips_past_stroke_limit(cmd, timing, assessment):
             return  # past this turn's mouse-drawing limit: no command id, the run goes on next turn
+        if await self.refuses_own_input(cmd, timing, assessment):
+            return  # Freefall's own window is in front: no command id, the model focuses the target first
         if self.refuses_long_type(cmd, timing, assessment):
             return  # too long for Windows Drive: no command id, the model splits it next turn
         if restarts_work(cmd, self.element_presses):
@@ -950,6 +968,37 @@ class SessionBrain(Brain):
                     x, y = ("x1", "y1") if cmd.verb == "drag" else ("x", "y")
                     hit = self._hit(cmd.args[x], cmd.args[y])
                 self.recording.acknowledge(cmd, hit)
+
+    async def refuses_own_input(self, cmd, timing, assessment) -> bool:
+        """Keys never go to Freefall's own window in Drive: refused before they
+        get a command id or reach the gate. The rest of the turn is skipped
+        and the model is told to focus the target app; refused too often in a
+        row, the task stops, as for a client refusal."""
+        if cmd.verb not in ("type", "press"):
+            return False
+        s = self.executor.s
+        why = own_input_refusal(cmd, s.mode, await self.front_bundle())
+        if why is None:
+            return False
+        self._not_run(cmd)
+        if assessment is not None:
+            assessment.cancel()
+        timing.dispatched_t = self.clock.now()
+        timing.extra["verdict"] = "deny"
+        timing.extra["own_window"] = True
+        self.confirmed.append(f"{cmd.as_written} (refused: Freefall's own window is in front)")
+        self.print(f"  REFUSED {cmd.verb}: Freefall's own window is in front")
+        self._log("own_window_input", verb=cmd.verb)
+        self._finish_timing(timing)
+        self._done_summary = None
+        self._refused_turn = True
+        self.interrupt("command rejected")
+        if self._recoveries < MAX_RECOVERIES:
+            self._recoveries += 1
+            self.feedback.append(why)
+        else:
+            self.killswitch.trigger("command failed or denied")
+        return True
 
     def refuses_long_type(self, cmd, timing, assessment) -> bool:
         """A Windows Drive `type` line over WINDOWS_DRIVE_TYPE_CHARS is refused
