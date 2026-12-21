@@ -140,10 +140,13 @@ class Step:
             raise RoutineError(f"{where}: {detail}")
         return step
 
-    def resolve(self, table: ElementTable, request: str) -> Command | None:
-        """Rebuild an element command for exactly one enabled target in this frame."""
-        if self.action == "plan" or table.truncated or self.slot is not None:
-            return None  # a slot step is filled in at replay (server/routines.py)
+    def resolve(self, table: ElementTable, request: str, slots: dict[str, str] | None = None) -> Command | None:
+        """Rebuild an element command for exactly one enabled target in this frame.
+        `slots`: the text for a slot step, taken from the current request."""
+        if self.action == "plan" or table.truncated:
+            return None
+        if self.slot is not None and not (slots or {}).get(self.slot):
+            return None  # no text for the slot: the planner takes over
         matches = [
             (n, el) for n, el in table.elements.items() if el["role"] == self.role and element_name(el) == self.label
         ]
@@ -153,7 +156,11 @@ class Step:
         if el.get("enabled") is False or element_dialog(el):
             return None
         line = f"{self.action} #{n}"
-        if self.action == "type":
+        if self.action == "type" and self.slot is not None:
+            if el["role"] not in SLOT_ROLES or "secure" in str(el["role"]).lower():
+                return None
+            line += " " + quote(slots[self.slot])
+        elif self.action == "type":
             if not _search_field(el):
                 return None
             line += " " + quote(_word(request, self.word))

@@ -1666,7 +1666,7 @@ class Session:
                     if routine is None:
                         result = await b.run(t.title)
                     else:
-                        result = await routines.replay(b, routine)
+                        result = await routines.replay(b, routine, t.title)
                         if result is None:
                             if self.guard_tripped() or self.stopping:
                                 raise ValueError("capture stopped")
@@ -1674,7 +1674,7 @@ class Session:
                             b = self.planning = self.brain(planning=True)
                             b.hints.append(hint)
                             b.private_hints.append(hint)
-                            result = await b.run(routine.request)
+                            result = await b.run(routines.request_for(routine, t.title))
                 finally:
                     self.planning = None
             if b.cfg.guide:

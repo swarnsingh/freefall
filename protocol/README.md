@@ -72,7 +72,12 @@ In Private mode, the last `task.updated` for a successful, user-started
 planner task can include a `routine` candidate. Offer it for review before
 saving. A done status alone is insufficient. Each step names a role and
 label, or explicitly returns control to the planner. A search step references
-a one-based word in the original request. No element numbers, coordinates,
+a one-based word in the original request. A typed step into a text area (schema
+version 2) names a slot instead; the text comes from the request at replay (the
+saved request reads `make a new note saying [body]`) and is never stored. A step
+may carry one `expect` from a closed set (`appears`, `disappears`,
+`focused_value_contains` a slot, `window_count_delta`, `none`); a replay that
+cannot confirm it hands the rest to the planner as attempted, result unknown. No element numbers, coordinates,
 field values or raw typing commands belong in a routine. A single left click
 can become a press on the named element under it. For other gestures the
 element, when known, is only a hint for the planner.

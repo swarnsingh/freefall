@@ -181,19 +181,40 @@
       },
       "examples": [{"text": "show me a dry run"}, {"text": "show me a dry run", "replay": true}, {"text": "run weekly report", "routine_only": true}, {"text": "open safari", "spoken": true}]
     },
+    "RoutineExpect": {
+      "description": "One result check for a routine step, from a closed set. Never free text from the screen. focused_value_contains names a slot, not text.",
+      "type": "object", "additionalProperties": false, "minProperties": 1, "maxProperties": 1,
+      "properties": {
+        "appears": {"$ref": "#/$defs/RoutineExpectElement"},
+        "disappears": {"$ref": "#/$defs/RoutineExpectElement"},
+        "focused_value_contains": {"type": "string", "pattern": "^slot:[a-z][a-z0-9_]{0,23}$"},
+        "window_count_delta": {"type": "integer", "minimum": -5, "maximum": 5},
+        "none": {"const": true}
+      }
+    },
+    "RoutineExpectElement": {
+      "type": "object", "required": ["role"], "additionalProperties": false,
+      "properties": {
+        "role": {"type": "string", "pattern": "^AX[A-Za-z0-9]{1,38}$"},
+        "label": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
     "RoutineStep": {
-      "description": "Resolve a role and label in the live table. A type step uses a one-based word in the original request, never an arbitrary command or a field value. A plan step hands off to the normal planner.",
+      "description": "Resolve a role and label in the live table. A type step uses a one-based word in the original request, or a slot filled from the text the request supplies (schema v2); never an arbitrary command or a field value. A plan step hands off to the normal planner. expect (v2) is one result check.",
       "type": "object", "required": ["action"], "additionalProperties": false,
       "properties": {
         "action": {"enum": ["press", "focus", "type", "plan"]},
         "role": {"type": "string", "minLength": 1, "maxLength": 64},
         "label": {"type": "string", "minLength": 1, "maxLength": 200},
-        "word": {"type": "integer", "minimum": 1, "maximum": 512}
+        "word": {"type": "integer", "minimum": 1, "maximum": 512},
+        "slot": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,23}$"},
+        "expect": {"$ref": "#/$defs/RoutineExpect"}
       },
       "oneOf": [
         {"properties": {"action": {"const": "plan"}}, "maxProperties": 1},
-        {"properties": {"action": {"enum": ["press", "focus", "plan"]}}, "required": ["role", "label"], "maxProperties": 3},
-        {"properties": {"action": {"const": "type"}}, "required": ["role", "label", "word"]}
+        {"properties": {"action": {"enum": ["press", "focus", "plan"]}}, "required": ["role", "label"], "maxProperties": 4, "not": {"anyOf": [{"required": ["word"]}, {"required": ["slot"]}]}},
+        {"properties": {"action": {"const": "type"}}, "required": ["role", "label", "word"], "not": {"required": ["slot"]}},
+        {"properties": {"action": {"const": "type"}}, "required": ["role", "label", "slot"], "not": {"required": ["word"]}}
       ]
     },
     "RoutinePlan": {
@@ -201,7 +222,8 @@
       "properties": {
         "request": {"type": "string", "minLength": 1, "maxLength": 512},
         "target": {"type": "string", "minLength": 1, "maxLength": 256},
-        "steps": {"type": "array", "minItems": 1, "maxItems": 40, "items": {"$ref": "#/$defs/RoutineStep"}}
+        "steps": {"type": "array", "minItems": 1, "maxItems": 40, "items": {"$ref": "#/$defs/RoutineStep"}},
+        "version": {"enum": [1, 2], "description": "Absent for version 1. 2 when a step carries a slot or an expectation."}
       }
     },
     "RoutinesSet": {
