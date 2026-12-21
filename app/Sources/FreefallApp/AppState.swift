@@ -1116,6 +1116,11 @@ final class AppState: ObservableObject {
             notify(CompanionNotice(short: problem.short, full: problem.full), state: .error)
             return  // the draft stays, so the request can be sent again once it is fixed
         }
+        // A completed answer belongs to the previous request. Remove it only
+        // after this request passes readiness and is actually accepted.
+        answer = nil
+        answerNote = nil
+        answerIsProblem = false
         // Opening the command box activates Freefall; yield focus back before
         // Drive-mode HID input runs (the transient popover closes and the
         // floating panel stays visible with `hidesOnDeactivate = false`).

@@ -135,6 +135,23 @@ private func makeAskState(
     }
 }
 
+@MainActor @Test func acceptedRequestClearsPreviousAnswerAndBlockedRequestShowsReadinessProblem() {
+    let (s, _) = makeAskState()
+    s.answer = "Paris"
+    s.answerNote = "Copied"
+    s.answerIsProblem = true
+    s.ask("What is the capital of Japan?")
+    #expect(s.answer == nil)
+    #expect(s.answerNote == nil)
+    #expect(!s.answerIsProblem)
+
+    let (blocked, _) = makeAskState(permissions: .init(screenRecording: false, accessibility: true, microphone: .allowed))
+    blocked.answer = "Old answer"
+    blocked.ask("What is the capital of Japan?")
+    #expect(blocked.answer?.contains("Screen Recording is off for Freefall") == true)
+    #expect(blocked.answerIsProblem)
+}
+
 @MainActor @Test func disclosureBlockedSubmitDoesNotYieldFocus() {
     let (s, deactivations) = makeAskState(disclosureAccepted: false)
     var showedDisclosure = 0
