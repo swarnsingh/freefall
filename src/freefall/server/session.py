@@ -566,9 +566,33 @@ class Session:
         """Press the button the user named. The app may ask again (TextEdit:
         one "Save changes?" per document), which is read out the same way."""
         names, _, app = self.voice_choice or ([], 0.0, "The app")
+        recorded, self._choice_question = self._choice_question, ""
         self.voice_choice = None
+        if not self._same_dialog(app, recorded):
+            # PR #1: the window or the question changed since it was read out;
+            # a same-named button on another dialog must not be pressed.
+            await self.emit("say", text=f"The {app} window changed, so I did not press {pick}.")
+            await self.label("Listening")
+            return
         self._choice_app = app  # before the click task starts, so it sees it
         await self.start_now(f'click "{pick}"')
+
+    _choice_question: str = ""  # the question read out with the open choice
+
+    def _same_dialog(self, app: str, recorded: str) -> bool:
+        """Whether the newest table still shows the dialog that was read out:
+        same app, and the same question (the first part of it)."""
+        latest = self.elements.latest
+        if latest is None:
+            return False
+        if latest.app and app and latest.app != app:
+            return False
+        now = ""
+        for e in latest.elements.values():
+            if e.get("layer") in ("sheet", "dialog") and (e.get("dialog") or "").strip():
+                now = spoken_dialog((e.get("dialog") or "").strip())
+                break
+        return not recorded or not now or now[:80] == recorded[:80]
 
     async def watch_close_sheet(self, app: str, before) -> None:
         """After a spoken close: when the app asks first (unsaved changes, a
@@ -583,6 +607,8 @@ class Session:
                     table = await self.elements.next_table(table)
             except TimeoutError:
                 return
+            if table.app and table.app != app:
+                continue  # whole screen: another app's table is not this dialog
             names, question = [], ""
             for e in table.elements.values():
                 if e.get("layer") not in ("sheet", "dialog") or e.get("role") not in ("AXButton",):
@@ -595,6 +621,7 @@ class Session:
                 question = question or (e.get("dialog") or "").strip()
             question = spoken_dialog(question)
             if names:
+                self._choice_question = question
                 self.voice_choice = (names, time.monotonic() + VOICE_CHOICE_S, app)
                 said = ", ".join(names[:-1]) + (" or " if len(names) > 1 else "") + names[-1]
                 ask = f"{app} asks: {question[:200]}" if question else f"{app} is asking before it closes."
