@@ -786,6 +786,10 @@ class SessionBrain(Brain):
         s.focus_moved_t = self._focus_moved_t
         s.focus_moved_serial = s.serial
 
+    def _document_app_name(self):
+        # Background and Private mode: keys go to the session's target app.
+        return super()._document_app_name() or (self.executor.s.target_app or "")
+
     def client_focus(self):
         """The focused element of the target app from the client's last
         client.state `ax_focus` (see reported_focus)."""

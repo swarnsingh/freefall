@@ -1477,6 +1477,7 @@ class Brain:
         mouse = cmd.verb in ("hold", "release") and cmd.args.get("key") == "mouse"
         hold_at = self._hold_points.pop(id(cmd), None) if mouse and cmd.verb == "hold" else None
         held = set(self.gate.held)  # restored if a stop skips this line after finalize
+        multiline_asked = False
         if mouse and cmd.verb == "hold" and hold_at is None:
             # With no known point, a refused release could not move back to
             # where the button went down: refuse the hold instead.
@@ -1487,11 +1488,12 @@ class Brain:
             )
         else:
             checked = await assessment
+            multiline_asked = checked.action == "confirm" and checked.reason == MULTILINE_REASON
             if checked.action == "confirm" and checked.reason == MULTILINE_REASON and cmd.verb in ("type", "el_type"):
                 # Planned before the client had reported which app keys go to
                 # (a button earlier in the turn drops it): ask again with the
                 # app as it is now, so lines typed into a document run.
-                fresh = await self.front_bundle()
+                fresh = await self.front_bundle() or self._table_document_app()
                 if fresh:
                     context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
                     checked = await self.gate.assess(cmd, frame, context, **{**(plan or {}), "app": fresh})
@@ -1504,6 +1506,12 @@ class Brain:
             timing.extra["risk_ms"] = round(verdict.decision_ms or 0, 1)
             timing.extra["risk_backend"] = verdict.backend
         if verdict.action == "deny":
+            if multiline_asked:
+                self.feedback.append(
+                    "Typing several lines at once was not allowed. Focus the text area first "
+                    "(click it or press its #N), then type one line, press return, type the next line, "
+                    "and so on."
+                )
             if cmd.verb in draw.ALL_DRAW_VERBS:
                 self.draw_budget.release(cmd)
             timing.dispatched_t = self.clock.now()
@@ -2634,6 +2642,16 @@ class Brain:
         except Exception:
             return None
         return bundles.pop() if len(bundles) == 1 and None not in bundles else None
+
+    def _document_app_name(self) -> str:
+        return getattr(self.table, "app", "") or ""
+
+    def _table_document_app(self) -> str | None:
+        """Bundle id of the plain-text app the element table was read from
+        (the app being worked in), for the few document apps only; None for
+        anything else, including a table of no app."""
+        name = (self._document_app_name() or "").strip().lower()
+        return {"textedit": "com.apple.TextEdit", "notes": "com.apple.Notes"}.get(name)
 
     def notes_app(self, front: str | None = None) -> str | None:
         """The app whose notes this turn may see (None: no notes)."""
