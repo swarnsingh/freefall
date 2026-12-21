@@ -1334,6 +1334,7 @@ class Session:
                 frames_per_turn=cfg.frames_per_turn,
                 app_response_timeout_s=self.paced(cfg)[0],
                 settle_quiet_s=self.paced(cfg)[1],
+                reply_opens_in_thinking=cfg.reply_opens_in_thinking,
                 early_done_threshold=BrainConfig.early_done_threshold if cfg.early_done else None,
                 coordinate_space=cfg.coordinate_space,
                 language=cfg.stt_language,

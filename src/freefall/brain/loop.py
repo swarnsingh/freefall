@@ -229,6 +229,7 @@ class BrainConfig:
     frames_per_turn: int = 1
     app_response_timeout_s: float = 1.5
     settle_quiet_s: float = 0.0  # see Config.settle_quiet_s
+    reply_opens_in_thinking: bool = False  # see Config.reply_opens_in_thinking
     dry_run: bool = True
     verify_done: bool = True
     done_threshold: float = 0.5  # step_done below this: keep going, or report unverified
@@ -2063,7 +2064,13 @@ class Brain:
             elements=len(table) if table else 0,
         )
 
-        parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)
+        parser = LineParser(
+            width=frame.width,
+            height=frame.height,
+            space=self.space,
+            elements=table if table else None,
+            preopened_thinking=self.cfg.reply_opens_in_thinking,
+        )
         queue: asyncio.Queue = asyncio.Queue()
         n_cmds = 0
         watchers: list[asyncio.Task] = []

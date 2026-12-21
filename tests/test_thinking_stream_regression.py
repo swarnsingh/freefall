@@ -19,3 +19,12 @@ def test_preopened_thinking_template_does_not_dispatch_planning():
     p = LineParser(width=1280, height=800, preopened_thinking=True)
     out = p.feed('click 20 20\n</think>\ndone "ok"\n')
     assert [c.verb for c in out if isinstance(c, Command)] == ["done"]
+
+
+def test_config_switch_reaches_the_parser():
+    from freefall.brain.loop import BrainConfig
+    from freefall.config import Config
+
+    assert BrainConfig().reply_opens_in_thinking is False
+    assert Config().reply_opens_in_thinking is False
+    assert BrainConfig(reply_opens_in_thinking=True).reply_opens_in_thinking is True
