@@ -645,3 +645,34 @@ def test_claude_plan_limit_falls_back_before_any_command():
     assert result.status == "done" and result.fell_back_from == "Claude"
     assert brain.provider is terra
     assert len(terra.calls) == 1
+
+
+def test_terra_plan_limit_falls_back_to_local_ollama_before_any_command():
+    """The chain Claude -> Terra -> local model. Each step only before the
+    turn's first command; the local model is free (no key)."""
+    from freefall.providers.base import ProviderError
+
+    brain, local, _, _ = make('done "verified"\n', verify_done=False)
+
+    class Terra:
+        name = "chatgpt:gpt-6.1-terra"
+        plan_limit_fallback = staticmethod(lambda: local)
+
+        async def stream(self, *args, **kwargs):
+            if False:
+                yield ""
+            raise ProviderError("You have hit your usage limit for this plan.", status=429)
+
+    brain.provider = Terra()
+    result = asyncio.run(brain.run("test"))
+    assert result.status == "done" and brain.provider is local
+    assert result.fell_back_from == "ChatGPT"  # the first plan that ran out
+    assert len(local.calls) == 1
+
+
+def test_a_blip_is_not_a_plan_limit():
+    from freefall.providers.base import ProviderError, is_plan_limit
+
+    assert is_plan_limit(ProviderError("Claude plan limit reached", status=429))
+    assert not is_plan_limit(ProviderError("model busy, try again", status=503))
+    assert not is_plan_limit(ProviderError("invalid API key", status=401))

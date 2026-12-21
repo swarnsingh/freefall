@@ -45,7 +45,7 @@ from ..commands import (
 from ..decide import base as dq
 from ..decide.base import Decider
 from ..open_links import SCHEME
-from ..providers.base import ClaudePlanLimit, Message, Provider, ProviderError, blip_delay, next_step, unreadable_reply
+from ..providers.base import ClaudePlanLimit, Message, Provider, ProviderError, blip_delay, is_plan_limit, next_step, unreadable_reply
 from ..redact import error_text
 from ..safety.gate import (
     AX_FOCUS_FAILED,
@@ -2827,12 +2827,18 @@ class Brain:
                     continue
                 fallback = getattr(self.provider, "plan_limit_fallback", None)
                 if (
-                    isinstance(exc, ClaudePlanLimit) and fallback is not None
+                    is_plan_limit(exc) and fallback is not None
                     and self._turn_commands == 0 and not self._stopping() and not self.gate.held
                 ):
+                    # Claude -> Terra (Codex) -> local Ollama: each step only
+                    # before the turn's first command, so nothing is replayed.
+                    was = self.provider.name
                     self.provider = fallback()
-                    result.fell_back_from = "Claude"
-                    self._log("planner_fallback", turn=turn, provider=self.provider.name, reason="Claude plan limit")
+                    # The first plan that ran out, in words the user sees.
+                    low = was.lower()
+                    label = "Claude" if "claude" in low else "ChatGPT" if low.startswith(("chatgpt", "codex", "openai")) else was
+                    result.fell_back_from = result.fell_back_from or label
+                    self._log("planner_fallback", turn=turn, provider=self.provider.name, reason="plan limit")
                     self.feedback = feedback_before + list(self.feedback)
                     self.extra_images = images_before + self.extra_images
                     turn -= 1
