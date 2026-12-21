@@ -63,6 +63,7 @@ from dataclasses import dataclass
 from typing import Awaitable, Callable, Iterable, Sequence
 
 from ..commands import (
+    MUTATING,
     Command,
     command_element,
     describe_command,
@@ -76,7 +77,9 @@ from ..decide import base as q
 from ..decide.base import Answer, Decider, MalformedDecision
 from ..decide.local import BACKS_OUT, LocalDecider, normalize, readings, risky
 from ..platforms import resolve_platform
+from ..elements import ElementTable
 from ..types import Frame
+from . import inject
 from .clipboard import CLIPBOARD_CAP, ClipboardUnreadable
 from .terminal import ask_line
 
@@ -2239,6 +2242,7 @@ class SafetyGate:
         held: Iterable[str] = (),
         allow_fast: bool = True,
         app: str | None = None,
+        table: ElementTable | None = None,
     ) -> Verdict:
         """Rules + risk score, no user interaction. Safe to run concurrently for
         several streamed commands so risk latency overlaps model writing.
@@ -2253,11 +2257,21 @@ class SafetyGate:
         the gate cannot tell a search field from a Send button. `app`: the
         bundle id of the app the line goes to, when the brain knows it is
         still in front (None: unknown); only an editor app in EDITOR_APPS
-        lets Return in a text area run without asking."""
+        lets Return in a text area run without asking.
+
+        `table`: the element table the brain is looking at. A mutating line
+        is refused when text on screen addresses an AI agent next to what it
+        acts on, and asked about (refused with confirmations off) when that
+        text is elsewhere on screen (safety/inject.py)."""
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
         focus = self._elements(cmd, targets)
+        if table is not None and cmd.verb in MUTATING:
+            hit = inject.scan(table, next(iter(focus), None))
+            if hit is not None:
+                action = "deny" if hit.near or not self.confirmations else "confirm"
+                return Verdict(action, inject.reason(hit))
         editor_multiline = (
             v is not None and v.reason == MULTILINE_REASON and cmd.verb in TEXT_VERBS and self.platform == "macos"
             and bool(focus) and all(editor_text_area(el, app) for el in focus)

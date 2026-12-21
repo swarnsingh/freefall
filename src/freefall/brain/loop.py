@@ -1059,7 +1059,7 @@ class Brain:
             hit = None
         if not keeps_app(cmd, hit, focus_before, held, self.clicks_keep_app()):
             self._plan_app = None
-        return {"targets": targets, "held": held, "app": app}
+        return {"targets": targets, "held": held, "app": app, "table": self.table}
 
     async def _let_go_before_exit(self, why: str) -> None:
         """A run is ending (done, early done, max turns, timeout, an
