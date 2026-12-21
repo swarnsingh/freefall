@@ -71,7 +71,7 @@ dmg-check:
 
 test: test-python test-swift
 
-test-python: $(PY)
+test-python: $(PY) typed-fixture-gate
 	$(PY) -m pip install --quiet --disable-pip-version-check -e '.[dev]' 2>/dev/null || uv pip install --quiet --python $(PY) -e '.[dev]'
 	$(PY) -m pytest -p no:cacheprovider
 
@@ -307,3 +307,7 @@ bench-speed: venv
 bench-report: venv
 	$(PY) scripts/bench_report.py
 
+
+.PHONY: typed-fixture-gate
+typed-fixture-gate:
+	python3 scripts/typed_fixture.py

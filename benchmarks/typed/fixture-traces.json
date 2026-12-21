@@ -1,0 +1,8 @@
+{
+  "answer-repeat":[{"kind":"answer","task":1,"text":"4","visible":true},{"kind":"answer","task":2,"text":"4","visible":true}],
+  "route-replace":[{"kind":"action","task":1,"name":"open_browser"},{"kind":"cancel","task":1},{"kind":"action","task":2,"name":"search"},{"kind":"result","task":2,"text":"Jaipur to Bangalore research only"}],
+  "default-browser":[{"kind":"action","task":1,"name":"open_browser","browser":"system-default"},{"kind":"action","task":1,"name":"new_tab"}],
+  "interrupted-wait":[{"kind":"wait","task":1,"ms":100},{"kind":"stop","task":1}],
+  "clarification":[{"kind":"action","task":1,"name":"open_settings"}],
+  "multi-step-search":[{"kind":"action","task":1,"name":"open_browser"},{"kind":"action","task":1,"name":"new_tab"},{"kind":"action","task":1,"name":"search"},{"kind":"result","task":1,"text":"options found"}]
+}
