@@ -43,7 +43,7 @@ from ..tasks.routines import Recording
 from ..elements import ElementStore
 from ..types import Frame
 from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
-from . import routines
+from . import ladder, routines, skills_match
 
 HEADER = struct.Struct(">BdI")
 OVERLAY_CHARS = 40  # the app's overlay label (CompanionNotice.limit)
@@ -540,6 +540,8 @@ class Session:
         self.memory = ""
         self.user_tasks = set()  # task ids the user started in the app (origin "user")
         self.routines = {}  # supplied by this client only, never read from another session
+        # Rephrased requests may run a saved skill only when the user turned it on (opt-in).
+        self.auto_skills = False
         self.displays = {}  # display id -> session.create display info (origin, size in points)
         self.last_scroll = None  # (brain clock, dx, dy) of the last scroll that ran: "again"
         self.request_pointer = None  # {x, y} global points sent with the current request
@@ -1489,6 +1491,39 @@ class Session:
         done = [line.rsplit(" (", 1)[0] for line in getattr(b, "confirmed", []) if line.endswith(("(ok)", "(ok, simulated)"))]
         return done, getattr(b, "in_flight", None)
 
+    def instant_intent(self, text, mode, user, app):
+        """The instant command this request is, or None (the first rung)."""
+        intent = instant.match(
+            text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app,
+            background=(mode or self.mode) == "background", windows=self.window_lister(),
+        )
+        if intent is None and user and self.private_capture and (mode or self.mode) != "guide":
+            frame = self.ring.newest()
+            table = self.elements.latest
+            if (
+                frame
+                and table
+                and table.frame_seq == frame.seq
+                and table.fits(frame.width, frame.height)
+                and (label := instant.click_label(text))
+                and (n := instant.exact_button(label, table))
+            ):
+                intent = instant.Intent("element", element=(table.table, n))
+        if intent and intent.expected_app and (mode or self.mode) == "background" and not self.target_app:
+            # Untargeted Background shortcuts go to the last acted-on PID,
+            # which need not be the app reported in front.
+            intent = None
+        return intent
+
+    def auto_skill(self, text, mode, app):
+        """A saved skill a rephrased request clearly means (server/skills_match.py),
+        or None. Only for the user's own request in the skill's target app, in an
+        acting mode; a tie or a near miss is the planner's."""
+        if not self.private_capture or (mode or self.mode) == "guide" or not self.target_app:
+            return None
+        found = skills_match.match(self.routines, text, self.target_app)
+        return found if isinstance(found, skills_match.Match) else None
+
     async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, split=True):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
@@ -1503,42 +1538,31 @@ class Session:
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
         routine = None
-        if user and key is None and provider is None:
-            routine = routines.match(self.routines, text)
-            if routine and (
-                not self.private_capture or routine.target != self.target_app or (mode or self.mode) == "guide"
-            ):
-                raise ValueError("share the routine's target app in an acting mode or dry-run")
-        # Instant commands ("scroll down", "next tab", ...) run without a model.
-        # A task re-activated from the list or sent to a named provider is
-        # always planned by the model.
-        if routine is None and key is None and provider is None:
+        app = None
+        skill_name = None
+        if key is None and provider is None:
             # Browser shortcuts need the app input goes to: the target, else
             # the app the client reports in front (None when it does not say).
             front = self.state.get("frontmost_app")
             app = self.target_app or (front if isinstance(front, str) else None)
-            intent = instant.match(
-                text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app,
-                background=(mode or self.mode) == "background", windows=self.window_lister(),
-            )
-            if intent is None and user and self.private_capture and (mode or self.mode) != "guide":
-                frame = self.ring.newest()
-                table = self.elements.latest
-                if (
-                    frame
-                    and table
-                    and table.frame_seq == frame.seq
-                    and table.fits(frame.width, frame.height)
-                    and (label := instant.click_label(text))
-                    and (n := instant.exact_button(label, table))
-                ):
-                    intent = instant.Intent("element", element=(table.table, n))
-            if intent and intent.expected_app and (mode or self.mode) == "background" and not self.target_app:
-                # Untargeted Background shortcuts go to the last acted-on PID,
-                # which need not be the app reported in front.
-                intent = None
-            if intent is not None:
-                return self.start_instant(text, intent, mode, decider, user=user)
+            # The fast-path ladder (server/ladder.py): instant, saved skill,
+            # rephrased skill (opt-in), then the planner. A task re-activated
+            # from the list or sent to a named provider skips it.
+            rung = ladder.route({
+                "instant": lambda: self.instant_intent(text, mode, user, app),
+                "skill": (lambda: routines.match(self.routines, text)) if user else None,
+                "auto": (lambda: self.auto_skill(text, mode, app)) if user and self.auto_skills else None,
+            })
+            if self.telemetry:
+                self.telemetry.event("route", kind=rung.kind, ms=round(rung.ms, 2), tried=list(rung.tried))
+            if rung.kind == "instant":
+                return self.start_instant(text, rung.payload, mode, decider, user=user)
+            if rung.kind == "skill":
+                routine = rung.payload
+                if not self.private_capture or routine.target != self.target_app or (mode or self.mode) == "guide":
+                    raise ValueError("share the routine's target app in an acting mode or dry-run")
+            elif rung.kind == "auto":
+                routine, skill_name = rung.payload.routine, rung.payload.name
             # "open Safari and search flights": Safari opens now, the
             # planner does the rest when it has.
             # Drive and Dry-run only: Background plans the whole request in
@@ -1565,6 +1589,8 @@ class Session:
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
+        if skill_name:
+            self.tasks.note(f"Using skill {skill_name}", t.id)
         if user:
             self.user_tasks.add(t.id)
             relax_close_combos(b.gate, text)
