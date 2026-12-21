@@ -62,6 +62,51 @@ class _Sentence:
             self.early.cancel()
 
 
+_CHOICE_SYNONYMS = {
+    # what people say -> words a button name may hold
+    "don't save": ("don't save", "delete", "discard", "don't keep"),
+    "no": ("don't save", "delete", "discard", "don't keep"),
+    "nahi": ("don't save", "delete", "discard"),
+    "save": ("save", "keep"),
+    "yes": ("save", "keep", "ok", "quit", "close"),
+    "haan": ("save", "keep", "ok", "quit", "close"),
+    "delete": ("delete", "don't save", "discard"),
+    "discard": ("discard", "delete", "don't save"),
+    "cancel": ("cancel",),
+    "keep it open": ("cancel",),
+    "leave it": ("cancel",),
+    "rehne do": ("cancel",),
+}
+
+
+def _norm(t: str) -> str:
+    t = t.casefold().replace("’", "'")
+    t = re.sub(r"\bdo not\b|\bdont\b|\bnot\b|\bnever\b", "don't", t)
+    return " ".join(re.findall(r"[\w']+", t))
+
+
+def pick_choice(text: str, names: list[str]) -> str | None:
+    """The button among `names` the user named ("don't save", "cancel"),
+    or None. The longest name said wins, so "don't save" is not "save"."""
+    said = f" {_norm(text)} "
+    norm = {n: _norm(n) for n in names}
+    # "don't save" never picks "Save": a name said after a negation is out.
+    hits = [
+        n for n, k in norm.items()
+        if k and f" {k} " in said and (k.startswith("don't ") or not re.search(rf"\b(?:don't|not|no|never) {re.escape(k)}\b", said))
+    ]
+    if hits:
+        return max(hits, key=lambda n: len(norm[n]))
+    for phrase, wants in sorted(_CHOICE_SYNONYMS.items(), key=lambda kv: -len(kv[0])):
+        if f" {phrase} " in said:
+            for want in wants:
+                found = [n for n, k in norm.items() if k == want or k.startswith(want + " ")]
+                if len(found) == 1:
+                    return found[0]
+            return None
+    return None
+
+
 def _dbg(msg: str) -> None:
     print(f"local-live: {msg}", file=sys.stderr, flush=True)
 
@@ -234,10 +279,12 @@ class LocalLiveAgent:
     def _steers_running(self, text: str) -> bool:
         """An update ("make it bigger") to the task the user started here
         within STEER_WINDOW_S, while it still runs."""
-        from ..server.session import is_steer
+        from ..server.session import is_correction, is_steer
 
         job = getattr(self.session, "job", None)
         running = job is not None and not job.done()
+        if running and is_correction(text):
+            return True  # "no, sorry, Jaipur to Bangalore": any time while it runs
         return running and time.monotonic() - self._last_request_t <= STEER_WINDOW_S and is_steer(text)
 
     async def _handle(self, sentence: _Sentence) -> None:
@@ -261,14 +308,26 @@ class LocalLiveAgent:
             return
         if key and text:
             # A confirmation is waiting: answer it by voice, no click needed.
-            # "No" works on its own; "yes" needs the wake word, so a "yes"
-            # from someone else in the room never approves a risky step.
+            # A yes counts only when the question was already showing when
+            # they started to speak (checked above), so an earlier sentence
+            # never approves a prompt that appeared after it.
             answer = yes_no(request if request is not None else text)
-            if answer is False or (answer is True and request is not None):
+            if answer is not None:
                 s.resolve(key, answer)
                 if DEBUG:
                     _dbg(f"confirmation answered by voice: {answer}")
                 return
+        choices = s.open_choice() if hasattr(s, "open_choice") else []
+        if choices and text and (pick := pick_choice(request if request is not None else text, choices)):
+            # The app asked after a spoken close ("Save changes?"): press the
+            # button they named. Their answer is final.
+            await s.emit("live.transcript", role="user", text=text)
+            await s.answer_choice(pick)
+            return
+        if not key and request is not None and yes_no(request) is True:
+            # "Freefall, yes" with nothing to answer: never a task of its own.
+            self.ignored += 1
+            return
         if text and _TO_SOMEONE_ELSE.match(text):
             self.ignored += 1  # "Hey Claude, ..." is for someone else
             return
@@ -315,7 +374,11 @@ class LocalLiveAgent:
             steer = getattr(s, "steer", None)
             recent = time.monotonic() - self._last_request_t <= STEER_WINDOW_S
             if steer is not None and (
-                woke or recent or _CONTINUES.match(request) or await self._addressed(request) >= ADDRESSED_MIN
+                woke
+                or recent
+                or _CONTINUES.match(request)
+                or self._steers_running(request)
+                or await self._addressed(request) >= ADDRESSED_MIN
             ):
                 # "keep the chart, but move the legend right": an update to
                 # the running task, planned with what already ran.

@@ -47,11 +47,36 @@ _NO = re.compile(
 )
 
 
+# "yes close it", "go ahead and close Notes", "proceed": a short yes with a
+# few words after it. Any no, wait or doubt in it makes it no answer at all.
+_YES_LEAD = re.compile(
+    r"^(?:yes|yeah|yep|yup|sure|ok|okay|confirm(?:ed)?|go\s+ahead|do\s+it|proceed|approved?|haan?|ha\s*ji|theek\s+hai"
+    r"|kar\s+do|हाँ|हां|ठीक\s+है|कर\s+दो)\b",
+    re.IGNORECASE,
+)
+_DOUBT = re.compile(
+    r"\b(?:no|not|don'?t|nope|wait|stop|cancel|hold|later|maybe|but|nahi|nahin|mat|ruko)\b|नहीं|मत|रुको", re.IGNORECASE
+)
+
+
 def yes_no(text: str) -> bool | None:
     """True for a spoken yes, False for a no, None for anything else."""
-    t = text.strip()
+    t = text.strip().replace("’", "'")
     if _YES.match(t):
         return True
     if _NO.match(t):
         return False
+    if (m := _YES_LEAD.match(t)) and len(t.split()) <= 6 and not _DOUBT.search(t):
+        # Only words about going ahead, plus at most one other (the app's
+        # name): "ok open Safari" is a new request, not an answer.
+        tail = [w for w in re.split(r"[\s,.!?।]+", t[m.end():].casefold()) if w]
+        if sum(w not in _YES_TAIL for w in tail) <= 1 and not any(w in _OTHER_VERBS for w in tail):
+            return True
     return None
+
+
+_YES_TAIL = frozenset(
+    "please do it go ahead and close quit that this the app window tab yes yeah sure now ji kar karo do de dijiye"
+    " proceed confirm delete save it's fine".split()
+)
+_OTHER_VERBS = frozenset("open search type click scroll find play show go switch send write new".split())

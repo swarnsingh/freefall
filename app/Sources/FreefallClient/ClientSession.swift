@@ -471,6 +471,28 @@ public final class ClientSession {
         }
         watchTargetApp()
         watchScreens()
+        captureStartedAt = Date()
+        watchCaptureStall()
+    }
+
+    var captureStartedAt: Date?
+    var stallTimer: Timer?
+
+    /// Restart a capture that went quiet with no error (CaptureWatchdog).
+    func watchCaptureStall() {
+        guard stallTimer == nil else { return }
+        stallTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
+            guard let self else { return timer.invalidate() }
+            if self.stopped { timer.invalidate(); self.stallTimer = nil; return }
+            guard let c = self.capturer, !c.stopped, self.connection.isOpen else { return }
+            if CaptureWatchdog.shouldRestart(capturing: self.capturing, lastFrameAt: self.lastScreenFrameAt,
+                                             startedAt: self.captureStartedAt, now: Date(),
+                                             held: self.framesHeld != nil, asleep: self.screensAsleep,
+                                             restartPending: self.captureRestart != nil) {
+                self.lastScreenFrameAt = nil
+                self.scheduleCaptureRestart(of: c, after: 0, why: "capture: no frame for \(Int(CaptureWatchdog.stallAfter)) s")
+            }
+        }
     }
 
     /// Restarts since the system stopped capture, until a frame gets through;
@@ -939,7 +961,7 @@ public final class ClientSession {
     /// When ScreenCaptureKit last delivered a real frame (never the gray
     /// self-test frames). Proof that Screen Recording works even when
     /// `CGPreflightScreenCaptureAccess()` says it does not.
-    public private(set) var lastScreenFrameAt: Date?
+    public internal(set) var lastScreenFrameAt: Date?
 
     /// Called on the main queue for every captured screen frame.
     public func noteScreenFrame(at date: Date = Date()) {
@@ -1062,8 +1084,14 @@ public final class ClientSession {
                 if s.outcome == "block" { overlay?.model.showError(s.reason ?? "Blocked for safety") }  // showError fits it in 40
             }
         case EventType.confirmRequest:
-            guard !takeoverPending else { return }
-            if let r = try? env.payload(ConfirmRequest.self) { confirm(r) }
+            guard let r = try? env.payload(ConfirmRequest.self) else { return }
+            // The user took over the mouse: no prompt shows, so answer no at
+            // once rather than leave the brain waiting on "Waiting for you".
+            guard !takeoverPending else {
+                send(EventType.confirmReply, ConfirmReply(confirmID: r.confirm_id, approved: false))
+                return
+            }
+            confirm(r)
         case EventType.inkDraw:
             if let i = try? env.payload(InkDraw.self) { ink(i) }
         case EventType.say:
@@ -1091,7 +1119,8 @@ public final class ClientSession {
         case EventType.liveActivity:
             if let a = try? env.payload(LiveActivity.self) {
                 if a.interrupted == true { voice.flush() }
-                if a.who == "user", a.active, !busy { overlay?.model.set(state: .listening) }
+                // Speaking to answer a pending prompt must not cancel it.
+                if a.who == "user", a.active, !busy, overlay?.model.confirm == nil { overlay?.model.set(state: .listening) }
                 events.liveActivity(a)
             }
         case EventType.clockReport:
@@ -1144,8 +1173,11 @@ public final class ClientSession {
 
     func confirm(_ r: ConfirmRequest) {
         if let o = overlay {
+            // Live: the question is said out loud first, then answered by
+            // voice, so give it at least 20 s.
+            let limit = microphoneCapturing ? max(confirmCountdown, 20) : confirmCountdown
             o.model.requestConfirm(id: r.confirm_id, summary: r.summary,
-                                   countdown: Self.confirmWait(requested: r.countdown_s, limit: confirmCountdown))
+                                   countdown: Self.confirmWait(requested: r.countdown_s, limit: limit))
         } else {
             let ok = config.autoConfirm ?? false
             events.log("confirmation \(ok ? "approved" : "denied") by --confirm policy")

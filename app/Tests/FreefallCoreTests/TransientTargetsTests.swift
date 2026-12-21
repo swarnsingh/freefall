@@ -124,6 +124,19 @@ import Testing
         #expect(ElementContext.currentDialogText(from: button.parent, mayRead: { _ in true }) == "Review Open file B?")
     }
 
+    @Test func aSavePanelsTextFromItsOwnProcessIsStillRead() {
+        // The button and the sheet belong to the app; the panel's text comes
+        // from the system's save-panel process. Ancestors keep the app check.
+        let sheet = FakeNode("AXSheet", label: "save")
+        let button = sheet.add(FakeNode("AXGroup")).add(FakeNode("AXButton", title: "Delete"))
+        let remote = sheet.add(FakeNode("AXStaticText", value: "Do you want to keep “Untitled 3”?"))
+        let appOnly: (FakeNode) -> Bool = { $0 !== remote }
+        #expect(ElementContext.currentDialogText(from: button.parent, mayRead: appOnly) == nil)
+        #expect(ElementContext.currentDialogText(from: button.parent, mayRead: appOnly, mayReadText: { _ in true })
+                == "save Do you want to keep “Untitled 3”?")
+        #expect(ElementContext.currentDialogText(from: button.parent, mayRead: { $0 !== sheet }, mayReadText: { _ in true }) == nil)
+    }
+
     @Test func aMenuInASheetTakesTheNearestDialog() {
         let app = FakeNode("AXApplication")
         let window = app.add(FakeNode("AXWindow", subrole: "AXDialog", title: "Preferences"))

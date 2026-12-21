@@ -53,6 +53,10 @@ RESUME_WINDOW_S = 60.0  # a paused task resumes only this soon after the pause
 # Barge-in: while the user talks over a running task, its next action waits
 # until what they said is understood (stop, update, or side talk), never longer.
 VOICE_HOLD_MAX_S = 6.0
+# After a spoken "close Notes": how long to watch for the app's own
+# "Save changes?" sheet, and how long its spoken choice stays open.
+CLOSE_SHEET_WAIT_S = 2.0
+VOICE_CHOICE_S = 60.0
 # Settings > Safety > Action speed. Balanced is how Freefall always ran.
 # Deliberate: a short gap between actions and a wait for the screen to go
 # still after Return or open, so the user can follow along. Fast: a shorter
@@ -81,10 +85,42 @@ STEER_NOTE = (
 )
 
 
+# A clear correction of what was just asked: "no, sorry, Jaipur to
+# Bangalore", "I mean Bangalore", "not Delhi, Mumbai". These update the
+# running task at any point while it runs, not only right after asking.
+CORRECTION = re.compile(
+    r"^\W*(?:no\b|nope|sorry|oops|my\s+bad|i\s+mean[t]?\b|i\s+meant|actually|instead|correction|scratch\s+that"
+    r"|wait\b|not\s+\w+\s*,|change\s+(?:it|that|this|the|to)\b|make\s+(?:it|that)\b|rather\b|wrong\b"
+    r"|nahi\b|nahin\b|galat\b|matlab\b)",
+    re.I,
+)
+
+
+_QUESTION = re.compile(r"\b(?:Do|Are|Would|Should|Can|Did|Is|Will|Save|Quit|Close|Delete|Discard)\b[^?]{0,200}\?")
+
+
+def spoken_dialog(text: str) -> str:
+    """The part of an app's dialog worth saying: its question and the
+    sentence after it, without the title ("alert") or panel labels
+    ("Where:", "Tags:")."""
+    text = re.sub(r"^(?:alert|dialog|sheet)\b[\s:]*", "", (text or "").strip(), flags=re.I)
+    m = _QUESTION.search(text)
+    if not m:
+        return text[:200]
+    rest = text[m.end():].lstrip()
+    nxt = re.match(r"[^.?!:]{1,160}[.!]", rest)
+    return (m[0] + (" " + nxt[0] if nxt else ""))[:300]
+
+
+def is_correction(text: str) -> bool:
+    """A follow-up that corrects the running task, whenever it is said."""
+    return bool(CORRECTION.match(text or "")) and 2 <= len((text or "").split()) <= 40 and len(text) <= 400
+
+
 def is_steer(text: str) -> bool:
     """A follow-up that adjusts the running task rather than starting a new one."""
     # One word ("no", "wait") is an answer or a pause, not an update.
-    return bool(STEER.match(text or "")) and len(text.split()) >= 2 and len(text) <= 400
+    return (bool(STEER.match(text or "")) and len(text.split()) >= 2 and len(text) <= 400) or is_correction(text)
 
 
 @dataclass
@@ -499,12 +535,68 @@ class Session:
             self.media_seq += 1
             await self.ws.send(HEADER.pack(kind, self.clock.now(), self.media_seq) + payload)
 
-    async def label(self, value):
+    async def label(self, value, detail=None):
         if value in ("Paused", "Listening"):
             self.held.clear()
-        if value != self.status:
+        if value != self.status or detail:
             self.status = value
-            await self.emit("computer.label.updated", label=value)
+            if detail:
+                await self.emit("computer.label.updated", label=value, detail=detail)
+            else:
+                await self.emit("computer.label.updated", label=value)
+
+    # (button names, expiry, app): the app asked a question after a spoken
+    # close ("Save changes?"); local Live presses the button the user names.
+    voice_choice: tuple[list[str], float, str] | None = None
+
+    def open_choice(self) -> list[str]:
+        c = self.voice_choice
+        if c is None or time.monotonic() > c[1]:
+            self.voice_choice = None
+            return []
+        return c[0]
+
+    _choice_app: str | None = None  # the app whose question was just answered
+
+    async def answer_choice(self, pick: str) -> None:
+        """Press the button the user named. The app may ask again (TextEdit:
+        one "Save changes?" per document), which is read out the same way."""
+        names, _, app = self.voice_choice or ([], 0.0, "The app")
+        self.voice_choice = None
+        self._choice_app = app  # before the click task starts, so it sees it
+        await self.start_now(f'click "{pick}"')
+
+    async def watch_close_sheet(self, app: str, before) -> None:
+        """After a spoken close: when the app asks first (unsaved changes, a
+        running download), read its question out and wait for a spoken
+        answer. Nothing is decided for the user: their answer is final."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + CLOSE_SHEET_WAIT_S
+        table = before
+        while (left := deadline - loop.time()) > 0:
+            try:
+                async with asyncio.timeout(left):
+                    table = await self.elements.next_table(table)
+            except TimeoutError:
+                return
+            names, question = [], ""
+            for e in table.elements.values():
+                if e.get("layer") not in ("sheet", "dialog") or e.get("role") not in ("AXButton",):
+                    continue
+                if e.get("enabled") is False:
+                    continue
+                name = (e.get("title") or e.get("label") or "").strip()
+                if name and name not in names and len(name) <= 40:
+                    names.append(name)
+                question = question or (e.get("dialog") or "").strip()
+            question = spoken_dialog(question)
+            if names:
+                self.voice_choice = (names, time.monotonic() + VOICE_CHOICE_S, app)
+                said = ", ".join(names[:-1]) + (" or " if len(names) > 1 else "") + names[-1]
+                ask = f"{app} asks: {question[:200]}" if question else f"{app} is asking before it closes."
+                await self.emit("say", text=f"{ask} Say {said}.")
+                await self.label("Waiting for you", detail=f"Say {said}")
+                return
 
     async def request(self, key, kind, timeout, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
@@ -956,7 +1048,7 @@ class Session:
                 await self.stop()  # also forgets any earlier pause
                 if paused is not None and self.tasks.get(paused):
                     self.paused_by_move = PausedTask(paused, self.clock.now(), progress)
-                    await self.label("Paused: stop moving the mouse to continue")
+                    await self.label("Paused", detail="Stop moving the mouse to continue")
                 if d.get("scope") == "escape":
                     await self.live_stop()  # Esc twice ends the live session too
             case "task.resume":
@@ -1306,6 +1398,8 @@ class Session:
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not."""
+        # Anything else said after the app's own question ends that question.
+        self.voice_choice = None
         self.idle()
         self.paused_by_move = None  # a new task: the earlier pause never resumes
         self.voice_hold(False)
@@ -1612,10 +1706,16 @@ class Session:
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
-                if getattr(intent, "user_close", False):
-                    # The user said "close the tab" themselves: that is the
-                    # confirmation, so cmd+w runs without a countdown.
-                    b.gate.close_combos = [c for c in b.gate.close_combos if c != {"cmd", "w"}]
+                if intent.user_close and t.id in self.user_tasks:
+                    # The user said "close Notes" / "close the tab" themselves:
+                    # that is the confirmation, so the shortcut runs without
+                    # asking. Unsaved work makes the app ask, read out below.
+                    keys = set(intent.keys)
+                    b.gate.close_combos = [c for c in b.gate.close_combos if not c <= keys]
+                followup, self._choice_app = self._choice_app, None
+                if followup and intent.kind == "element" and t.id in self.user_tasks:
+                    # A button the user named when the app asked: already answered.
+                    b.gate.preapproved = True
                 b.executor.expected_app = intent.expected_app
                 await self.publish_tasks()
                 if intent.element:
@@ -1629,9 +1729,12 @@ class Session:
                         or not table.fits(latest.width, latest.height)
                     ):
                         raise instant.InstantError("The button changed before the click. Please try again.")
+                before = self.elements.latest
                 await b.raw(lines)
                 failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
                 ran = not failed and len(b.timings) >= len(lines)
+                if ran and not b.cfg.dry_run and (intent.user_close or followup):
+                    await self.watch_close_sheet(intent.expected_app or followup or "The app", before)
                 # A scroll the client accepted can still move nothing (the
                 # point is over a part that does not scroll, or the app
                 # ignores the event): it is done only when the screen shows it.
@@ -1688,7 +1791,8 @@ class Session:
         self.tasks.done(t.id)
         self.current = None
         await self.publish_tasks()
-        await self.label("Listening")
+        if not self.open_choice():
+            await self.label("Listening")
 
     def _log_instant(self, kind, status, timings):
         # Omit arguments, client errors and the placeholder model timestamps from raw().

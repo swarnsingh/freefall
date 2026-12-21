@@ -959,6 +959,21 @@ import Testing
         #expect(b.expired(at: 20))
     }
 
+    @Test func whatTheUserSaidClearsOnceTheTaskIsOver() {
+        let b = BuddyModel.Bubble(text: "open Notes", style: .transcript, start: 10)
+        // Stays while Freefall works on it, however long that takes.
+        #expect(!b.transcriptExpired(at: 100, busy: true, lastBusyEnd: nil))
+        // Task ended at 12: gone after 8 s from the start (never sooner)...
+        #expect(!b.transcriptExpired(at: 17, busy: false, lastBusyEnd: 12))
+        #expect(b.transcriptExpired(at: 18.5, busy: false, lastBusyEnd: 12))
+        // ...or 3 s after a later end.
+        #expect(!b.transcriptExpired(at: 31, busy: false, lastBusyEnd: 30))
+        #expect(b.transcriptExpired(at: 33.5, busy: false, lastBusyEnd: 30))
+        // Speech that started no task clears too.
+        #expect(b.transcriptExpired(at: 18.5, busy: false, lastBusyEnd: nil))
+        #expect(!BuddyModel.Bubble(text: "hi", style: .say, start: 10).transcriptExpired(at: 99, busy: false, lastBusyEnd: nil))
+    }
+
     @Test func keyboardLayoutResolvesNamedKeysToFixedCodes() {
         #expect(KeyboardLayout.shared.resolve("return") == 36)
         #expect(KeyboardLayout.shared.resolve("escape") == 53)

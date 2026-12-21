@@ -195,7 +195,9 @@ def run_confirm(words):
     return s
 
 
-def test_yes_needs_the_wake_word():
+def test_plain_yes_answers_a_prompt_that_was_already_showing():
+    # Hands-free: no wake word and no click. The second yes finds nothing
+    # pending and never starts a task.
     s = run_confirm(["yes", "Freefall, yes"])
     assert s.answers == [("k1", True)]
     assert s.started == []

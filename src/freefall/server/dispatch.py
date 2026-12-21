@@ -249,8 +249,14 @@ class WireGate(SafetyGate):
     def mouse_held(self, held=()):
         return super().mouse_held(set(held) | self.reported_held())
 
+    # The user already answered this by voice: a button they named in the
+    # app's own question ("Don't Save", "Delete"). Their answer is final.
+    preapproved = False
+
     async def ask(self, cmd, verdict):
         s = self.s
+        if self.preapproved:
+            return True
         key = uuid.uuid4().hex
         await s.label("Waiting for you")
         # A floor on the target names what the line lands on: `press space
@@ -261,16 +267,29 @@ class WireGate(SafetyGate):
             else (verdict.reason if verdict.reason.startswith("the focused element") else "")
         )
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
-        approved = await s.request(
-            key,
-            "confirm.request",
-            60,
-            confirm_id=key,
-            cmd_id=s.cmd_id,
-            summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
-            countdown_s=60,
-        )
-        await s.label("Working")
+        if self.live:
+            # Hands-free: say the question; "yes" or "no" answers it.
+            await s.emit("say", text=spoken_question(verdict.reason, target))
+        try:
+            approved = await s.request(
+                key,
+                "confirm.request",
+                60,
+                confirm_id=key,
+                cmd_id=s.cmd_id,
+                summary=what + (" (held: " + ", ".join(sorted(self.held)) + ")" if self.held else ""),
+                countdown_s=60,
+            )
+        finally:
+            # Also when the task is stopped or replaced while it waits.
+            await s.label("Working")
+        if approved is None:
+            # Nobody answered (or the prompt never showed): never silent.
+            await s.emit("error", code="not_confirmed", message="Not confirmed, so that step did not run.")
+            if self.live:
+                await s.emit("say", text="No answer, so I did not do it.")
+        elif approved is False and self.live:
+            await s.emit("say", text="Okay, I did not do it.")
         return approved is True
 
     async def finalize(self, cmd, v):
@@ -293,7 +312,7 @@ class WireGate(SafetyGate):
             reason=v.reason,
         )
         v = await super().finalize(cmd, v)
-        if v.action == "allow" and v.countdown and self.live and s.mode != "guide":
+        if v.action == "allow" and v.countdown and self.live and s.mode != "guide" and not self.preapproved:
             await self.countdown(cmd, v)
         return v
 
@@ -572,6 +591,19 @@ def client_to_session(at, frame):
     if not isinstance(at, (int, float)) or not isinstance(client_ts, (int, float)):
         return None
     return at + (frame.t - client_ts)
+
+
+def spoken_question(reason: str, target: str = "") -> str:
+    """The confirmation, said out loud: what the step does, then yes or no."""
+    kind = (reason or "").split(":")[0].strip()
+    action = {"deletes": "delete something", "quits or closes": "close it", "sends": "send it"}.get(kind)
+    if action:
+        q = f"This will {action}. Go ahead?"
+    elif target and len(target) <= 80:
+        q = f"Should I press {target}?"
+    else:
+        q = "This step needs your OK. Go ahead?"
+    return q + " Say yes or no."
 
 
 class SessionBrain(Brain):

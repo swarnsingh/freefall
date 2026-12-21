@@ -1,5 +1,6 @@
 """Local speech, grounding and recovery with fake screens, no posted input."""
 
+from dataclasses import replace
 import asyncio
 from unittest.mock import AsyncMock
 
@@ -132,9 +133,30 @@ def test_live_click_samples_pointer_at_endpoint_not_after_transcription():
     asyncio.run(run())
 
 
+def test_the_users_own_close_runs_without_asking(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+
+    async def run():
+        async with client("drive", decider="local") as (ws, s):
+            await send(ws, "client.state", frontmost_app="Safari")
+            await send(ws, "input.text.append", text="close this tab in Safari")
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            assert cmd["line"] == "press cmd+w"
+            await ack(ws, cmd)
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("changed", [True, False])
 def test_close_rechecks_focus_after_confirmation(monkeypatch, changed):
     as_brain_host(monkeypatch, "macos")
+    # A close the user did not say themselves (no user_close) still asks,
+    # and the front app is checked again after the answer.
+    real = instant.match
+    monkeypatch.setattr(
+        instant, "match", lambda *a, **k: (lambda i: replace(i, user_close=False) if i else i)(real(*a, **k))
+    )
 
     async def run():
         async with client("drive", decider="local") as (ws, s):

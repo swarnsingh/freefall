@@ -151,6 +151,17 @@ _CLOSE_TAB = re.compile(
     re.I,
 )
 
+# "close it", "close this window": the front window (or tab), never Quit.
+_CLOSE_WINDOW = re.compile(r"^(?:(?:the|this|that|current|the\s+current)\s+)?(?:window|it|this|that)$", re.I)
+# "quit this app", "close the app": the front app.
+_THIS_APP = re.compile(r"^(?:(?:the|this|that|current|the\s+current)\s+)?(?:app|application|program)$|^it$", re.I)
+# Hinglish / Hindi: "Notes band karo", "Notes बंद करो", "band karo Notes".
+_HINDI_CLOSE = re.compile(
+    r"^(?:(?P<a>.+?)\s+(?:ko\s+)?(?:bandh?|बंद)\s+(?:karo|kar\s+do|kardo|करो|कर\s+दो)"
+    r"|(?:bandh?|बंद)\s+(?:karo|kar\s+do|kardo|करो|कर\s+दो)\s+(?P<b>.+))$",
+    re.I,
+)
+
 # What people say for an app whose real name differs.
 _APP_ALIASES = {
     "settings": "System Settings",
@@ -307,6 +318,11 @@ class Intent:
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
     element: tuple[str, int] | None = None  # table id and element number, never a bare ordinal
     expected_app: str = ""  # recheck this shortcut target after the gate, before sending
+    # The user said "close Notes" / "close the tab" themselves: that is the
+    # confirmation, so the close shortcut runs without asking. If the app
+    # has unsaved work it shows its own "Save changes?" sheet, which is read
+    # out and answered by voice (session.watch_close_sheet).
+    user_close: bool = False
 
 
 _NAMED_CLICK = re.compile(r"(?:click|tap)\s+(?:on\s+)?(?:the\s+)?(.{1,80}?)(?:\s+button)?", re.I)
@@ -466,23 +482,40 @@ def match(
             return None
         return Intent("type", text=body)
 
+    if ("band" in low or "बंद" in s) and len(s) <= 80 and (hi := _HINDI_CLOSE.fullmatch(s)) and resolve_platform(platform) == "macos":
+        verb, rest = "close", (hi["a"] or hi["b"] or "").strip()
+        if re.fullmatch(r"(?:ise|isko|yeh|ye|ye\s+wala|यह|इसे|इसको)", rest, re.I):
+            rest = "it"
+
     if verb in ("close", "quit", "exit") and rest and resolve_platform(platform) == "macos":
-        if not app or app_name(app) in NEVER_QUIT:
+        if not app or app_name(app) in {"freefall", "loginwindow", "systemuiserver", "windowserver", "dock"}:
             return None
         front = app_name(app)
         if verb == "close" and (tab := _CLOSE_TAB.fullmatch(rest)):
             browser = tab["browser"]
             if not is_browser(app) or (browser and browser.lower() != "browser" and app_name(browser) != front):
                 return None
-            return Intent("press", keys=("cmd", "w"), expected_app=app)
+            return Intent("press", keys=("cmd", "w"), expected_app=app, user_close=True)
+        # "close it", "close this window": Cmd+W on the front window (a tab in
+        # a browser). Never turn a window request into Quit.
+        if verb == "close" and (w := _CLOSE_WINDOW.fullmatch(rest)):
+            # In a browser Cmd+W closes the tab; the window is Cmd+Shift+W.
+            window = is_browser(app) and "window" in w[0].lower()
+            keys = ("cmd", "shift", "w") if window else ("cmd", "w")
+            return Intent("press", keys=keys, expected_app=app, user_close=True)
+        if front in NEVER_QUIT:
+            return None
+        # "quit it", "close this app": the front app.
+        if _THIS_APP.fullmatch(rest):
+            return Intent("press", keys=("cmd", "q"), expected_app=app, user_close=True)
         name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
-        # Cmd+W can close a tab instead of a window. Let the planner see
-        # the window controls. Never turn a window request into Quit.
+        # Anything else about tabs or windows ("close all tabs", "close the
+        # Notes window") needs the planner to see the window controls.
         if re.search(r"\b(?:tabs?|windows?|all|everything|it|this|that)\b", name, re.I):
             return None
         name = re.sub(r"\s(app|application)$", "", name, flags=re.I).strip()
         if name and app_name(name) == front and not _TASKY.search(name):
-            return Intent("press", keys=("cmd", "q"), expected_app=app)
+            return Intent("press", keys=("cmd", "q"), expected_app=app, user_close=True)
         return None
 
     if verb == "open" and rest:

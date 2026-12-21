@@ -74,13 +74,18 @@ def test_spoken_close_tab_targets_only_the_matching_browser(text, app):
         ("close tab in Safari", "Google Chrome"),
         ("close Notes window", "Notes"),
         ("close all Safari windows", "Safari"),
-        ("close window", "Safari"),
         ("close Finder", "Finder"),
         ("quit Freefall", "Freefall"),
     ],
 )
 def test_wrong_target_or_scope_never_gets_a_close_shortcut(text, app):
     assert instant.match(text, platform="macos", app=app) is None
+
+
+def test_close_window_in_a_browser_closes_the_window_not_the_tab():
+    i = instant.match("close window", platform="macos", app="Safari")
+    assert i.keys == ("cmd", "shift", "w") and i.user_close
+    assert instant.match("close it", platform="macos", app="Safari").keys == ("cmd", "w")
 
 
 def test_close_a_named_site_tab_goes_to_the_model():

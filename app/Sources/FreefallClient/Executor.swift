@@ -996,7 +996,11 @@ public final class Executor {
         var dialogMatches = true
         if let text = expected.dialog {
             guard !node.isSecure else { return fail("stale_target") }
-            dialogMatches = ElementContext.currentDialogText(from: node.parent) { isCurrent() && $0.pid == pid } == text
+            let now = withoutActuallyEscaping(isCurrent) { current in
+                ElementContext.currentDialogText(from: node.parent, mayRead: { current() && $0.pid == pid },
+                                                 mayReadText: { _ in current() })
+            }
+            dialogMatches = now.map { ElementContext.sameDialog(text, $0) } ?? false
         }
         let now = ElementReader.snapshot(node)
         if let why = ElementCheck.changed(expected, now) { return fail("stale_target", why) }

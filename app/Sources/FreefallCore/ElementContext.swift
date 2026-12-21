@@ -95,9 +95,42 @@ public enum ElementContext {
         return dialogText(title: title, texts: texts)
     }
 
+    /// Whether a dialog read at click time is the one the element was listed
+    /// in. Panels keep loading labels ("Where:", "Tags:") after they appear,
+    /// so when both readings ask a question, the questions decide: the same
+    /// question is the same dialog, a different one is not. Without a
+    /// question the texts must match exactly.
+    public static func sameDialog(_ listed: String, _ now: String) -> Bool {
+        if listed == now { return true }
+        let a = questions(listed), b = questions(now)
+        // A title or label glued on the front ("save Do you want ...?") is
+        // not a different question: one must end with the other.
+        return !a.isEmpty && a.count == b.count && zip(a, b).allSatisfy { x, y in
+            min(x.count, y.count) >= 12 && (x.hasSuffix(y) || y.hasSuffix(x))
+        }
+    }
+
+    static func questions(_ text: String) -> [String] {
+        var out: [String] = []
+        var current = ""
+        for ch in text {
+            current.append(ch)
+            if ch == "?" || ch == "." || ch == "!" || ch == ":" {
+                let s = current.trimmingCharacters(in: .whitespaces)
+                if ch == "?", !s.isEmpty { out.append(s) }
+                current = ""
+            }
+        }
+        return out
+    }
+
     /// Recheck a listed dialog from the target's parent. nil means the
     /// dialog could not be verified. An empty dialog returns "".
-    public static func currentDialogText<N: ContextNode>(from parent: N?, maxDepth: Int = 32, mayRead: (N) -> Bool) -> String? {
+    /// `mayReadText` reads the dialog's own text: Save and Open panels run in
+    /// a system process, so their text has another pid than the app's
+    /// ancestors (`mayRead`). nil: `mayRead` for both.
+    public static func currentDialogText<N: ContextNode>(from parent: N?, maxDepth: Int = 32, mayRead: (N) -> Bool,
+                                                         mayReadText: ((N) -> Bool)? = nil) -> String? {
         var p = parent
         for _ in 0..<max(0, maxDepth) {
             guard let a = p, mayRead(a) else { return nil }
@@ -105,7 +138,9 @@ public enum ElementContext {
             guard !isSecure(role: role, subrole: subrole) else { return nil }
             if isDialog(role: role, subrole: subrole) {
                 let title = a.title
-                return dialogText(of: a, title: title.isEmpty ? a.label : title, mayRead: mayRead)
+                let shown = title.isEmpty ? a.label : title
+                if let readText = mayReadText { return dialogText(of: a, title: shown, mayRead: readText) }
+                return dialogText(of: a, title: shown, mayRead: mayRead)
             }
             if role == "AXWindow" || role == "AXApplication" { break }
             p = a.parent
