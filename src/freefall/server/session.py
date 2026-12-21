@@ -116,6 +116,37 @@ def spoken_dialog(text: str) -> str:
     return (lead + m[0] + (" " + nxt[0] if nxt else ""))[:300]
 
 
+_NEGATION = re.compile(r"(?:don'?t|do\s+not|never|without|not|no)\s+(?:\w+\s+){0,2}$", re.I)
+
+
+def _says(text: str, verbs: str) -> bool:
+    """The request uses one of `verbs` as a command, not after a negation."""
+    for m in re.finditer(rf"\b(?:{verbs})\b", text or "", re.I):
+        if not _NEGATION.search(text[: m.start()]):
+            return True
+    return False
+
+
+def relax_close_combos(gate, text: str) -> None:
+    """The user said "close ..." or "quit ...": that request is the
+    confirmation for the matching shortcut (Cmd+W / Ctrl+W for close, Cmd+Q /
+    Alt+F4 for quit), so the planner's key press runs without asking again. A
+    request that does not say it, or says "don't close it", leaves the gate as
+    it was; delete and send shortcuts always keep asking."""
+    wants_close = _says(text, "close|shut")
+    wants_quit = _says(text, "quit|exit")
+    if not (wants_close or wants_quit):
+        return
+    keep = []
+    for combo in gate.close_combos:
+        closes = "w" in combo
+        quits = "q" in combo or "f4" in combo
+        if (closes and wants_close) or (quits and wants_quit):
+            continue
+        keep.append(combo)
+    gate.close_combos = keep
+
+
 def is_correction(text: str) -> bool:
     """A follow-up that corrects the running task, whenever it is said."""
     return bool(CORRECTION.match(text or "")) and 2 <= len((text or "").split()) <= 40 and len(text) <= 400
@@ -659,6 +690,11 @@ class Session:
             answer = yes_no(said)
             if answer is not None:
                 self.resolve(key, answer)
+                return True
+            if len(said.split()) <= 4 and not is_stop(said):
+                # A short, unclear reply to a waiting question: ask again and
+                # keep waiting, never guess and never start a task from it.
+                await self.emit("say", text="Sorry, I did not catch that. Yes or no?")
                 return True
         names = self.open_choice()
         if names and (pick := pick_choice(said, names)):
@@ -1530,6 +1566,7 @@ class Session:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
         if user:
             self.user_tasks.add(t.id)
+            relax_close_combos(b.gate, text)
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id

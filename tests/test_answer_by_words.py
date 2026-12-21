@@ -45,9 +45,21 @@ def test_a_yes_with_nothing_waiting_is_not_an_answer():
     assert run(st, "yes") is False and resolved == []
 
 
-def test_something_else_is_not_an_answer():
+def test_a_long_new_request_is_not_an_answer():
     st, resolved, _ = _stub(key="k1")
     assert run(st, "open Safari and search for kites") is False and resolved == []
+
+
+def test_an_unclear_short_reply_asks_again_and_keeps_waiting():
+    st, resolved, _ = _stub(key="k1")
+    spoken = []
+
+    async def emit(kind, **data):
+        spoken.append((kind, data))
+
+    st.emit = emit
+    assert run(st, "hmm maybe") is True and resolved == []
+    assert spoken and spoken[0][0] == "say" and "Yes or no" in spoken[0][1]["text"]
 
 
 def test_a_named_button_answers_the_apps_question():
