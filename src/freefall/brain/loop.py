@@ -72,7 +72,7 @@ class PlannerStalled(RuntimeError):
 
 _SEARCH_SPELLING = re.compile(
     r"(?P<prefix>search for )(?P<query>[a-z]+), *(?P<letters>[a-z](?: +[a-z])+)"
-    r"(?P<suffix>[.!]?|[.!]?\s+(?:then|and) open the second result[.!]?)",
+    r"(?P<suffix>[.!]?|[.!]?\s+(?:then|and) open the second results?[.!]?)",
     re.I,
 )
 
@@ -1839,7 +1839,7 @@ class Brain:
         ):
             return None
         request = re.fullmatch(
-            r"search for ([^.!?]+?)[.!]?\s+(?:then|and) open the second result[.!]?",
+            r"search for ([^.!?]+?)[.!]?\s+(?:then|and) open the second results?[.!]?",
             self.task.strip(), re.I,
         )
         if not request:

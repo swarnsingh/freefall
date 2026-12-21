@@ -18,7 +18,11 @@ from freefall.elements import ElementTable
     (("1",), None),
 ])
 @pytest.mark.parametrize("delayed", [False, True])
-def test_search_handoff_requires_unambiguous_second_row(labels, opened_value, delayed):
+@pytest.mark.parametrize("task", [
+    "Search for Jev, J E V. Then open the second result.",
+    "search for Jev and open the second results.",
+])
+def test_search_handoff_requires_unambiguous_second_row(labels, opened_value, delayed, task):
     table = ElementTable("search", 1, 400, 300, {
         1: {"role": "AXStaticText", "value": "Results for Jev"},
         2: {"role": "AXStaticText", "value": "Nothing opened"},
@@ -34,7 +38,7 @@ def test_search_handoff_requires_unambiguous_second_row(labels, opened_value, de
         table=table, elements=SimpleNamespace(latest=table),
         cfg=SimpleNamespace(background=True, dry_run=False, app_response_timeout_s=1),
         task_from_partial=False, _ever_mutated=True, _hold=None,
-        task="Search for Jev, J E V. Then open the second result.",
+        task=task,
         _frames_held_now=lambda: False, _stopping=lambda: False, clock=SimpleNamespace(now=lambda: 2.0),
         _dispatch=AsyncMock(), _log=lambda *args, **kwargs: None, feedback=[],
         said=[], _turn_verbs=set(),
