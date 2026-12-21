@@ -69,6 +69,22 @@ import Testing
         #expect(!out.ok && out.error?.hasPrefix("bad_command") == true)
     }
 
+    @Test func backgroundInputUsesOnlyTheBoundProcess() {
+        let executor = Executor(mode: .background, targetApp: "42", poster: RecordingPoster())
+        let captured = ProcessIdentity(pid: 42, startSec: 1, startUsec: 0)
+        executor.boundTarget = { captured }
+        executor.targetAlive = { $0 == captured }
+        #expect(executor.targetPID(at: nil) == captured.pid)
+
+        let wrong = AXNode.application(pid: 1)
+        let snapshot = ElementSnapshot(role: "AXButton", name: "Send", frame: [0, 0, 10, 10], enabled: true, pid: 1)
+        let outcome = executor.executeElement(.pressElement(n: 1), node: wrong, expected: snapshot, mapping: nil)
+        #expect(outcome.error == "off_target_element")
+        executor.targetAlive = { _ in false }
+        #expect(executor.targetPID(at: nil) == nil)
+        #expect(executor.postedCount == 0)
+    }
+
     @Test func driveTypeIntoElementNeverSendsKeysToAnotherApp() {
         // A field that takes AX focus but rejects AX text (web views, Electron),
         // while another app (pid 999) stays frontmost: no key event may be posted.

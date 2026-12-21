@@ -85,7 +85,7 @@ public final class Executor {
     /// click now, front to back, marked when the target owns it; nil when the
     /// target is not running. Replaceable in tests.
     public lazy var windowStack: () -> [StackedWindow]? = { [unowned self] in
-        guard let name = self.targetApp, let pid = Apps.find(name)?.processIdentifier else { return nil }
+        guard self.targetApp != nil, let pid = self.sharedTargetPID() else { return nil }
         guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return []
         }
@@ -173,7 +173,12 @@ public final class Executor {
 
     func keyTarget() -> ProcessIdentity? {
         if let bound = boundTarget() { return bound }
-        return targetApp.flatMap { Apps.find($0)?.processIdentifier }.flatMap { ProcessIdentity.of($0) }
+        return targetApp.flatMap { ScreenCapturer.targetProcess($0)?.processIdentifier }.flatMap { ProcessIdentity.of($0) }
+    }
+
+    func sharedTargetPID() -> pid_t? {
+        guard let target = keyTarget(), targetAlive(target) else { return nil }
+        return target.pid
     }
 
     struct TargetLeftFront: Error {}
@@ -261,8 +266,8 @@ public final class Executor {
     /// Only input may wait for a pending Background launch and consume it.
     /// A state report runs on the main thread that updates the running app list.
     func targetPID(at point: CGPoint?, waitForLaunch: Bool) -> pid_t? {
-        if let name = targetApp {
-            return Apps.find(name)?.processIdentifier
+        if targetApp != nil {
+            return sharedTargetPID()
         }
         if let p = point, let pid = Apps.pidAt(p, excluding: [ownPID]) { return pid }
         if let path = launchingPath {
@@ -984,8 +989,8 @@ public final class Executor {
         if mode == .guide && !cmd.isGuideSafe { return fail(Self.guideRefusal) }
         // Whole screen (no target app): the app the element was read from, while it still runs.
         let pid: pid_t
-        if let name = targetApp {
-            guard let p = Apps.find(name)?.processIdentifier else { return fail("no_target_app") }
+        if targetApp != nil {
+            guard let p = sharedTargetPID() else { return fail("no_target_app") }
             pid = p
         } else {
             guard NSRunningApplication(processIdentifier: expected.pid) != nil else { return fail("no_target_app") }
