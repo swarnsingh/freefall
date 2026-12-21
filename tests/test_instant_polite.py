@@ -138,6 +138,10 @@ def test_switch_to_an_installed_app_opens_it(monkeypatch):
         ("minimize this window", ("cmd", "m")),
         ("enter full screen", ("ctrl", "cmd", "f")),
         ("open a new window", ("cmd", "n")),
+        # PR #1: "new document" reused the open blank document when the planner chose.
+        ("new document", ("cmd", "n")),
+        ("open a new document", ("cmd", "n")),
+        ("new file", ("cmd", "n")),
         ("select all", ("cmd", "a")),
     ],
 )

@@ -97,11 +97,11 @@ _SEARCH = re.compile(
 _MAC_WINDOW_KEYS = {
     "minimize": ("cmd", "m"), "minimise": ("cmd", "m"),
     "full screen": ("ctrl", "cmd", "f"), "fullscreen": ("ctrl", "cmd", "f"),
-    "new window": ("cmd", "n"),
+    "new window": ("cmd", "n"), "new document": ("cmd", "n"), "new file": ("cmd", "n"),
     "copy": ("cmd", "c"), "paste": ("cmd", "v"), "select all": ("cmd", "a"),
 }
 _WINDOW_PHRASE = re.compile(
-    r"^(?:(?:open|make|enter|go)\s+(?:a\s+)?)?(?P<what>minimi[sz]e|full\s?screen|new\s+window|copy|paste|select\s+all)"
+    r"^(?:(?:open|make|enter|go)\s+(?:a\s+)?)?(?P<what>minimi[sz]e|full\s?screen|new\s+(?:window|document|file)|copy|paste|select\s+all)"
     r"(?:\s+(?:this|the|current|that|it))?(?:\s+(?:window|app|text|page))?(?:\s+mode)?$",
     re.I,
 )
