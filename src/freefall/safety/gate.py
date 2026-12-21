@@ -1542,6 +1542,9 @@ CHAT_LIKE = re.compile(
 TERMINAL_LIKE = re.compile(r"(?i)\b(terminal|console|shell|bash|zsh|fish|powershell|pwsh|cmd|ssh|tty)\b")
 
 
+MULTILINE_REASON = "multiline text presses Return"
+
+
 def element_surroundings(el: dict) -> list[str]:
     """Its names and what is around it: the nearest named ancestor, the
     dialog, layer or (client focus) context it sits in."""
@@ -2059,7 +2062,7 @@ class SafetyGate:
                 return v
             if has_line_break(text):
                 # Typing this presses Return mid-text in whatever app has focus.
-                return Verdict("confirm", "multiline text presses Return")
+                return Verdict("confirm", MULTILINE_REASON)
             mods = self.held_keys(held) & CHORD_MODIFIERS
             if mods:
                 # Under a held Cmd, Control or Option each typed character is
@@ -2252,6 +2255,15 @@ class SafetyGate:
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
+        if (
+            v is not None and v.reason == MULTILINE_REASON and cmd.verb in TEXT_VERBS and self.platform == "macos"
+            and any(editor_text_area(el, app) for el in self._elements(cmd, targets))
+        ):
+            # Lines typed into a document or code editor (TextEdit, Notes, an
+            # editor's own text area): Return only starts a new line there.
+            # A terminal, a chat box or an app that is not known to be an
+            # editor still asks. The text rules above already ran.
+            v = None
         if v is None and self.needs_risk_check(cmd, held):
             why = self.fast_allow(cmd, held) if allow_fast else None
             if why is not None:
