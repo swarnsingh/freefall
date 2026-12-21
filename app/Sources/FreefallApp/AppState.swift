@@ -182,6 +182,9 @@ final class AppState: ObservableObject {
     @Published var model: String {
         didSet {
             defaults.set(model, forKey: "model")
+            var models = defaults.dictionary(forKey: "providerModels") as? [String: String] ?? [:]
+            models[provider] = model
+            defaults.set(models, forKey: "providerModels")
             if !pickingFirstModel { providerPickedForMe = false }  // a typed model is kept at the next launch too
         }
     }
@@ -508,7 +511,14 @@ final class AppState: ObservableObject {
         brainURL = d.string(forKey: "brainURL") ?? Freefall.defaultBrainURL
         if let saved = d.string(forKey: "provider") {
             provider = saved
-            model = d.string(forKey: "model") ?? BrainLaunch.provider(named: saved).defaultModel
+            let models = d.dictionary(forKey: "providerModels") as? [String: String] ?? [:]
+            let chosenModel = models[saved] ?? d.string(forKey: "model") ?? BrainLaunch.provider(named: saved).defaultModel
+            model = chosenModel
+            // Migrate the current selection so it is remembered per provider
+            // from the first launch with this version.
+            var migrated = models
+            migrated[saved] = chosenModel
+            d.set(migrated, forKey: "providerModels")
         } else if Self.existingInstall(d) {
             // An install from before the first-model pick saved the provider
             // only when it changed: its implicit choice was OpenAI. Keep it
@@ -918,6 +928,17 @@ final class AppState: ObservableObject {
             model = ModelChoice.preselectedModel(provider: name)
         }
         applyBrainSettings()
+    }
+
+    /// Switch providers and restore that provider's last selected model.
+    /// The old provider's current model has already been persisted by model's
+    /// setter, so the global model key remains the active selection for older
+    /// versions and brain launch code.
+    func selectProvider(_ name: String) {
+        guard provider != name else { return }
+        provider = name
+        let models = defaults.dictionary(forKey: "providerModels") as? [String: String] ?? [:]
+        model = models[name] ?? ModelChoice.preselectedModel(provider: name)
     }
 
     func failPending(_ why: String) {

@@ -181,21 +181,32 @@ struct SettingsView: View {
             LabeledContent("Provider and model") {
                 HStack {
                     Picker("", selection: Binding(get: { state.provider }, set: { name in
-                        state.provider = name
-                        state.model = ModelChoice.preselectedModel(provider: name)
+                        state.selectProvider(name)
                         state.brainSettingsChanged()
                     })) {
                         ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
                     }.labelsHidden().frame(width: 110)
-                    Picker("", selection: Binding(get: { state.model }, set: { model in
-                        state.model = model
-                        state.brainSettingsChanged()
-                    })) {
-                        ForEach(BrainLaunch.models(for: BrainLaunch.provider(named: state.provider).vendor, current: state.model), id: \.self) {
-                            Text($0).tag($0)
-                        }
-                    }.labelsHidden().frame(width: 200)
+                    if state.provider == ChatGPTPlan.providerName {
+                        Text("Selected automatically").font(T.callout).foregroundStyle(P.ink2)
+                            .frame(width: 200, alignment: .leading)
+                    } else {
+                        Picker("", selection: Binding(get: { state.model }, set: { model in
+                            state.model = model
+                            state.brainSettingsChanged()
+                        })) {
+                            ForEach(BrainLaunch.models(for: BrainLaunch.provider(named: state.provider).vendor, current: state.model), id: \.self) {
+                                Text($0).tag($0)
+                            }
+                        }.labelsHidden().frame(width: 200)
+                    }
                 }
+            }
+            if state.provider == ChatGPTPlan.providerName {
+                Text("Your ChatGPT plan chooses the model. Freefall cannot see the exact model or list the models available to your account.")
+                    .font(T.callout).foregroundStyle(P.ink2)
+            } else {
+                Text("Freefall shows preset model IDs and your saved custom choice. It does not check which models your provider account can use.")
+                    .font(T.callout).foregroundStyle(P.ink2)
             }
             ModelPicksNote(provider: state.provider, model: state.model)
             ChatGPTPlanRow(state: state)

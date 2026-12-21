@@ -98,6 +98,31 @@ import Testing
     #expect(AppState.store.string(forKey: "model") != marker)
 }
 
+@MainActor
+@Test func modelSelectionsAreRememberedIndependentlyForEachProvider() {
+    let suite = "ai.freefall.app.provider-model-tests"
+    guard let store = UserDefaults(suiteName: suite) else { return }
+    store.removePersistentDomain(forName: suite)
+    defer { store.removePersistentDomain(forName: suite) }
+    store.set("Anthropic", forKey: "provider")
+    store.set("claude-sonnet-5-5", forKey: "model")
+
+    let state = AppState(store: store)
+    state.selectProvider("OpenAI")
+    #expect(state.model == BrainLaunch.provider(named: "OpenAI").defaultModel)
+    state.model = "my-openai-compatible-model"
+    state.selectProvider("Anthropic")
+    #expect(state.model == "claude-sonnet-5-5")
+    state.selectProvider("OpenAI")
+    #expect(state.model == "my-openai-compatible-model")
+    #expect((store.dictionary(forKey: "providerModels") as? [String: String])?[
+        "OpenAI"] == "my-openai-compatible-model")
+
+    let relaunched = AppState(store: store)
+    #expect(relaunched.provider == "OpenAI")
+    #expect(relaunched.model == "my-openai-compatible-model")
+}
+
 @Test func demoLineDoesNotPromiseNothingLeavesTheMac() {
     #expect(OnboardingView.demoLine.hasPrefix("Demo runs on this Mac and never acts."))
     #expect(!OnboardingView.demoLine.contains("Nothing leaves"))
