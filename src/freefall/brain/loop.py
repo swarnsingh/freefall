@@ -1829,7 +1829,7 @@ class Brain:
         )
 
     async def _search_handoff(self, turn: int, frame: Frame) -> tuple[int, bool] | None:
-        """Use an explicit numbered result only when AX corroborates the search and selection."""
+        """Resolve the requested row after the search, using the fresh AX list order."""
         table = self.table
         if (
             turn != 2 or not self.cfg.background or self.cfg.dry_run or self.task_from_partial
@@ -1860,21 +1860,44 @@ class Brain:
             return None
         if f"results for {query}" not in values or "nothing opened" not in values:
             return None
+        # The fixture and other apps exposing this result group provide a
+        # query-specific heading and query-specific, numbered link labels.
+        # The ordinal in the request refers to the visible row position.
+        result_label = re.compile(rf"{re.escape(query)} result [0-9]+")
         links = [
             (i, el) for i, el in table.elements.items()
-            if element_role(el) == "link" and element_name(el).strip().casefold().startswith(f"{query} result ")
+            if element_role(el) == "link" and result_label.fullmatch(element_name(el).casefold())
         ]
         links.sort(key=lambda item: item[1]["y"])
-        if (
-            len(links) < 2 or links[0][1]["y"] >= links[1][1]["y"]
-            or [element_name(el).strip().casefold() for _, el in links[:2]]
-            != [f"{query} result 1", f"{query} result 2"]
-            or sum(element_name(el).strip().casefold() == f"{query} result 2" for _, el in links) != 1
-            or links[1][1].get("enabled") is False
-        ):
+        if len(links) < 2:
+            # A matching heading can appear before the result rows. Give AX
+            # one response window to update before reporting what is visible.
+            try:
+                async with asyncio.timeout(self.cfg.app_response_timeout_s):
+                    await self.elements.next_table(table)
+            except TimeoutError:
+                if self.elements.latest is table and not self._frames_held_now() and not self._stopping():
+                    self.said.append("I don't see a second result in the current list.")
+                    self._turn_verbs.add("say")
+                    self._log("search_handoff_missing")
+                    return 0, False
+            self.feedback.append(
+                "If the second result is absent, say so; never open another row as a substitute."
+            )
+            return None
+        # Refuse grids and overlapping rows: an ordinal is ambiguous there.
+        if any(
+            left["y"] + max(1, left.get("h", 1)) > right["y"]
+            for (_, left), (_, right) in zip(links, links[1:])
+        ) or links[1][1].get("enabled") is False:
             return None
 
-        line = f"press #{links[1][0]}"
+        index, target = links[1]
+        label = element_name(target).casefold()
+        expected = {f"opened row 2: {label}"}
+        if sum(element_name(el).casefold() == label for _, el in links) == 1:
+            expected.add(f"opened {label}")
+        line = f"press #{index}"
         cmd = parse_line(line, width=frame.width, height=frame.height, elements=table)
         if not isinstance(cmd, Command):
             return None
@@ -1898,7 +1921,7 @@ class Brain:
                             after is not None and after is not table
                             and after.fits(frame.width, frame.height) and after.app == table.app
                             and not self._frames_held_now()
-                            and f"opened {query} result 2" in text_values(after)
+                            and bool(expected & text_values(after))
                         ):
                             self._log("search_handoff", verified=True)
                             self._done_summary = "Opened the second search result."
