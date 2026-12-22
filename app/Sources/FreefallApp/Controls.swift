@@ -267,6 +267,10 @@ struct ToggleRow: View {
     @Binding var isOn: Bool
     var body: some View {
         Toggle(isOn: $isOn) { RowLabel(title: title, detail: detail) }.toggleStyle(CanopySwitch())
+            .accessibilityElement(children: .ignore)
+            .voiceControl(title, hint: detail ?? "", value: isOn ? "On" : "Off")
+            .accessibilityAddTraits(.isToggle)
+            .accessibilityAction { isOn.toggle() }
     }
 }
 
@@ -307,7 +311,12 @@ struct DropDown<V: Hashable>: View {
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .opacity(enabled ? 1 : 0.45)
-        .voiceControl(label, hint: "Opens the list", value: now)
+        .accessibilityRepresentation {
+            Picker(label, selection: $selection) {
+                ForEach(options.indices, id: \.self) { i in Text(options[i].title).tag(options[i].value) }
+            }
+            .pickerStyle(.menu).accessibilityLabel(label)
+        }
     }
 }
 

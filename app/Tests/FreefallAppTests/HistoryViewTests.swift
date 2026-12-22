@@ -1,4 +1,5 @@
 import Foundation
+import FreefallCore
 import Testing
 @testable import FreefallApp
 
@@ -25,4 +26,10 @@ import Testing
 @MainActor @Test func settingsSidebarStopsAtItsEnds() {
     #expect(SettingsView.Pane.general.moved(-1) == .general && SettingsView.Pane.about.moved(1) == .about)
     #expect(SettingsView.Pane.general.moved(1) == .voice)
+}
+
+/// Tests run beside the user's own files and must never open them.
+@MainActor @Test func testsNeverTouchTheUsersHistoryOrMemory() {
+    #expect(!HistoryStore.enabled && HistoryStore.load().isEmpty)
+    #expect(AppState.memoryDirectory != MemoryStore.defaultDirectory)
 }

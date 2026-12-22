@@ -6,6 +6,8 @@ import SwiftUI
 /// Esc cancels. A shortcut macOS already uses is refused with the reason;
 /// a soft conflict (input source switching) is kept with a warning.
 struct ShortcutRecorder: View {
+    /// What the keys do, for VoiceOver.
+    let name: String
     var current: Shortcut?
     /// The other Freefall shortcuts: a new one must differ from each.
     var others: [Shortcut?]
@@ -21,11 +23,13 @@ struct ShortcutRecorder: View {
             HStack(spacing: 6) {
                 Keycap(text: recording ? "Press keys" : current?.display ?? "None")
                 Button(recording ? "Cancel" : "Change") { recording ? stop() : start() }
+                    .accessibilityLabel("\(recording ? "Cancel changing" : "Change") \(name)")
                 if clearable, current != nil, !recording {
                     Button("Remove") {
                         problem = nil
                         onSet(nil)
                     }
+                    .accessibilityLabel("Remove the keys for \(name)")
                 }
             }
             .fixedSize()

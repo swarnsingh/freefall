@@ -154,8 +154,17 @@ final class AppState: ObservableObject {
     /// `init(store:)` instead: tests run in parallel, and one that swapped this
     /// global changed the settings another test's AppState read.
     static var store = UserDefaults.standard
-    /// Where task memory lives; `--self-test` points it at its own folder.
-    static var memoryDirectory = MemoryStore.defaultDirectory
+    /// Where task memory lives. Only the running app points it at the user's
+    /// own folder (`useRealHistoryAndMemory`): tests and pictures never touch it.
+    static var memoryDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("freefall-memory-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+
+    /// Called once, by the app itself, before it reads anything.
+    static func useRealHistoryAndMemory() {
+        memoryDirectory = MemoryStore.defaultDirectory
+        HistoryStore.enabled = true
+    }
+
     static let shared = AppState(memory: MemoryStore(directory: memoryDirectory))
 
     @Published var mode: InputMode {
@@ -488,7 +497,7 @@ final class AppState: ObservableObject {
     var brainSession: String?
 
     /// `store`: where settings persist (default: `AppState.store`, read once here).
-    init(store: UserDefaults = AppState.store, memory: MemoryStore = MemoryStore(),
+    init(store: UserDefaults = AppState.store, memory: MemoryStore = MemoryStore(directory: AppState.memoryDirectory),
          loginItem: LaunchAtLogin = LaunchAtLogin(), microphones: AudioInputListing = CoreAudioInputs(),
          mic: any MicrophoneStreaming = MicStreamer()) {
         self.defaults = store
@@ -1764,8 +1773,9 @@ extension Step {
 }
 
 enum HistoryStore {
-    /// Off for `--self-test`: its dry run never reads or joins the user's history.
-    static var enabled = true
+    /// Off until the running app turns it on: a test once wrote its made-up
+    /// jobs into the user's own history.
+    static var enabled = false
     static var url: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Freefall")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

@@ -77,7 +77,7 @@ struct HistoryView: View {
             // nothing runs until the user reads it and presses Return.
             Button("Run again") { state.putInBar(t.title) }
                 .disabled(t.state == "active")
-                .accessibilityLabel("Run again: \(t.title)")
+                .accessibilityLabel("Run again: \(t.title), from \(t.started.formatted(date: .omitted, time: .standard))")
                 .accessibilityHint("Puts it in the bar. Return starts it.")
         }
     }

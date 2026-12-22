@@ -114,7 +114,7 @@ public struct BuddyView: View {
         .shadow(color: glow.0, radius: glow.1, y: glow.2)
         .scaleEffect(1 + 0.035 * breath, anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
         .offset(y: -1.5 * breath)
-        .animation(.easeInOut(duration: Theme.Duration.fast), value: state)
+        .animation(Theme.Motion.reduce ? nil : .easeInOut(duration: Theme.Duration.fast), value: state)
         .accessibilityHidden(true)
     }
 }

@@ -292,6 +292,7 @@ struct ChatGPTPlanRow: View {
                     .foregroundStyle(state.chatgptSignIn.usable ? P.landed : P.ink3).font(T.callout)
                 Text(state.chatgptSignIn.summary).font(T.callout).foregroundStyle(P.ink2)
                 Button("Check again") { state.checkChatGPTPlan() }.buttonStyle(LinkButton())
+                    .accessibilityLabel("Check the ChatGPT sign-in again")
             }
             ChatGPTSignInControls(state: state)
         }

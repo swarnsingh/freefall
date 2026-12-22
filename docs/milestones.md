@@ -1,12 +1,12 @@
 # Freefall milestones
 
-Updated 22 December 2026. **12 of 19 done, 2 in progress, 5 pending.**
+Updated 22 December 2026. **12 of 19 done, 3 in progress, 4 pending.**
 
 | Stage | Done | In progress | Pending |
 |---|---|---|---|
 | 1. Reliability, safety and privacy | 8 | 1 | 0 |
 | 2. New look | 4 | 1 | 0 |
-| 3. Speed and final install | 0 | 0 | 5 |
+| 3. Speed and final install | 0 | 1 | 4 |
 
 ## Stage 1: reliability, safety and privacy (approved)
 
@@ -32,13 +32,13 @@ This is where the ideas from the Skydive and Hover report go in.
 | 11 | The orb, its label and the bar | ✅ Done | The orb replaces the main window. The label names the job, with Stop beside it. Tested with a pretend brain, not yet live |
 | 12 | Answers, questions and arrows on the screen | ✅ Done | Change the recipient during a review, and nothing is sent |
 | 13 | Settings, History and setup pages | ✅ Done | Every page stretches, in light and dark |
-| 14 | Pass the 2 Stage 2 gates | 🟡 In progress | Keyboard and VoiceOver; finding the orb |
+| 14 | Pass the 2 Stage 2 gates | 🟡 In progress | The part a computer can check passes: every control has a name. Still open: you listening with VoiceOver, and 5 people finding the orb |
 
 ## Stage 3: speed and final install (approved, waits for the stage before it)
 
 | # | Milestone | Status | How you can check it |
 |---|---|---|---|
-| 15 | Faster jobs with many steps | ⬜ Pending | The same tasks compared before and after |
+| 15 | Faster jobs with many steps | 🟡 In progress | The same tasks compared before and after |
 | 16 | Pass the speed gate | ⬜ Pending | 20 runs a task for the median; p95 needs 100 or more |
 | 17 | Pass the build and way back gate | ⬜ Pending | The last good version is restored and works |
 | 18 | Final install and live test | ⬜ Pending | Real tasks with Live off, and a short report |

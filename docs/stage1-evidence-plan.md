@@ -57,7 +57,7 @@ Baseline: commit `679ef89f668101fbdd4dde3bd80f607837272d1c`, branch `feature/mos
 
 | # | Gate | Status |
 |---|---|---|
-| 11 | Keyboard and VoiceOver | UNRUN, Stage 2 |
+| 11 | Keyboard and VoiceOver | PARTLY RUN, 22 Dec. Checked by `ScreenReaderTests`, `OrbCardTests`, `ReviewTests`: every control on every Settings page, History, the orb, the bar and the cards has its own name; a review starts on Cancel. **Open:** listening with VoiceOver on, where the keyboard returns to in real apps, and a second display |
 | 12 | Finding the orb (5 people, formative only) | UNRUN, Stage 2 |
 | 13 | Speed (20 runs give a median and range; a p95 needs 100 or more) | UNRUN, Stage 3 |
 | 14 | Build and way back | UNRUN, Stage 3 |

@@ -178,6 +178,7 @@ struct SettingsView: View {
                     .accessibilityElement(children: .combine)
                     Spacer(minLength: 8)
                     Button("Check again") { state.connect() }.disabled(state.status == .connecting || state.status == .connected)
+                        .accessibilityLabel("Check the connection again")
                 }
                 if let note = state.brainNote { NoteRow(note) }
             }
@@ -191,7 +192,7 @@ struct SettingsView: View {
                     SettingRow(title: "Saved in Keychain") { Button("Replace") { keyDraft.beginReplacement() } }
                 } else {
                     HStack(spacing: 10) {
-                        SecureField("Paste the key", text: $keyDraft.value).modifier(FieldBox())
+                        SecureField("Paste the key", text: $keyDraft.value).accessibilityLabel("Paste the key").modifier(FieldBox())
                         Button("Save") {
                             if keyDraft.save(using: { KeychainStore.save($0, account: keyAccount) }) {
                                 state.keySaved(account: keyAccount)
@@ -277,13 +278,13 @@ struct SettingsView: View {
         CardPage(title: "Shortcuts") {
             Card {
                 SettingRow(title: "Hold to talk") {
-                    ShortcutRecorder(current: state.companion.talk, others: [state.companion.stop, state.companion.open],
+                    ShortcutRecorder(name: "Hold to talk", current: state.companion.talk, others: [state.companion.stop, state.companion.open],
                                      clearable: false) { s in
                         if let s { state.companion.talk = s }
                     }
                 }
                 SettingRow(title: "Open Freefall", detail: "Opens the bar, or goes to a question that is open.") {
-                    ShortcutRecorder(current: state.companion.open, others: [state.companion.talk, state.companion.stop],
+                    ShortcutRecorder(name: "Open Freefall", current: state.companion.open, others: [state.companion.talk, state.companion.stop],
                                      clearable: true) { s in
                         state.companion.open = s
                     }
@@ -291,7 +292,7 @@ struct SettingsView: View {
                 if let note = state.openShortcutNote { NoteRow(note, color: P.cutaway) }
                 SettingRow(title: "Stop everything", detail: "Always on. It cannot be changed.") { HStack(spacing: 6) { Keycap(text: "Esc"); Keycap(text: "Esc") } }
                 SettingRow(title: "Also stop with") {
-                    ShortcutRecorder(current: state.companion.stop, others: [state.companion.talk, state.companion.open],
+                    ShortcutRecorder(name: "Also stop with", current: state.companion.stop, others: [state.companion.talk, state.companion.open],
                                      clearable: true) { s in
                         state.companion.stop = s
                     }
@@ -338,8 +339,8 @@ struct SettingsView: View {
                         DropDown(label: "Voice engine", options: [(SpeechSettings.Engine.system, "On this Mac"), (.openai, "OpenAI (cloud)")], selection: $state.voiceEngine)
                             .onChange(of: state.voiceEngine) { _, _ in state.voiceName = "" }
                     }
-                    SettingRow(title: "Voice") {
-                        DropDown(label: "Voice", options: [("", "Default")] + (state.voiceEngine == .system
+                    SettingRow(title: "Reading voice") {
+                        DropDown(label: "Reading voice", options: [("", "Default")] + (state.voiceEngine == .system
                                      ? SystemSpeech.voices.map { ($0.id, $0.name) } : SpeechSettings.cloudVoices.map { ($0, $0.capitalized) }),
                                  selection: $state.voiceName)
                     }
@@ -436,7 +437,7 @@ struct SettingsView: View {
                 DropDown(label: "App", options: [("", "Choose a running app")] + appNotes.choices.map { ($0, $0) }, selection: $noteApp)
             }
             HStack(spacing: 10) {
-                TextField("Note", text: $noteText, prompt: Text("One line, up to 200 characters")).labelsHidden().modifier(FieldBox())
+                TextField("Note", text: $noteText, prompt: Text("One line, up to 200 characters")).labelsHidden().accessibilityLabel("Note for this app").modifier(FieldBox())
                 Button("Add note") {
                     appNotes.add(app: noteApp, note: noteText) { ok in if ok { noteText = "" } }
                 }
