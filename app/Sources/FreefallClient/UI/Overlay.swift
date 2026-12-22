@@ -150,7 +150,7 @@ struct InkLayer: View {
                 case "circle":
                     c.stroke(Path(ellipseIn: r), with: .color(ink.color), lineWidth: 3)
                 case "highlight":
-                    let p = Path(roundedRect: r.insetBy(dx: -3, dy: -3), cornerRadius: 6)
+                    let p = Path(roundedRect: r.insetBy(dx: -3, dy: -3), cornerRadius: Theme.Radius.small)
                     c.fill(p, with: .color(ink.color.opacity(0.14)))
                     c.stroke(p, with: .color(ink.color), lineWidth: 2.5)
                 case "arrow":
@@ -162,7 +162,7 @@ struct InkLayer: View {
                     c.draw(c.resolve(Text(ink.text ?? "").font(Theme.Typography.headline).foregroundColor(ink.color)),
                            at: CGPoint(x: r.midX, y: r.midY))
                 default:  // rect (inspect)
-                    c.stroke(Path(roundedRect: r, cornerRadius: 6), with: .color(ink.color),
+                    c.stroke(Path(roundedRect: r, cornerRadius: Theme.Radius.small), with: .color(ink.color),
                              style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                 }
             }
@@ -187,7 +187,7 @@ struct InkLayer: View {
     /// A bubble below the target (above it near the bottom edge), kept on screen.
     static func label(_ c: inout GraphicsContext, _ text: String, near r: CGRect, size: CGSize, color: Color) {
         guard !text.isEmpty else { return }
-        let t = c.resolve(Text(text).font(Theme.Typography.headline).foregroundColor(.white))
+        let t = c.resolve(Text(text).font(Theme.Typography.headline).foregroundColor(Theme.Palette.onMark))
         let m = t.measure(in: CGSize(width: 280, height: 60))
         let w = m.width + 20, h = m.height + 10
         let below = r.maxY + 10 + h < size.height

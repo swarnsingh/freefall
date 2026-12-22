@@ -128,7 +128,7 @@ struct NewBarView: View {
         }
         .padding(12)
         .frame(width: 440)
-        .background(RoundedRectangle(cornerRadius: 22).fill(Color(white: 0.09)))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.pill))
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Freefall bar")
@@ -148,15 +148,15 @@ struct NewBarView: View {
             Text(text).font(T.caption).lineLimit(1)
         }
         .padding(.horizontal, 10).padding(.vertical, 4)
-        .background(Capsule().fill(Color.white.opacity(0.1)))
-        .foregroundStyle(.white)
+        .background(Capsule().fill(P.onPill.opacity(0.1)))
+        .foregroundStyle(P.onPill)
     }
 
     private var pill: some View {
         Button { model.send(.clickPill) } label: {
             HStack(spacing: 8) {
                 Circle().fill(P.canopy).frame(width: 9, height: 9)
-                Text("Control computer").font(T.body).foregroundStyle(.white)
+                Text("Control computer").font(T.body).foregroundStyle(P.onPill)
             }
             .frame(maxWidth: .infinity)
         }
@@ -167,14 +167,14 @@ struct NewBarView: View {
     private var field: some View {
         HStack(spacing: 8) {
             TextField("Ask anything", text: $model.reply)
-                .textFieldStyle(.plain).font(T.body).foregroundStyle(.white)
+                .textFieldStyle(.plain).font(T.body).foregroundStyle(P.onPill)
                 .focused($focused)
                 .onSubmit { model.submit() }
                 .onAppear { focused = true }
             Button { state.startListening() } label: { Image(systemName: "mic.fill") }
                 .buttonStyle(.plain).accessibilityLabel("Talk")
             Button { model.submit() } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.system(size: 22)).foregroundStyle(P.canopy)
+                Image(systemName: "arrow.up.circle.fill").font(T.icon(22, .regular)).foregroundStyle(P.canopy)
             }
             .buttonStyle(.plain).accessibilityLabel("Send")
         }
@@ -183,7 +183,7 @@ struct NewBarView: View {
     private var composing: some View {
         VStack(spacing: 10) {
             field
-            HStack { chips; Text("Return to send").font(T.caption).foregroundStyle(.secondary) }
+            HStack { chips; Text("Return to send").font(T.caption).foregroundStyle(P.onPill2) }
         }
         .onExitCommand { model.send(.escape) }
     }
@@ -193,14 +193,14 @@ struct NewBarView: View {
             HStack {
                 Image(systemName: "waveform").foregroundStyle(P.canopy)
                 Text(state.draft.isEmpty ? "Listening…" : "\u{201C}\(state.draft)\u{201D}")
-                    .font(T.body).foregroundStyle(.white).lineLimit(2)
+                    .font(T.body).foregroundStyle(P.onPill).lineLimit(2)
                 Spacer(minLength: 0)
                 Button { state.stopListening() } label: {
-                    Image(systemName: "stop.circle.fill").font(.system(size: 22)).foregroundStyle(P.cutaway)
+                    Image(systemName: "stop.circle.fill").font(T.icon(22, .regular)).foregroundStyle(P.cutaway)
                 }
                 .buttonStyle(.plain).accessibilityLabel("Stop listening")
             }
-            HStack { chips; Text("It sends when you stop talking").font(T.caption).foregroundStyle(.secondary) }
+            HStack { chips; Text("It sends when you stop talking").font(T.caption).foregroundStyle(P.onPill2) }
         }
         .onExitCommand { state.stopListening(); model.send(.escape) }
     }
@@ -210,58 +210,58 @@ struct NewBarView: View {
         let usingSkill = t?.notes.first { $0.hasPrefix("Using skill") }
         return VStack(spacing: 10) {
             HStack(spacing: 8) {
-                Text(t?.title ?? "Working").font(T.headline).foregroundStyle(.white).lineLimit(1)
+                Text(t?.title ?? "Working").font(T.headline).foregroundStyle(P.onPill).lineLimit(1)
                 if let usingSkill {
                     Text(usingSkill.replacingOccurrences(of: "Using skill", with: "skill:"))
                         .font(T.caption).foregroundStyle(P.landed)
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(P.landed.opacity(0.18)))
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.small).fill(P.landed.opacity(0.18)))
                 }
                 Spacer(minLength: 0)
-                if let t { Text(String(format: "%.1f s", t.duration)).font(T.caption).foregroundStyle(.secondary) }
+                if let t { Text(String(format: "%.1f s", t.duration)).font(T.caption).foregroundStyle(P.onPill2) }
                 Button { model.stop() } label: {
-                    Image(systemName: "stop.circle.fill").font(.system(size: 22)).foregroundStyle(P.cutaway)
+                    Image(systemName: "stop.circle.fill").font(T.icon(22, .regular)).foregroundStyle(P.cutaway)
                 }
                 .buttonStyle(.plain).accessibilityLabel("Stop")
             }
             if let step = t?.steps.last(where: { $0.status == .active || $0.status == .waiting }) ?? t?.steps.last {
-                HStack { Text(step.text).font(T.callout).foregroundStyle(.secondary).lineLimit(1); Spacer(minLength: 0) }
+                HStack { Text(step.text).font(T.callout).foregroundStyle(P.onPill2).lineLimit(1); Spacer(minLength: 0) }
             }
         }
     }
 
     private func asking(_ p: BarPrompt) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(p.text).font(T.headline).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+            Text(p.text).font(T.headline).foregroundStyle(P.onPill).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Image(systemName: "mic.fill").foregroundStyle(P.canopy)
                 TextField("Say or type yes or no", text: $model.reply)
-                    .textFieldStyle(.plain).font(T.body).foregroundStyle(.white)
+                    .textFieldStyle(.plain).font(T.body).foregroundStyle(P.onPill)
                     .focused($focused)
                     .onSubmit { model.submit() }
                     .onAppear { focused = true }
                 // Last resort only: the words above are the main way.
                 Button("Yes") { state.overlay.model.answerConfirm(true, source: .click) }.buttonStyle(.plain)
                     .font(T.caption).padding(.horizontal, 8).padding(.vertical, 3)
-                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.white.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [3])))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small).stroke(P.onPill.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [3])))
                 Button("No") { state.overlay.model.answerConfirm(false) }.buttonStyle(.plain)
                     .font(T.caption).padding(.horizontal, 8).padding(.vertical, 3)
-                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.white.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [3])))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small).stroke(P.onPill.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [3])))
             }
             if let hint = model.hint { Text(hint).font(T.caption).foregroundStyle(P.hold) }
-            Text("No answer in \(p.seconds) s counts as no").font(T.caption).foregroundStyle(.secondary)
+            Text("No answer in \(p.seconds) s counts as no").font(T.caption).foregroundStyle(P.onPill2)
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.07)))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.onPill.opacity(0.07)))
     }
 
     private func answered(_ s: BarSummary) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text(s.how == "stopped" ? "Stopped" : "Done").font(T.headline).foregroundStyle(s.how == "stopped" ? P.hold : P.landed)
-                if s.how != "stopped" && !s.text.isEmpty { Text(s.text).font(T.body).foregroundStyle(.white).lineLimit(2) }
+                if s.how != "stopped" && !s.text.isEmpty { Text(s.text).font(T.body).foregroundStyle(P.onPill).lineLimit(2) }
                 Spacer(minLength: 0)
-                if s.how != "stopped" { Text(String(format: "%.1f s · %@", s.seconds, s.how)).font(T.caption).foregroundStyle(.secondary) }
+                if s.how != "stopped" { Text(String(format: "%.1f s · %@", s.seconds, s.how)).font(T.caption).foregroundStyle(P.onPill2) }
             }
             HStack { Spacer(); Button("New request") { model.send(.clickPill) }.buttonStyle(LinkButton()) }
         }
@@ -270,7 +270,7 @@ struct NewBarView: View {
     private func failed(_ message: String) -> some View {
         HStack(spacing: 8) {
             Text("Stopped").font(T.headline).foregroundStyle(P.cutaway)
-            Text(message).font(T.body).foregroundStyle(.white).lineLimit(2)
+            Text(message).font(T.body).foregroundStyle(P.onPill).lineLimit(2)
             Spacer(minLength: 0)
             Button("Try again") { model.send(.clickPill) }.buttonStyle(LinkButton())
         }

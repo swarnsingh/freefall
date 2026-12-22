@@ -104,7 +104,7 @@ struct PopoverView: View {
         let failed: Bool = { if case .unreachable = state.status { return true }; return false }()
         return HStack(alignment: .top, spacing: 8) {
             if failed {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(P.cutaway)
+                Image(systemName: "exclamationmark.triangle.fill").font(T.icon(11, .regular)).foregroundStyle(P.cutaway)
             } else {
                 ProgressView().controlSize(.mini)
             }
@@ -121,7 +121,7 @@ struct PopoverView: View {
     func modelOffer(_ offer: ModelChoice.Offer) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(P.hold)
+                Image(systemName: "exclamationmark.triangle.fill").font(T.icon(11, .regular)).foregroundStyle(P.hold)
                 Text(offer.note).font(T.callout).foregroundStyle(P.ink).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
@@ -161,7 +161,7 @@ struct PopoverView: View {
             }
             .accessibilityElement(children: .combine)
             Button(action: openSettings) {
-                Image(systemName: "gearshape").font(.system(size: 13)).foregroundStyle(P.ink2).frame(width: 24, height: 24)
+                Image(systemName: "gearshape").font(T.icon(13, .regular)).foregroundStyle(P.ink2).frame(width: 24, height: 24)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Settings")
@@ -174,8 +174,8 @@ struct PopoverView: View {
                 ZStack {
                     Circle().fill(state.listening ? P.canopy : Color.clear)
                     Circle().stroke(state.listening ? Color.clear : P.canopy, lineWidth: 1.2)
-                    Image(systemName: "mic.fill").font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(state.listening ? .white : P.canopy)
+                    Image(systemName: "mic.fill").font(T.icon(11, .semibold))
+                        .foregroundStyle(state.listening ? P.onAction : P.accentText)
                 }
                 .frame(width: 28, height: 28)
             }
@@ -215,7 +215,7 @@ struct PopoverView: View {
     /// chosen one is held by macOS or another app (also in Settings > Shortcuts).
     func shortcutNotice(_ note: String, dismissable: Bool) -> some View {
         HStack(alignment: .top, spacing: 6) {
-            Image(systemName: "keyboard").font(.system(size: 10)).foregroundStyle(P.hold)
+            Image(systemName: "keyboard").font(T.icon(10, .regular)).foregroundStyle(P.hold)
             Text(note).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if dismissable {
@@ -229,7 +229,7 @@ struct PopoverView: View {
     /// The opt-in daily check found a newer release: it only tells, the user downloads.
     func updateNotice(_ note: String) -> some View {
         HStack(alignment: .top, spacing: 6) {
-            Image(systemName: "arrow.down.circle").font(.system(size: 10)).foregroundStyle(P.sky)
+            Image(systemName: "arrow.down.circle").font(T.icon(10, .regular)).foregroundStyle(P.sky)
             Text(note).font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button("Download…") { state.openUpdate() }.buttonStyle(LinkButton())
@@ -249,7 +249,7 @@ struct PopoverView: View {
             }
             Spacer()
             Toggle("", isOn: Binding(get: { state.live }, set: { state.setLive($0) }))
-                .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                .toggleStyle(CanopySwitch()).labelsHidden().fixedSize()
                 .accessibilityLabel("Live mode")
         }
     }
@@ -300,7 +300,7 @@ struct PopoverView: View {
                         Text(elapsed(t.duration)).font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
                         Button { state.stop() } label: {
                             HStack(spacing: 4) {
-                                RoundedRectangle(cornerRadius: 1.5).fill(P.cutaway).frame(width: 7, height: 7)
+                                RoundedRectangle(cornerRadius: Theme.Radius.bar).fill(P.cutaway).frame(width: 7, height: 7)
                                 Text("Stop").font(T.label).foregroundStyle(P.ink)
                             }
                             .padding(.horizontal, 7).frame(height: 22)

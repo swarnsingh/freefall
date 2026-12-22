@@ -36,9 +36,9 @@ struct SettingsView: View {
                 Label {
                     Text(p.rawValue).font(T.body)
                 } icon: {
-                    Image(systemName: p.icon.0).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
+                    Image(systemName: p.icon.0).font(T.icon(10)).foregroundStyle(P.onAction)
                         .frame(width: 20, height: 20)
-                        .background(RoundedRectangle(cornerRadius: 5).fill(p.icon.1.opacity(0.85)))
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.small).fill(p.icon.1.opacity(0.85)))
                 }
                 .tag(p)
             }
@@ -57,6 +57,7 @@ struct SettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .formStyle(.grouped)
+            .background(P.surface)
             .toggleStyle(CanopySwitch())
             .safeAreaInset(edge: .top, spacing: 0) {
                 Text((pane ?? .general).rawValue).font(T.title).foregroundStyle(P.ink)
@@ -256,7 +257,7 @@ struct SettingsView: View {
                         }.disabled(!keyDraft.canSave)
                     }
                 }
-                if keyDraft.saveFailed { Text("Could not save to Keychain. Try again.").foregroundStyle(.red) }
+                if keyDraft.saveFailed { Text("Could not save to Keychain. Try again.").foregroundStyle(P.cutaway) }
                 Text("Keys stay in your login Keychain. Freefall hands the selected model's key (and the OpenAI key, for voice) only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
@@ -554,7 +555,7 @@ struct SettingsView: View {
                 appNotes.add(app: noteApp, note: noteText) { ok in if ok { noteText = "" } }
             }
             .disabled(appNotes.working || noteApp.isEmpty || noteText.trimmingCharacters(in: .whitespaces).isEmpty)
-            if let why = appNotes.error { Text(why).font(T.callout).foregroundStyle(.red) }
+            if let why = appNotes.error { Text(why).font(T.callout).foregroundStyle(P.cutaway) }
         }
         .confirmationDialog(
             "Remove all notes for \(removeNotesApp ?? "this app")?",

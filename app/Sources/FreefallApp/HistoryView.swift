@@ -129,12 +129,12 @@ struct HistoryView: View {
         HStack(spacing: 12) {
             ForEach(0..<6) { i in
                 HStack(spacing: 4) {
-                    RoundedRectangle(cornerRadius: 2).fill(Self.clockColors[i]).frame(width: 8, height: 8)
+                    RoundedRectangle(cornerRadius: Theme.Radius.bar).fill(Self.clockColors[i]).frame(width: 8, height: 8)
                     Text(Self.clockNames[i]).font(T.caption).foregroundStyle(P.ink2)
                 }
             }
             HStack(spacing: 4) {
-                Hatch().frame(width: 8, height: 8).clipShape(RoundedRectangle(cornerRadius: 2))
+                Hatch().frame(width: 8, height: 8).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.bar))
                 Text("Waited for you").font(T.caption).foregroundStyle(P.ink2)
             }
         }
@@ -151,7 +151,7 @@ struct HistoryView: View {
                 Text(s.text).font(T.caption).foregroundStyle(P.ink3).lineLimit(1)
             }
             .frame(minWidth: 120, idealWidth: 170, maxWidth: .infinity, alignment: .leading)
-            Image(systemName: s.ok ? "checkmark" : "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(s.ok ? P.canopy : P.cutaway)
+            Image(systemName: s.ok ? "checkmark" : "xmark").font(T.icon(9, .bold)).foregroundStyle(s.ok ? P.canopy : P.cutaway)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 1) {
                     ForEach(0..<6) { i in
@@ -160,18 +160,18 @@ struct HistoryView: View {
                             if i == 3, let waited = s.waitedMs, waited > 0 {
                                 let ww = min(w, waited / scale * width)
                                 HStack(spacing: 0) {
-                                    RoundedRectangle(cornerRadius: 2).fill(Self.clockColors[3]).frame(width: max(1, w - ww))
-                                    Hatch().frame(width: ww).clipShape(RoundedRectangle(cornerRadius: 2))
+                                    RoundedRectangle(cornerRadius: Theme.Radius.bar).fill(Self.clockColors[3]).frame(width: max(1, w - ww))
+                                    Hatch().frame(width: ww).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.bar))
                                 }
                             } else {
-                                RoundedRectangle(cornerRadius: 2).fill(Self.clockColors[i]).frame(width: max(1.5, w))
+                                RoundedRectangle(cornerRadius: Theme.Radius.bar).fill(Self.clockColors[i]).frame(width: max(1.5, w))
                             }
                         }
                     }
                 }
                 .frame(width: width, height: 10, alignment: .leading)
                 if let waited = s.waitedMs, waited > 0 {
-                    Text(String(format: "waited %.1f s for you", waited / 1000)).font(.system(size: 9.5)).foregroundStyle(P.hold)
+                    Text(String(format: "waited %.1f s for you", waited / 1000)).font(T.icon(9.5, .regular)).foregroundStyle(P.hold)
                 }
             }
             .help(zip(Self.clockNames, values).map { "\($0) \(Int($1)) ms" }.joined(separator: "  "))

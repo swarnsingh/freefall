@@ -498,10 +498,10 @@ enum StatusIcon {
                         endAngle: atan2(18.43 - 16, 7.34 - 16) * 180 / .pi, clockwise: false)
             p.close()
             p.lineWidth = 1.4
-            NSColor.black.setStroke()
+            P.menuBarInk.setStroke()
             p.stroke()
             if running {
-                NSColor(srgbRed: 1, green: 0.384, blue: 0.2, alpha: 1).setFill()
+                P.runningDot.setFill()
                 NSBezierPath(ovalIn: NSRect(x: 13, y: 13, width: 4, height: 4)).fill()
             }
             return true
@@ -556,6 +556,9 @@ let argv = CommandLine.arguments
 let app = NSApplication.shared
 if let i = argv.firstIndex(of: "--render-onboarding"), i + 1 < argv.count {
     exit(MainActor.assumeIsolated { OnboardingRender.run(to: argv[i + 1]) } ? 0 : 1)
+} else if let i = argv.firstIndex(of: "--render-pages"), i + 1 < argv.count {
+    let n = (i + 2 < argv.count ? argv[i + 2] : "").split(separator: "x").compactMap { Double($0) }
+    exit(MainActor.assumeIsolated { PageRender.run(to: argv[i + 1], size: n.count == 2 ? NSSize(width: n[0], height: n[1]) : nil) } ? 0 : 1)
 } else if let i = argv.firstIndex(of: "--shot"), i + 1 < argv.count {
     Shots.run(name: argv[i + 1], argv: argv)
 } else if let i = argv.firstIndex(of: "--self-test"), i + 1 < argv.count {

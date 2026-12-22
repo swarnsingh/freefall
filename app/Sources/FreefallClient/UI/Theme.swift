@@ -1,9 +1,19 @@
 import AppKit
 import SwiftUI
 
-/// Freefall design tokens. Every colour, font,
-/// radius, spring and timing used by the overlay and the app comes from here.
+/// The one design system. Every colour, font, size, corner, spring and timing
+/// of every page and of the overlay is set here and nowhere else: change it
+/// here and everything follows. `DesignSystemTests` fails when a page sets its
+/// own. The controls built from it are in FreefallApp/Controls.swift.
 public enum Theme {
+    /// One colour in light and in dark. Hex, so the contrast test checks the
+    /// exact values drawn.
+    public struct Pair: Equatable, Sendable {
+        public let light: UInt32, dark: UInt32
+        public init(light: UInt32, dark: UInt32) { (self.light, self.dark) = (light, dark) }
+        var color: Color { Theme.dynamic(light, dark) }
+    }
+
     /// Light/dark colour from two hex values (alpha optional).
     static func dynamic(_ light: UInt32, _ dark: UInt32, la: CGFloat = 1, da: CGFloat = 1) -> Color {
         Color(nsColor: NSColor(name: nil) { app in
@@ -12,31 +22,92 @@ public enum Theme {
         })
     }
 
+    public enum Hex {
+        // Text
+        public static let ink = Pair(light: 0x14161B, dark: 0xF3F4F7)
+        public static let ink2 = Pair(light: 0x565C68, dark: 0xA9AFBB)
+        public static let ink3 = Pair(light: 0x656B77, dark: 0x989EAA)
+        // What it is written on
+        public static let surface = Pair(light: 0xFFFFFF, dark: 0x181A20)
+        public static let sunken = Pair(light: 0xF4F5F7, dark: 0x101217)
+        public static let raised = Pair(light: 0xFFFFFF, dark: 0x262932)
+        /// Behind the chosen row or card.
+        public static let tint = Pair(light: 0xF9EEE9, dark: 0x41231B)
+        /// The dark pill beside a subject, the same in light and dark.
+        public static let pill = Pair(light: 0x14161B, dark: 0x101217)
+        public static let onPill = Pair(light: 0xFFFFFF, dark: 0xF3F4F7)
+        public static let onPill2 = Pair(light: 0xB4B9C4, dark: 0xA9AFBB)
+        // Accent
+        public static let action = Pair(light: 0xC2410C, dark: 0xC2410C)
+        public static let onAction = Pair(light: 0xFFFFFF, dark: 0xFFFFFF)
+        public static let accentText = Pair(light: 0xB53A08, dark: 0xFF8A5C)
+        // What happened
+        public static let ok = Pair(light: 0x137A4B, dark: 0x4FD39A)
+        public static let warn = Pair(light: 0x8F5600, dark: 0xFFC04D)
+        public static let bad = Pair(light: 0xC62046, dark: 0xFF7D97)
+        static let runningDot: UInt32 = 0xFF6233
+        // Lines
+        public static let line = Pair(light: 0xE1E4E9, dark: 0x2D313B)
+        public static let lineStrong = Pair(light: 0xC6CAD2, dark: 0x454A57)
+        /// The sky behind the setup title: day in light mode, dusk in dark.
+        public static let skyLight: [UInt32] = [0xA9C6F2, 0xD3DCEF, 0xF8D9C2, 0xF6BE9E]
+        public static let skyDark: [UInt32] = [0x121A33, 0x1E2747, 0x3B2E4A, 0x5A3542]
+
+        /// Every text colour with everything it is drawn on.
+        public static let textPairs: [(name: String, text: Pair, on: Pair)] = {
+            let texts: [(String, Pair)] = [("ink", ink), ("ink2", ink2), ("ink3", ink3), ("accentText", accentText),
+                                           ("ok", ok), ("warn", warn), ("bad", bad)]
+            let grounds: [(String, Pair)] = [("surface", surface), ("sunken", sunken), ("raised", raised)]
+            var out = texts.flatMap { t in grounds.map { (name: "\(t.0) on \($0.0)", text: t.1, on: $0.1) } }
+            out += [("ink on tint", ink, tint), ("ink2 on tint", ink2, tint), ("accentText on tint", accentText, tint),
+                    ("onAction on action", onAction, action), ("onPill on pill", onPill, pill), ("onPill2 on pill", onPill2, pill)]
+            return out
+        }()
+    }
+
     public enum Palette {
+        public static let ink = Hex.ink.color, ink2 = Hex.ink2.color, ink3 = Hex.ink3.color
+        public static let surface = Hex.surface.color, surfaceSunken = Hex.sunken.color, raised = Hex.raised.color
+        public static let tint = Hex.tint.color
+        public static let pill = Hex.pill.color, onPill = Hex.onPill.color, onPill2 = Hex.onPill2.color
+        public static let action = Hex.action.color, onAction = Hex.onAction.color, accentText = Hex.accentText.color
+        public static let landed = Hex.ok.color, hold = Hex.warn.color, cutaway = Hex.bad.color
+        public static let hairline = Hex.line.color, hairlineStrong = Hex.lineStrong.color
+        public static let materialTint = dynamic(0xFFFFFF, 0x1E2028, la: 0.72, da: 0.78)
+        // The orb and what is drawn on the screen: brighter, never text.
         public static let canopy = dynamic(0xFF6233, 0xFF7246)
-        public static let canopyHi = dynamic(0xFF8F61, 0xFF9C73)
-        public static let canopyDeep = dynamic(0xE34A1C, 0xF0582B)
+        public static let canopyHi = dynamic(0xFF7A45, 0xFF9C73)
+        public static let canopyDeep = dynamic(0xC2410C, 0xE34A1C)
         public static let canopySoft = dynamic(0xFF6233, 0xFF7246, la: 0.12, da: 0.16)
         public static let sky = dynamic(0x5E9BFF, 0x7EAFFF)
-        public static let hold = dynamic(0xF2A600, 0xFFBB2E)
+        public static let holdBright = dynamic(0xF2A600, 0xFFBB2E)
         public static let holdDeep = dynamic(0xD48A00, 0xE8A010)
-        public static let cutaway = dynamic(0xE3365A, 0xFF5577)
-        public static let landed = dynamic(0x1FA971, 0x38C98B)
-        public static let ink = dynamic(0x15171C, 0xF3F4F7)
-        public static let ink2 = dynamic(0x5A606C, 0xA4A9B5)
-        public static let ink3 = dynamic(0x8C919C, 0x6D7380)
-        public static let hairline = dynamic(0x15171C, 0xFFFFFF, la: 0.10, da: 0.09)
-        public static let hairlineStrong = dynamic(0x15171C, 0xFFFFFF, la: 0.16, da: 0.16)
-        public static let surface = dynamic(0xFFFFFF, 0x1D1F26)
-        public static let surfaceSunken = dynamic(0xF2F3F5, 0x15171C)
-        public static let materialTint = dynamic(0xFFFFFF, 0x1E2028, la: 0.72, da: 0.78)
         public static let stratos = Color(nsColor: NSColor(hex: 0x0E1222))
+        public static let shadow = Color.black
+        public static let knob = Color.white
+        /// Words and signs drawn on a coloured mark on the screen.
+        public static let onMark = Color.white
+        /// The menu bar's running dot.
+        public static let runningDot = NSColor(hex: Hex.runningDot)
+        public static let menuBarInk = NSColor.black
+    }
+
+    /// A colour the task itself chose for a drawing.
+    static func drawn(r: Double, g: Double, b: Double, a: Double) -> Color { Color(.sRGB, red: r, green: g, blue: b, opacity: a) }
+
+    /// Pictures of windows in the setup art: paper, the same in light and dark.
+    public enum Art {
+        static func fixed(_ hex: UInt32) -> Color { Color(nsColor: NSColor(hex: hex)) }
+        public static let paper = fixed(Hex.surface.light), sunken = fixed(Hex.sunken.light)
+        public static let ink = fixed(Hex.ink.light), ink2 = fixed(Hex.ink2.light), line = fixed(Hex.lineStrong.light)
+        public static let action = fixed(Hex.action.light), ok = fixed(Hex.ok.light)
+        public static let windowButtons = [fixed(0xFF5F57), fixed(0xFEBC2E), fixed(0x28C840)]
     }
 
     public enum Gradient {
         public static func colors(for s: BuddyState) -> [Color] {
             switch s {
-            case .waiting, .paused: return [Palette.hold.opacity(0.85), Palette.hold, Palette.holdDeep]
+            case .waiting, .paused: return [Palette.holdBright.opacity(0.85), Palette.holdBright, Palette.holdDeep]
             case .error: return [Palette.cutaway.opacity(0.85), Palette.cutaway, Palette.cutaway]
             default: return [Palette.canopyHi, Palette.canopy, Palette.canopyDeep]
             }
@@ -44,28 +115,80 @@ public enum Theme {
         public static func body(for s: BuddyState) -> LinearGradient {
             LinearGradient(colors: colors(for: s), startPoint: .topLeading, endPoint: .bottomTrailing)
         }
-        /// Altitude: high (cool) to horizon (warm), for onboarding art.
-        public static let altitude = LinearGradient(
-            colors: [Color(nsColor: NSColor(hex: 0x8DB3EC)), Color(nsColor: NSColor(hex: 0xC9D3EA)), Color(nsColor: NSColor(hex: 0xF6C9A8)), Color(nsColor: NSColor(hex: 0xF4A27C))],
-            startPoint: .top, endPoint: .bottom)
+        public static func sky(_ scheme: ColorScheme) -> LinearGradient {
+            LinearGradient(colors: (scheme == .dark ? Hex.skyDark : Hex.skyLight).map { Color(nsColor: NSColor(hex: $0)) },
+                           startPoint: .top, endPoint: .bottom)
+        }
     }
 
     public enum Typography {
-        public static let display = Font.system(size: 26, weight: .semibold)
-        public static let title = Font.system(size: 15, weight: .semibold)
-        public static let headline = Font.system(size: 13, weight: .semibold)
-        public static let body = Font.system(size: 13)
-        public static let bubble = Font.system(size: 13.5, weight: .medium)
-        public static let label = Font.system(size: 12, weight: .semibold)
-        public static let callout = Font.system(size: 12)
-        public static let caption = Font.system(size: 11, weight: .medium)
-        public static let mono = Font.system(size: 11, design: .monospaced)
-        public static let monoStrong = Font.system(size: 11, weight: .semibold, design: .monospaced)
+        /// The font of the whole app. nil is San Francisco, the system font.
+        public static let family: String? = nil
+        /// 1 is the normal size of every text.
+        public static let scale: CGFloat = 1
+
+        static func font(_ size: CGFloat, _ weight: Font.Weight = .regular, mono: Bool = false) -> Font {
+            let s = size * scale
+            if let family, !mono { return .custom(family, size: s).weight(weight) }
+            return .system(size: s, weight: weight, design: mono ? .monospaced : .default)
+        }
+
+        /// The same font for AppKit, where a drawing has to measure its text.
+        static func measured(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
+            let system = NSFont.systemFont(ofSize: size * scale, weight: weight)
+            guard let family else { return system }
+            let d = NSFontDescriptor(fontAttributes: [.family: family, .traits: [NSFontDescriptor.TraitKey.weight: weight]])
+            return NSFont(descriptor: d, size: size * scale) ?? system
+        }
+        static let drawnLabel = measured(12.5, .semibold), drawnText = measured(15, .semibold), drawnCard = measured(12.5)
+        static let drawnBody = measured(13.5)
+
+        public static let display = font(26, .bold)
+        public static let heading = font(20, .bold)
+        public static let title = font(16, .semibold)
+        public static let headline = font(13.5, .semibold)
+        public static let body = font(13.5)
+        public static let bubble = font(14, .medium)
+        public static let label = font(12.5, .semibold)
+        public static let callout = font(12.5)
+        public static let caption = font(11.5, .medium)
+        public static let mono = font(11.5, mono: true)
+        public static let monoStrong = font(11.5, .semibold, mono: true)
+        /// A number or a letter inside a round mark: sized to the mark.
+        public static func mark(_ size: CGFloat) -> Font { .system(size: size, weight: .bold, design: .rounded) }
+        /// A symbol in a button or a row: sized to its box, not to the text.
+        public static func icon(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font { .system(size: size, weight: weight) }
     }
 
     public enum Radius {
-        public static let bubble: CGFloat = 14, popover: CGFloat = 14, window: CGFloat = 12, card: CGFloat = 10
-        public static let field: CGFloat = 8, button: CGFloat = 7, segment: CGFloat = 7, keycap: CGFloat = 8
+        /// The one corner size; the others follow it.
+        public static let base: CGFloat = 10
+        public static let small = base * 0.7, large = base * 1.6
+        public static let button = base, field = base, card = large, popover = large, bubble = large, window = large
+        public static let segment = small, keycap = small
+        /// Bars in a chart.
+        public static let bar: CGFloat = 2
+    }
+
+    public enum Size {
+        /// Height of a button, a field and a drop-down; `small` inside a dense row.
+        public static let control: CGFloat = 34, controlSmall: CGFloat = 28
+    }
+
+    /// How easy a text colour is to read on another (WCAG 2; 4.5 is AA).
+    public enum Contrast {
+        static func luminance(_ hex: UInt32) -> Double {
+            func ch(_ v: UInt32) -> Double {
+                let c = Double(v) / 255
+                return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * ch((hex >> 16) & 0xFF) + 0.7152 * ch((hex >> 8) & 0xFF) + 0.0722 * ch(hex & 0xFF)
+        }
+
+        public static func ratio(_ a: UInt32, _ b: UInt32) -> Double {
+            let la = luminance(a), lb = luminance(b)
+            return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+        }
     }
 
     public enum Space {

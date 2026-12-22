@@ -135,6 +135,53 @@ enum Shots {
     }
 }
 
+/// `FreefallApp --render-pages DIR [WxH]`: every page to PNG in light and dark
+/// with sample data. The windows are never put on the screen; no brain, no
+/// microphone, no prompts, and the user's own settings are not touched.
+@MainActor
+enum PageRender {
+    static let names = ["popover", "history"] + SettingsView.Pane.allCases.map { "settings-\($0.rawValue.lowercased())" }
+
+    static func page(_ name: String, _ state: AppState) -> AnyView {
+        switch name {
+        case "history": return AnyView(HistoryView(state: state))
+        case "popover": return AnyView(PopoverView(state: state).background(P.surface))
+        default:
+            let pane = SettingsView.Pane.allCases.first { "settings-\($0.rawValue.lowercased())" == name } ?? .general
+            return AnyView(SettingsView(state: state, pane: pane))
+        }
+    }
+
+    static func run(to dir: String, size: NSSize?) -> Bool {
+        KeychainStore.service = "ai.freefall.page-render"
+        Shots.isolateSettings()
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let state = Shots.sample()
+        let out = URL(fileURLWithPath: dir)
+        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        var ok = true
+        for name in names {
+            for dark in [false, true] {
+                app.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                let host = NSHostingView(rootView: page(name, state))
+                let s = name == "popover" ? host.fittingSize : size ?? (name == "history" ? NSSize(width: 780, height: 520) : NSSize(width: 700, height: 520))
+                let w = NSWindow(contentRect: NSRect(origin: .zero, size: s), styleMask: [.borderless], backing: .buffered, defer: false)
+                w.isReleasedWhenClosed = false
+                w.contentView = host
+                w.setContentSize(s)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.35))  // lists fill on the next turns
+                host.layoutSubtreeIfNeeded()
+                let file = out.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png")
+                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { ok = false; continue }
+                host.cacheDisplay(in: host.bounds, to: rep)
+                if (try? rep.representation(using: .png, properties: [:])?.write(to: file)) == nil { ok = false }
+            }
+        }
+        return ok
+    }
+}
+
 struct VisualEffect: NSViewRepresentable {
     let material: NSVisualEffectView.Material
     func makeNSView(context: Context) -> NSVisualEffectView {

@@ -5,9 +5,9 @@ import SwiftUI
 /// Sizes shared by the renderer and the click test, so a click lands on what
 /// is drawn.
 enum DrawMetrics {
-    static let labelFont = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
-    static let textFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
-    static let cardFont = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+    static let labelFont = Theme.Typography.drawnLabel
+    static let textFont = Theme.Typography.drawnText
+    static let cardFont = Theme.Typography.drawnCard
     static let badge: CGFloat = 26
     static let close: CGFloat = 18
     static let cardWidth: CGFloat = 260
@@ -70,7 +70,7 @@ enum DrawMetrics {
     }
 
     static func answerEstimate(_ text: String) -> CGSize {
-        let t = textSize(text, font: NSFont.systemFont(ofSize: 13), width: answerWidth - 28)
+        let t = textSize(text, font: Theme.Typography.drawnBody, width: answerWidth - 28)
         return CGSize(width: answerWidth, height: min(answerMaxHeight, t.height + 60 + 8 * CGFloat(text.filter { $0 == "\n" }.count)))
     }
 
@@ -104,7 +104,7 @@ enum DrawMetrics {
 
 extension DrawItem {
     var color: Color {
-        if let c = DrawColor.rgba(spec.color) { return Color(.sRGB, red: c.r, green: c.g, blue: c.b, opacity: c.a) }
+        if let c = DrawColor.rgba(spec.color) { return Theme.drawn(r: c.r, g: c.g, b: c.b, a: c.a) }
         return Theme.Palette.canopy
     }
 
@@ -248,7 +248,7 @@ enum DrawRenderer {
                 l.addFilter(.blur(radius: 5))
                 l.stroke(path, with: .color(color.opacity(0.55)), style: StrokeStyle(lineWidth: w + 5, lineCap: .round, lineJoin: .round))
             }
-            c.stroke(path, with: .color(.black.opacity(0.28)), style: StrokeStyle(lineWidth: w + 2.5, lineCap: .round, lineJoin: .round))
+            c.stroke(path, with: .color(Theme.Palette.shadow.opacity(0.28)), style: StrokeStyle(lineWidth: w + 2.5, lineCap: .round, lineJoin: .round))
             c.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round))
             if (item.spec.shape == .box || item.spec.shape == .highlight), k >= 1 {
                 c.fill(full, with: .color(color.opacity(0.08)))
@@ -277,7 +277,7 @@ enum DrawRenderer {
         tip.addLine(to: l)
         tip.addLine(to: r)
         tip.closeSubpath()
-        c.stroke(tip, with: .color(.black.opacity(0.28)), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+        c.stroke(tip, with: .color(Theme.Palette.shadow.opacity(0.28)), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
         c.fill(tip, with: .color(color))
     }
 
@@ -286,26 +286,26 @@ enum DrawRenderer {
         let r = DrawMetrics.labelRect(text, icon: icon, at: anchor)
         let shape = Path(roundedRect: r, cornerRadius: r.height / 2)
         c.drawLayer { l in
-            l.addFilter(.shadow(color: .black.opacity(0.25), radius: 4, y: 2))
+            l.addFilter(.shadow(color: Theme.Palette.shadow.opacity(0.25), radius: 4, y: 2))
             l.fill(shape, with: .color(color))
         }
-        c.stroke(shape, with: .color(.white.opacity(0.85)), lineWidth: 1)
+        c.stroke(shape, with: .color(Theme.Palette.onMark.opacity(0.85)), lineWidth: 1)
         var x = r.minX + 8
-        mark(at: CGPoint(x: x + DrawMetrics.mark / 2, y: r.midY), disc: .white, ink: color, in: &c)
+        mark(at: CGPoint(x: x + DrawMetrics.mark / 2, y: r.midY), disc: Theme.Palette.onMark, ink: color, in: &c)
         x += DrawMetrics.markSpan + 2
         if let icon {
             let img = c.resolve(Image(systemName: icon))
             c.draw(img, in: CGRect(x: x, y: r.midY - 7, width: 14, height: 14))
             x += 18
         }
-        let t = c.resolve(Text(text).font(Font(DrawMetrics.labelFont)).foregroundColor(.white))
+        let t = c.resolve(Text(text).font(Font(DrawMetrics.labelFont)).foregroundColor(Theme.Palette.onMark))
         c.draw(t, at: CGPoint(x: x, y: r.midY), anchor: .leading)
     }
 
     static func text(_ s: String, at p: CGPoint, color: Color, in c: inout GraphicsContext) {
-        mark(at: CGPoint(x: p.x + DrawMetrics.mark / 2, y: p.y), disc: color, ink: .white, in: &c)
+        mark(at: CGPoint(x: p.x + DrawMetrics.mark / 2, y: p.y), disc: color, ink: Theme.Palette.onMark, in: &c)
         var l = c
-        l.addFilter(.shadow(color: .black.opacity(0.55), radius: 2))
+        l.addFilter(.shadow(color: Theme.Palette.shadow.opacity(0.55), radius: 2))
         l.draw(l.resolve(Text(s).font(Font(DrawMetrics.textFont)).foregroundColor(color)),
                at: CGPoint(x: p.x + DrawMetrics.markSpan, y: p.y), anchor: .leading)
     }
@@ -315,7 +315,7 @@ enum DrawRenderer {
         let d = DrawMetrics.mark
         let r = CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)
         c.fill(Path(ellipseIn: r), with: .color(disc))
-        let f = c.resolve(Text("F").font(.system(size: 9.5, weight: .heavy, design: .rounded)).foregroundColor(ink))
+        let f = c.resolve(Text("F").font(Theme.Typography.mark(9.5)).foregroundColor(ink))
         c.draw(f, at: p)
     }
 
@@ -326,11 +326,11 @@ enum DrawRenderer {
         let d = DrawMetrics.badge * s
         let r = CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d)
         c.drawLayer { l in
-            l.addFilter(.shadow(color: .black.opacity(0.3), radius: 4, y: 2))
+            l.addFilter(.shadow(color: Theme.Palette.shadow.opacity(0.3), radius: 4, y: 2))
             l.fill(Path(ellipseIn: r), with: .color(item.color))
         }
-        c.stroke(Path(ellipseIn: r), with: .color(.white), lineWidth: 2)
-        let n = c.resolve(Text("\(item.spec.step ?? 1)").font(.system(size: 13 * s, weight: .bold, design: .rounded)).foregroundColor(.white))
+        c.stroke(Path(ellipseIn: r), with: .color(Theme.Palette.onMark), lineWidth: 2)
+        let n = c.resolve(Text("\(item.spec.step ?? 1)").font(Theme.Typography.mark(13 * s)).foregroundColor(Theme.Palette.onMark))
         c.draw(n, at: p)
         if let label = item.spec.text, !label.isEmpty, k > 0.5 {
             var a = DrawMetrics.labelAnchor(for: item, bounds: bounds)
@@ -341,8 +341,8 @@ enum DrawRenderer {
 
     static func closeButton(_ r: CGRect, in c: inout GraphicsContext) {
         c.drawLayer { l in
-            l.addFilter(.shadow(color: .black.opacity(0.3), radius: 3, y: 1))
-            l.fill(Path(ellipseIn: r), with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.95)))
+            l.addFilter(.shadow(color: Theme.Palette.shadow.opacity(0.3), radius: 3, y: 1))
+            l.fill(Path(ellipseIn: r), with: .color(Theme.Palette.surface.opacity(0.95)))
         }
         c.stroke(Path(ellipseIn: r), with: .color(.primary.opacity(0.15)), lineWidth: 0.5)
         var x = Path()
@@ -382,7 +382,7 @@ struct CardButton: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 10, weight: .bold))
+            Image(systemName: symbol).font(Theme.Typography.icon(10, .bold))
             if let title { Text(title).font(Theme.Typography.caption) }
         }
         .foregroundStyle(Theme.Palette.ink2)
@@ -409,7 +409,7 @@ struct NoteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
-                Image(systemName: icon ?? "text.bubble.fill").foregroundStyle(accent).font(.system(size: 11, weight: .semibold))
+                Image(systemName: icon ?? "text.bubble.fill").foregroundStyle(accent).font(Theme.Typography.icon(11, .semibold))
                 Text("Freefall").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.ink2)
             }
             .frame(height: DrawMetrics.cardHeader - 4)
@@ -421,7 +421,7 @@ struct NoteCard: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 2).fill(accent).frame(width: 3).padding(.vertical, 8).padding(.leading, 4)
+            RoundedRectangle(cornerRadius: Theme.Radius.bar).fill(accent).frame(width: 3).padding(.vertical, 8).padding(.leading, 4)
         }
         .floatingSurface(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
@@ -439,7 +439,7 @@ struct AnswerCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: icon ?? "text.bubble.fill").foregroundStyle(accent).font(.system(size: 12, weight: .semibold))
+                Image(systemName: icon ?? "text.bubble.fill").foregroundStyle(accent).font(Theme.Typography.icon(12, .semibold))
                 Text("Freefall").font(Theme.Typography.caption).foregroundStyle(Theme.Palette.ink2)
                 Spacer()
                 // Plain SwiftUI taps (no AppKit buttons): the same in the panel and in offscreen renders.
@@ -495,26 +495,26 @@ struct AnswerCard: View {
     @ViewBuilder func block(_ b: AnswerBlock) -> some View {
         switch b {
         case .heading(let level, let t):
-            inline(t).font(.system(size: level == 1 ? 15 : 13.5, weight: .semibold)).foregroundStyle(Theme.Palette.ink)
+            inline(t).font(level == 1 ? Theme.Typography.title : Theme.Typography.headline).foregroundStyle(Theme.Palette.ink)
                 .padding(.top, 2)
         case .paragraph(let t):
-            inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
+            inline(t).font(Theme.Typography.body).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
         case .bullet(let t):
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Circle().fill(accent).frame(width: 5, height: 5).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-                inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
+                inline(t).font(Theme.Typography.body).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
             }
         case .numbered(let n, let t):
             HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Text("\(n)").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                Text("\(n)").font(Theme.Typography.mark(11)).foregroundStyle(Theme.Palette.onMark)
                     .frame(width: 18, height: 18).background(Circle().fill(accent))
-                inline(t).font(.system(size: 13)).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
+                inline(t).font(Theme.Typography.body).foregroundStyle(Theme.Palette.ink).fixedSize(horizontal: false, vertical: true)
             }
         case .code(let t):
             Text(t).font(Theme.Typography.mono).foregroundStyle(Theme.Palette.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Theme.Palette.surfaceSunken))
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.small).fill(Theme.Palette.surfaceSunken))
         case .rule:
             Divider()
         }
