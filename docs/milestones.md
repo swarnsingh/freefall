@@ -1,12 +1,12 @@
 # Freefall milestones
 
-Updated 22 December 2026. **12 of 19 done, 3 in progress, 4 pending.**
+Updated 22 December 2026. **13 of 19 done, 3 in progress, 3 pending.**
 
 | Stage | Done | In progress | Pending |
 |---|---|---|---|
 | 1. Reliability, safety and privacy | 8 | 1 | 0 |
 | 2. New look | 4 | 1 | 0 |
-| 3. Speed and final install | 0 | 1 | 4 |
+| 3. Speed and final install | 1 | 1 | 3 |
 
 ## Stage 1: reliability, safety and privacy (approved)
 
@@ -38,9 +38,9 @@ This is where the ideas from the Skydive and Hover report go in.
 
 | # | Milestone | Status | How you can check it |
 |---|---|---|---|
-| 15 | Faster jobs with many steps | 🟡 In progress | The same tasks compared before and after |
+| 15 | Faster jobs with many steps | ✅ Done | Plain steps now run one after another without waiting for the model, each once the one before shows on screen. Simulated Mac, 100 runs a job on each build: 29–66% less time, 0 wrong results. Real apps come in 16 and 18 |
 | 16 | Pass the speed gate | ⬜ Pending | 20 runs a task for the median; p95 needs 100 or more |
-| 17 | Pass the build and way back gate | ⬜ Pending | The last good version is restored and works |
+| 17 | Pass the build and way back gate | 🟡 In progress | The last good version is restored and works |
 | 18 | Final install and live test | ⬜ Pending | Real tasks with Live off, and a short report |
 | 19 | Push and merge | ⬜ Pending | Only when you say so |
 

@@ -698,6 +698,64 @@ def split_first(text: str, **kw) -> tuple[Intent, str, str] | None:
     return it, first, rest
 
 
+# The steps after the first, one at a time, each only once the one before it is
+# proved on screen (session.direct_step). A condition or a limit anywhere in
+# what is left ("but do not book anything") needs a reader: the planner's.
+_LIMITED = re.compile(
+    r"\b(?:if|unless|only|except|without|instead|until|when|while|before|after|once|but|don'?t|do\s+not|never|not)\b", re.I
+)
+_QUOTED_TYPE = re.compile(
+    r"^(?P<first>type\s+(?:\"[^\"]+\"|“[^”]+”))(?:\s*[,;]\s*(?:and\s+)?(?:then\s+)?|\s+and\s+(?:then\s+)?|\s+then\s+)(?P<rest>\S.+)$",
+    re.I,
+)
+# Keys whose result shows on screen. Copy shows nothing, paste and undo depend
+# on what came before, and Return, Delete or a chord the user spelled out can
+# send or remove something: those stay with the planner, which looks first.
+_SHOWN_KEYS = frozenset(
+    {("cmd", "n"), ("cmd", "t"), ("cmd", "["), ("cmd", "]"), ("cmd", "r"), ("cmd", "f"), ("cmd", "="), ("cmd", "-"),
+     ("control", "tab"), ("control", "shift", "tab")}
+)
+# After these the app puts the keyboard in a new, empty place to type.
+FRESH_FIELD_KEYS = frozenset({("cmd", "n"), ("cmd", "t"), ("cmd", "f")})
+
+
+def next_step(rest: str, *, can_type: bool = False, **kw) -> tuple[Intent, str, str] | None:
+    """(intent, step, what is left) for the next step of a request whose
+    earlier steps ran and were seen to work, or None (the planner's).
+    can_type: the step before made a new, empty place to type."""
+    if not isinstance(rest, str) or not rest.strip() or len(rest) > 400 or "\n" in rest.strip():
+        return None
+    rest = rest.strip()
+    m = _QUOTED_TYPE.match(rest)
+    # Limits are looked for outside quoted text, which is only typed.
+    if _LIMITED.search(re.sub(r"\"[^\"]*\"|“[^”]*”", " ", rest).replace("’", "'")) or "?" in rest:
+        return None
+    if m:
+        step, left = m["first"], m["rest"].strip()
+    elif re.match(r"type\s", rest, re.I):
+        step, left = rest, ""
+        if _quoted(rest[4:].strip().rstrip(".!")) is None:
+            return None  # where unquoted text ends is a guess
+    elif it := match(rest, **kw):
+        step, left = rest, ""
+    elif split := _SPLIT.match(rest):
+        step, left = split["first"].strip(), split["rest"].strip()
+    else:
+        return None
+    it = match(step, **kw)
+    if it is None or it.user_close:
+        return None
+    if it.kind == "open":
+        ok = it.text.startswith("https://") or _installed_app(it.text)
+    elif it.kind == "press":
+        ok = tuple(it.keys) in _SHOWN_KEYS
+    elif it.kind == "type":
+        ok = can_type
+    else:
+        ok = it.kind == "scroll"
+    return (it, step, left) if ok else None
+
+
 # ------------------------------------------------- several pages in one request
 # "search Google for A, then open another tab and search for B": every step
 # only opens a web address, so no model has to plan or check it. Anything that

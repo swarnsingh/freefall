@@ -45,7 +45,7 @@ from .effects import EffectLog
 from ..tasks.routines import Recording
 from ..elements import ElementStore
 from ..types import Frame
-from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
+from .dispatch import reported_focus, DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
 from ..tasks import skill_book
 from . import ladder, routines, skills_match
 
@@ -518,6 +518,8 @@ class Session:
         # here; it reaches only the planner prompt.
         self.memory = ""
         self.user_tasks = set()  # task ids the user started in the app (origin "user")
+        self._direct = set()  # tasks that are a later step of a chain, run as a shortcut
+        self._unseen = {}  # of those, sent but not seen to work: task id -> why
         self.offers = skill_book.Offers()
         self.skill_health = skill_book.Health()
         self.routines = {}  # supplied by this client only, never read from another session
@@ -1912,27 +1914,60 @@ class Session:
     _chain_page = None  # the browser page before a chain's first part, for the planner's own checks
 
     def start_chain(self, text, parts, mode, decider, user):
-        """Run the instant first part now, then plan the whole request with
-        a note that the first part is done. A stop, a failure or any newer
-        request in between drops the rest."""
+        """Run the instant first part now, then each next step that is just
+        as plain once the one before it shows on screen (direct_step), then
+        plan the whole request with a note of what is done. A stop, a failure
+        or any newer request in between drops the rest."""
         intent, first, rest = parts
         table = self.elements.latest
         page_before = table.page if table is not None else None
+        front_before = self.front_shared()
         self.require_key(self.cfg.provider)  # the rest needs the planner: say so before acting
         out = self.start_instant(first, intent, mode, decider, user=user)
         job, task_id, token = self.job, self.current, self._chain_token
 
+        def dropped():
+            return self._chain_token != token or self.stopping or self.guard_tripped()
+
         async def follow():
-            try:
-                await asyncio.shield(job)
-            except BaseException:
-                return
-            if self._chain_token != token or task_id in self.stopped or self.stopping or self.guard_tripped():
-                return
+            nonlocal job, task_id, front_before
+            last, left, done, unseen = intent, rest, [first], ""
+            while True:
+                try:
+                    await asyncio.shield(job)
+                except BaseException:
+                    return
+                unseen = self._unseen.pop(task_id, "")
+                if dropped() or (task_id in self.stopped and not unseen):
+                    return
+                if unseen:
+                    break
+                if not left:
+                    return  # every step ran and was seen to work: no model at all
+                try:
+                    step = await self.direct_step(last, left, mode, front_before)
+                except Exception as exc:  # a shortcut that cannot be read is the planner's
+                    log(f"direct step: {type(exc).__name__}")
+                    step = None
+                if dropped():
+                    return
+                if step is None:
+                    break
+                last, part, left = step
+                front_before = self.front_shared()
+                self.start_instant(part, last, mode, decider, user=user)
+                job, task_id = self.job, self.current
+                self._direct.add(task_id)
+                done.append(part)
+            if unseen:
+                left = f"{done.pop()}, then {left}" if left else done.pop()
+            what = "; ".join(repr(d) for d in done)
             note = (
-                f"Already done just before this plan: {first!r} (it ran as a shortcut and worked). "
-                f"Do not do it again; continue with: {rest!r}. Check the screenshot first."
+                f"Already done just before this plan: {what} (it ran as a shortcut and worked). "
+                f"Do not do it again; continue with: {left!r}. Check the screenshot first."
             )
+            if unseen:
+                note += " Its first step was just sent once but was not seen to work: look whether it did before repeating it."
             self.draw_notes = (self.draw_notes + [note])[-4:]
             # The whole request is judged against the page from before its first part.
             self._chain_page = page_before if intent.kind == "links" else None
@@ -1943,6 +1978,86 @@ class Session:
 
         self.chain = asyncio.create_task(follow())
         return out
+
+    DIRECT_WAIT_S = 3.0  # for the app a step opened to be in front
+
+    async def direct_step(self, last, rest, mode, before=None):
+        """The next step of a request as an instant command, or None for the
+        planner. Only in Drive, only while the app the step before left in
+        front is still there, and only once the screen is still: keys sent
+        while a window is opening go to the wrong place. `before`: the app
+        in front when the last step was sent."""
+        if (mode or self.mode) != "drive" or not self.uses_elements:
+            return None
+        app = last.text if last.kind == "open" and not last.text.startswith("https://") else last.expected_app
+        # Words that no shortcut covers go to the planner without any wait.
+        guess = app or (before if last.kind == "press" else "Safari")
+        if instant.next_step(rest, can_type=True, platform=self.platform, app=guess, windows=None) is None:
+            return None
+        until = time.monotonic() + self.DIRECT_WAIT_S
+
+        def front():
+            name = self.front_shared()
+            if name is None:
+                return None
+            if app:
+                return name if instant.app_name(name) == instant.app_name(app) else None
+            return name if last.kind not in ("open", "links") or instant.is_browser(name) else None
+
+        while front() is None and time.monotonic() < until:
+            now = self.front_shared()
+            if now is not None and now != before:
+                break  # a third app came forward: the planner looks
+            await asyncio.sleep(0.05)
+        if (name := front()) is None or not await self.screen_still():
+            return None
+        can_type = (
+            last.kind == "press" and tuple(last.keys) in instant.FRESH_FIELD_KEYS and rest[:4].lower() == "type"
+            and await self.typing_in_a_field()
+        )
+        step = instant.next_step(
+            rest, can_type=can_type, platform=self.platform, app=name, windows=None
+        )
+        if step is None or front() != name:
+            return None
+        intent, part, left = step
+        # An open brings its own app forward; anything else is for this app
+        # only, checked again after the gate, just before it is sent.
+        return (intent if intent.kind == "open" else replace(intent, expected_app=name)), part, left
+
+    async def typing_in_a_field(self, wait_s=2.0):
+        """The app reported, after the last key that moved focus, that the
+        keyboard is in a text box."""
+        end = time.monotonic() + wait_s
+        while (focus := reported_focus(self)) is None and time.monotonic() < end:
+            await asyncio.sleep(0.05)
+        return focus is not None and focus["role"] in ("AXTextField", "AXTextArea", "AXComboBox", "AXSearchField")
+
+    async def screen_still(self, quiet_s=0.3, max_s=2.5):
+        """True once no frame changed for quiet_s; False if it never settles."""
+        end = time.monotonic() + max_s
+        seen, since = self.ring.changes, time.monotonic()
+        while time.monotonic() < end:
+            await asyncio.sleep(0.05)
+            if self.ring.changes != seen:
+                seen, since = self.ring.changes, time.monotonic()
+            elif time.monotonic() - since >= quiet_s:
+                return True
+        return False
+
+    async def typed_shows(self, text, after):
+        """A text field read after the typing holds the text."""
+        want, end = " ".join(text.split()).casefold(), time.monotonic() + 1.5
+        while True:
+            table = self.elements.latest
+            if table is not None and table.frame_seq > after:
+                for el in table.elements.values():
+                    if want in " ".join(str(el.get("value") or "").split()).casefold():
+                        return True
+            left = end - time.monotonic()
+            if left <= 0:
+                return False
+            await self.elements.updated(min(left, 0.25))
 
     def start_instant(self, text, intent, mode=None, decider=None, user=False):
         """Run an instant command as a task of its own (src/freefall/instant.py)."""
@@ -2072,6 +2187,9 @@ class Session:
                 acts = intent.kind in ("press", "click", "type", "element") and not (intent.user_close or followup)
                 if ran and (acts or intent.kind in ("scroll", "repeat")) and not b.cfg.dry_run:
                     moved = await b.screen_moved()
+                    if moved and t.id in self._direct and intent.kind == "type":
+                        # A blinking caret moves the screen too: read the text back.
+                        moved = await self.typed_shows(intent.text, b._seq_at_mutation or 0) or None
                 not_opened = ""
                 if ran and verify_open and not b.cfg.dry_run:
                     not_opened = await self.watch_opened(
@@ -2084,7 +2202,10 @@ class Session:
                 not_seen = self.ACT_NOT_SEEN if acts else self.SCROLL_NOT_SEEN
                 why = self.OPEN_NOT_SEEN[not_opened] if not_opened else not_seen[status]
                 self.tasks.note(why, t.id)
-                await self.emit("error", code="instant", message=f"“{t.title[:80]}”: {why}"[:300])
+                if t.id in self._direct:
+                    self._unseen[t.id] = why  # the planner looks and carries on (start_chain)
+                else:
+                    await self.emit("error", code="instant", message=f"“{t.title[:80]}”: {why}"[:300])
             elif not ran:
                 self.stopped.add(t.id)
                 why = (
@@ -2424,6 +2545,7 @@ class Session:
         self.paused_by_move = None  # any stop forgets a pause (a mouse pause sets it again after)
         self.voice_hold(False)
         self.stopping = True
+        self._chain_token += 1  # nor does a step still waiting for the one before it
         try:
             cancelled = []
             tools = []
