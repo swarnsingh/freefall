@@ -247,3 +247,23 @@ Real Chrome, same setup as above, one run each, seconds from the typed request:
 
 What remains is mostly the model's first turn, about 3 s. Full Python suite: 8 parallel
 parts, all exit 0. Swift was not changed.
+
+# The app's own window, 22 Dec 2026
+
+The installed app, typed requests only, Live off. One run per case unless stated.
+
+- Worked: answer cards (the longest stayed about 20 s, replaced by the next answer, dismiss
+  button, no old card coming back), the History list, provider and model menus, a saved custom
+  model across a provider change, and Stop.
+- Fixed: with Freefall's own box in front, the brain never saw the browser page
+  from before the request, so a proved search could not end early and one corrected
+  search opened its tab twice. On the whole screen the client now reports the default
+  browser's page when the app in front is not a browser. With one app shared, nothing changes.
+- Fixed: "in" or "on" in a query ("hotels in Jaipur") counted as a second step.
+- Fixed: "search Google for X, then open another tab" went to Google as one query. A search
+  with a second step now goes to the planner.
+- The fixes were rechecked with `freefall-client` on the whole screen with Freefall in
+  front, not yet in the installed app: search about 4 s, correction one new tab, two steps two tabs.
+- Not fixed: about 12 to 19% CPU at idle and about 50% with History and Settings open. A
+  sample points to screen capture and the password-field scan of open windows.
+- Not tried: opening an old answer from History, Safari, Drive mode, sign-in pages.

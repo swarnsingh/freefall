@@ -890,7 +890,9 @@ public final class ClientSession {
             let t0 = Date()
             let app = working.flatMap { NSRunningApplication(processIdentifier: $0) } ?? AXSearch.app(target: target, bound: bound)
             let (entries, truncated, scan) = ElementReader.read(of: app, mapping: mapping)
-            let page = self?.pageReader.read(app)
+            // Whole screen: another app in front (Freefall's own box, say) must not
+            // hide what the browser shows, or an opened page has no "before".
+            let page = self?.pageReader.read(app, orDefaultBrowser: target == nil)
             let appName = target == nil ? app?.localizedName : nil  // whole screen only: say whose table it is
             let ms = Date().timeIntervalSince(t0) * 1000
             DispatchQueue.main.async {

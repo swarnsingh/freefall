@@ -51,6 +51,16 @@ import Testing
         #expect(find(deep, maxNodes: 10).found.area == nil)  // bounded
     }
 
+    @Test func theBrowserIsReportedBehindAnotherAppOnlyOnTheWholeScreen() {
+        func pick(_ app: String?, wholeScreen: Bool) -> String? {
+            PageReader.source(app, isBrowser: { $0 == "Safari" || $0 == "Chrome" }, wholeScreen: wholeScreen, defaultBrowser: { "Chrome" })
+        }
+        #expect(pick("Safari", wholeScreen: true) == "Safari")  // the browser in use wins
+        #expect(pick("Freefall", wholeScreen: true) == "Chrome")
+        #expect(pick(nil, wholeScreen: true) == "Chrome")
+        #expect(pick("Notes", wholeScreen: false) == nil)  // one app shared: nothing about any other
+    }
+
     @Test func numbersStayWithTheirElement() {
         var n = PageReader.Numbers<String>(same: ==)
         #expect(n.number("tab1") == 1 && n.number("tab2") == 2 && n.number("tab1") == 1)

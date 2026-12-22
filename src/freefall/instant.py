@@ -93,6 +93,14 @@ _SEARCH = re.compile(
     r"|(?P<site3>google|youtube)\s+(?P<q3>.+))$",
     re.I,
 )
+# A second step after the query ("..., then open another tab", "... and tell me
+# the price") is the planner's. Unsure is planner too: slower, never wrong.
+_SECOND_STEP = re.compile(
+    r"\bthen\b|(?:[,;:.!?]\s*(?:and\s+|also\s+)?|\band\s+(?:also\s+)?)(?:please\s+)?"
+    r"(?:open|close|click|press|select|pick|choose|tell|give|show|read|say|summari[sz]e|compare|find|look|search|google|go|"
+    r"play|watch|book|buy|order|add|copy|save|write|type|send|download|share|scroll|check|make|create|put|list)\b",
+    re.I,
+)
 # Window keys every Mac app shares. Only on macOS; the model handles the rest.
 _MAC_WINDOW_KEYS = {
     "minimize": ("cmd", "m"), "minimise": ("cmd", "m"),
@@ -116,7 +124,7 @@ def search_link(text: str) -> str | None:
         return None
     site = (m["site"] or m["site2"] or m["site3"]).lower()
     q = (m["q"] or m["q2"] or m["q3"]).strip()
-    if not q or len(q) > 200 or not q.isprintable():
+    if not q or len(q) > 200 or not q.isprintable() or _SECOND_STEP.search(text):
         return None
     return _SEARCH_URLS[site] + quote_plus(q)
 

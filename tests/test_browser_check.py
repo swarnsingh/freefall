@@ -183,6 +183,7 @@ def results(query="flights+from+Delhi+to+Jaipur", tabs=3, title="flights from De
     ("Actually, search for flights from Jaipur to Bangalore instead", ("flights from Jaipur to Bangalore", "", False)),
     ("Open Chrome, open a new tab and search for blue shoes please", ("blue shoes", "", True)),
     ("google blue shoes", ("blue shoes", "google", False)),
+    ("Open a new tab and search Google for hotels in Jaipur", ("hotels in Jaipur", "google", True)),  # live
 ])
 def test_one_step_searches(text, want):
     assert one_search(text) == want
@@ -190,13 +191,20 @@ def test_one_step_searches(text, want):
 
 @pytest.mark.parametrize("text", [
     "search for blue shoes and open the first result", "search for blue shoes, then buy them",
-    "search for the weather and tell me if it rains", "search for blue shoes on Amazon", "search YouTube for cats",
+    "search for the weather and tell me if it rains", "search YouTube for cats",
     "search for blue shoes. Click the first one", "research flights to Jaipur", "find me a flight to Jaipur",
     "search for Jev in my notes", "don't search for shoes", "what does it mean to search for truth", "search",
 ])
 def test_anything_more_is_left_to_the_planner(text):
     assert one_search(text) is None
     assert search_proof(text, START, shows(results()), 9) is False
+
+
+def test_another_site_is_no_proof():
+    amazon = results(url="https://www.amazon.com/s?k=blue+shoes", title="blue shoes")
+    assert search_proof("search for blue shoes on Amazon", START, shows(amazon), 9) is False
+    google = results("blue+shoes", title="blue shoes - Google Search")
+    assert search_proof("search for blue shoes on Amazon", START, shows(google), 9) is False
 
 
 def test_the_results_page_for_this_query_is_proof():

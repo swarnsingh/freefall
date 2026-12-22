@@ -220,7 +220,7 @@ _ONE_SEARCH = re.compile(
 )
 _MORE_STEPS = re.compile(
     r"[,;:\n]|[.?!]\s|\b(?:and|then|after|before|or|open|click|tell|give|show|read|summari[sz]e|compare|pick|choose|book|buy|"
-    r"send|save|copy|write|on|in|using|via|page|results?|tab|window)\b",
+    r"send|save|copy|write|using|via|page|results?|tab|window|(?:in|on)\s+(?:my|the|this|that|your))\b",
     re.I,
 )
 _ENGINES = {"google": "/search", "bing": "/search", "duckduckgo": "/"}

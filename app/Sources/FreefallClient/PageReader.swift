@@ -105,8 +105,23 @@ final class PageReader {
         return yes
     }
 
-    func read(_ app: NSRunningApplication?) -> BrowserPageInfo? {
-        guard let app, isBrowser(app) else { return nil }
+    /// The running app that opens web links, or nil.
+    static func defaultBrowser() -> NSRunningApplication? {
+        guard let link = URL(string: "https://example.com"),
+              let bundle = NSWorkspace.shared.urlForApplication(toOpen: link)?.standardizedFileURL else { return nil }
+        return NSWorkspace.shared.runningApplications.first { $0.bundleURL?.standardizedFileURL == bundle }
+    }
+
+    /// Which app's page to report: `app` when it is a browser, else the
+    /// default browser, but only when the whole screen is shared.
+    static func source<App>(_ app: App?, isBrowser: (App) -> Bool, wholeScreen: Bool, defaultBrowser: () -> App?) -> App? {
+        if let app, isBrowser(app) { return app }
+        return wholeScreen ? defaultBrowser() : nil
+    }
+
+    func read(_ app: NSRunningApplication?, orDefaultBrowser wholeScreen: Bool = false) -> BrowserPageInfo? {
+        guard let app = Self.source(app, isBrowser: isBrowser, wholeScreen: wholeScreen, defaultBrowser: Self.defaultBrowser)
+        else { return nil }
         let root = AXNode.application(pid: app.processIdentifier)
         guard let window = root.node(kAXFocusedWindowAttribute) ?? root.node(kAXMainWindowAttribute) ?? root.windows.first else { return nil }
         let found = Self.find(in: window, read: { $0.attributes($1) }, children: { $0.children })
