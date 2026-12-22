@@ -78,6 +78,9 @@ def test_no_target_app_in_background_is_feedback_and_the_planner_recovers(monkey
     # The app client's prompt offers open "Name" and no longer sends the model to Spotlight.
     assert 'open "Name"' in system and "cmd+space opens Spotlight" not in system
     assert BACKGROUND_HINT in context
+    # Live in Chrome: Return in a background address bar did nothing, and the search never ran.
+    assert "ignores Return in its address bar" in BACKGROUND_HINT
+    assert 'open "https://www.google.com/search?q=' in BACKGROUND_HINT
     # The second turn was told what happened and what to do instead.
     feedback = seen[1][1]
     assert "press cmd+l did not run (no_target_app)" in feedback and 'open "App name"' in feedback

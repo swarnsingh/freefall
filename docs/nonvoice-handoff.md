@@ -193,3 +193,57 @@ Limits:
   Screen Recording, Accessibility and Microphone permissions.
 - `liveOn` is `1`: turn it off before any launch, or Live can start the microphone.
 - Rollback: put back the current app bundle and `brain.json` from a dated copy.
+
+# Live typed check in real Chrome, 22 Dec 2026
+
+This worktree's brain on its own port with an empty data folder, and
+`freefall-client` in Background mode, Chrome only, no Live, no microphone.
+The app was not installed or launched and `brain.json` was not changed. One
+run per case unless stated: observations, not a benchmark.
+
+| Request | Result |
+| --- | --- |
+| open example.com | New tab verified, 0.6 s |
+| open example.com again | Seen as a new tab (2 to 3), 0.6 s |
+| open wikipedia.org | `www.` redirect accepted, 0.8 s |
+| open a dead .com | Not done. Now says the page could not load, 0.4 s |
+| close this tab | Asked first; declined, so the tab stayed |
+| search Delhi to Jaipur in a new tab | First run got stuck, see below. After the fix: right page, done in about 24 s |
+| corrected to Jaipur to Bangalore (2 runs) | Right page about 3 to 4 s after the correction; the run followed to the end finished correctly at about 34 s |
+| stop during a two-search task | Stopped; the second search did not run in the next 33 s |
+
+- Chrome reports the page, document, title and tab count as expected.
+- Found and fixed: Chrome in the background ignored Return in its address bar, so
+  the first search never ran. The Background guidance now says to open the
+  full address. That is guidance to the model, not enforcement.
+- The correction and stop were injected into the brain as the client's
+  messages, not typed or clicked in the app.
+- Most of the time is the model: about 25 s passed between the right page
+  showing and `done`.
+- With the offline `local` checker, `step_done` always answered 0.5, which passes the
+  0.5 limit. It confirms nothing there; the browser check is what counts.
+- Not tried: Safari, Drive mode, the app's own UI, sign-in pages.
+
+## Faster finish for one-step searches (22 Dec 2026)
+
+A request that is one search and nothing else ("open a new tab and search Google
+for X") now ends when the browser shows it, without another model turn. All
+of this must hold: a results page on Google, Bing or DuckDuckGo that was not there
+before; the same words in the same order in its address; the query in its title;
+loading finished; and one more tab, or a new window, if a new tab was asked for.
+If the page is not proved within 3 s, or is another page, the planner
+continues as before. Requests with a second step, other sites, and corrections of a longer
+task always go to the planner. No safety check is skipped: the action itself
+passes the gate as before, and only the final look is replaced.
+
+Real Chrome, same setup as above, one run each, seconds from the typed request:
+
+| Request | Before | Now |
+| --- | --- | --- |
+| search Delhi to Jaipur in a new tab | about 24 s | about 4 s |
+| the same, corrected to Jaipur to Bangalore | about 34 s | about 11 s |
+| search for blue running shoes | not run | about 4 s |
+| search and tell me the answer (two steps) | not run | about 35 s, by the planner |
+
+What remains is mostly the model's first turn, about 3 s. Full Python suite: 8 parallel
+parts, all exit 0. Swift was not changed.

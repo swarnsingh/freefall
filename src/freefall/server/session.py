@@ -1799,6 +1799,7 @@ class Session:
         "unchanged": "that page was already open and nothing new loaded; I cannot confirm a new page opened.",
         "mismatch": "the visible browser address is different from the requested one; I cannot confirm the right "
         "page opened.",
+        "failed": "the browser could not load that page. Check the address and the connection.",
         "unknown": "the screen changed, but the browser address could not be read; I cannot confirm the page opened.",
     }
     OPEN_LOAD_S = 6.0  # a page the client can read may take this long to load
@@ -1821,7 +1822,7 @@ class Session:
             reports_pages = page_before is not None or (table is not None and table.page is not None)
             limit = self.OPEN_LOAD_S if reports_pages else 0.3
             left = limit - (time.monotonic() - started)
-            if left <= 0 or not self.uses_elements:
+            if seen == "failed" or left <= 0 or not self.uses_elements:
                 break
             await self.elements.updated(min(left, 0.25))
             if b._moved_since_mutation(b._last_posted_client_t):

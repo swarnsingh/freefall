@@ -150,6 +150,9 @@ BACKGROUND_HINT = (
     'Mission Control) do nothing: open an app with open "Name", and click inside a window before typing or '
     "pressing keys there. To submit a search, press the visible Search button by element ID when available. "
     "Use that button instead of Return: the background field may not have keyboard focus. "
+    "A browser behind other windows ignores Return in its address bar. To go to a web address or search the web, "
+    'write open "https://..." with the full address (open "https://www.google.com/search?q=blue%20shoes"): it opens '
+    "in a new tab by itself, so do not press cmd+t or type in the address bar first. "
     "An app you open stays behind the window in front in this mode (it never comes to "
     "the front), and keys go to it all the same: never open it again to bring it forward."
 )

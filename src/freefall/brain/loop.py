@@ -69,7 +69,7 @@ from ..telemetry import Telemetry
 from ..types import Frame
 from ..platforms import resolve_platform
 from . import verify
-from .browser_check import claim_problem
+from .browser_check import claim_problem, one_search, search_proof
 from .prompt import build_context, system_prompt
 from .stream_guard import StreamGuard
 
@@ -83,6 +83,9 @@ _EXPLICIT_DESKTOP_ACTION = re.compile(
 
 # How long a page may still load before a browser check of `done` counts.
 PAGE_WAIT_S = 4.0
+# How long a one-step search waits for the browser to prove it before the
+# planner gets another turn (which takes far longer).
+SEARCH_PROOF_WAIT_S = 3.0
 
 
 def requires_desktop_action(task: str) -> bool:
@@ -2787,6 +2790,27 @@ class Brain:
             return None
         return f'"{self._opened}" is not in front (the frontmost app is "{front}")'
 
+    async def _search_proved(self) -> str | None:
+        """After a turn that acted: a summary when the task is one search and
+        the browser shows its results, so no model has to look again."""
+        if self.elements is None or self.cfg.dry_run or self.cfg.guide or self._seq_at_mutation is None:
+            return None
+        request = self.update_request or self.task
+        # A refused done already waited for the page: look once, do not wait again.
+        end = time.monotonic() + (0.0 if self._claim_refusals else SEARCH_PROOF_WAIT_S)
+        while not self._stopping() and not self._frames_held_now():
+            proof = search_proof(
+                request, self._page_before, self.elements.latest, self._seq_at_mutation + 1,
+                earlier=self.task if self.update_request else "",
+            )
+            if proof:
+                return f"Searched for {one_search(request)[0]}. The results page is open."
+            left = end - time.monotonic()
+            if proof is False or left <= 0:
+                return None
+            await self.elements.updated(min(left, 0.25))
+        return None
+
     async def _page_problem(self, wait_s: float = 0.0) -> str | None:
         """Why the browser itself contradicts that the request is done, or
         None (no contradiction, or it cannot be read). A slow page gets up to
@@ -2919,6 +2943,12 @@ class Brain:
                 result.status, result.error = "error", f"the app stopped sending the screen: {why}"
                 self.print(f"stopped: {result.error}")
                 break
+            if self._turn_mutated and not self._refused_turn and (proved := await self._search_proved()):
+                self._log("done_check", ok=True, reason="the browser shows the results of this search")
+                result.status, result.summary = "done", proved
+                break
+            if self._stopping():
+                continue  # stopped during that wait: the checks above decide
             turn += 1
             early = None
             if (

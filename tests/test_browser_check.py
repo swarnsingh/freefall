@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from freefall.brain import loop
-from freefall.brain.browser_check import claim_problem, opened_address, route, same_address
+from freefall.brain.browser_check import claim_problem, one_search, opened_address, route, same_address, search_proof
 from freefall.decide.fake import FakeDecider
 from freefall.elements import BrowserPage, ElementStore, ElementTable, parse_table
 from freefall.types import Frame
@@ -87,6 +87,13 @@ def test_wrong_tab_and_a_page_still_loading():
         assert opened_address(RESULTS, shows(BrowserPage(1, 4, url, "", 3, 3)), 9, OLD) == "unknown"
 
 
+def test_the_browsers_error_page_is_a_failure():
+    error = BrowserPage(1, 6, "chrome-error://chromewebdata/", "travel.example", 3, 3)  # as Chrome reports it
+    assert opened_address(RESULTS, shows(error), 9, OLD) == "failed"
+    assert opened_address(RESULTS, shows(error), 9, error) == "mismatch"  # an old error page: still waiting
+    assert "could not load" in claim_problem("search for flights from Delhi to Jaipur", OLD, shows(error))
+
+
 def test_a_bare_site_may_land_on_its_own_page():
     home = BrowserPage(1, 5, "https://www.youtube.com/feed/you?x=1", "YouTube", 3, 3)
     assert opened_address("https://youtube.com", shows(home), 9, OLD) == "new"
@@ -160,6 +167,75 @@ def test_route():
     assert route("I want to search something") is None and route("go back to the page") is None
 
 
+# ------------------------------------------------ a search the browser proves
+Q = "https://www.google.com/search?q="
+START = BrowserPage(1, 1, "https://example.org/", "Example", 2, 2)
+ASK = "Open a new tab and search Google for flights from Delhi to Jaipur"
+
+
+def results(query="flights+from+Delhi+to+Jaipur", tabs=3, title="flights from Delhi to Jaipur - Google Search", **kw):
+    return BrowserPage(kw.get("window", 1), 2, kw.get("url", Q + query), title, tabs, tabs)
+
+
+@pytest.mark.parametrize("text,want", [
+    (ASK, ("flights from Delhi to Jaipur", "google", True)),
+    ("search for blue shoes", ("blue shoes", "", False)),
+    ("Actually, search for flights from Jaipur to Bangalore instead", ("flights from Jaipur to Bangalore", "", False)),
+    ("Open Chrome, open a new tab and search for blue shoes please", ("blue shoes", "", True)),
+    ("google blue shoes", ("blue shoes", "google", False)),
+])
+def test_one_step_searches(text, want):
+    assert one_search(text) == want
+
+
+@pytest.mark.parametrize("text", [
+    "search for blue shoes and open the first result", "search for blue shoes, then buy them",
+    "search for the weather and tell me if it rains", "search for blue shoes on Amazon", "search YouTube for cats",
+    "search for blue shoes. Click the first one", "research flights to Jaipur", "find me a flight to Jaipur",
+    "search for Jev in my notes", "don't search for shoes", "what does it mean to search for truth", "search",
+])
+def test_anything_more_is_left_to_the_planner(text):
+    assert one_search(text) is None
+    assert search_proof(text, START, shows(results()), 9) is False
+
+
+def test_the_results_page_for_this_query_is_proof():
+    assert search_proof(ASK, START, shows(results()), 9) is True
+    assert search_proof(ASK, START, shows(results(window=2, tabs=1)), 9) is True  # a new window is new too
+    bing = results(url="https://www.bing.com/search?q=blue+shoes&form=x", title="blue shoes - Search")
+    assert search_proof("search for blue shoes", START, shows(bing), 9) is True
+
+
+@pytest.mark.parametrize("page,why", [
+    (results("flights+from+Jaipur+to+Delhi"), "the other way round"),
+    (results("flights+to+Jaipur"), "another query"),
+    (results(tabs=2), "asked for a new tab, got the old one"),
+    (results(url="https://www.google.com/sorry/index?q=flights+from+Delhi+to+Jaipur"), "a robot check"),
+    (results(url="https://consent.google.com/m?q=flights+from+Delhi+to+Jaipur"), "a consent page"),
+    (results(url="https://google.com.evil.test/search?q=flights+from+Delhi+to+Jaipur"), "a look-alike site"),
+    (results(url="https://www.bing.com/search?q=flights+from+Delhi+to+Jaipur"), "not Google"),
+    (results(url="chrome-error://chromewebdata/"), "not loaded"),
+])
+def test_other_pages_are_no_proof(page, why):
+    assert search_proof(ASK, START, shows(page), 9) is False, why
+
+
+def test_proof_waits_for_the_page():
+    assert search_proof(ASK, START, shows(START), 9) is None
+    assert search_proof(ASK, START, shows(results(), seq=8), 9) is None  # read before the action
+    assert search_proof(ASK, START, shows(results(title="google.com/search")), 9) is None
+    assert search_proof(ASK, START, shows(results(), "Stop loading this page"), 9) is None
+    assert search_proof(ASK, results(), shows(results()), 9) is None  # was there already
+    assert search_proof(ASK, None, shows(results()), 9) is False  # nothing known from before
+
+
+def test_a_correction_of_a_longer_task_is_left_to_the_planner():
+    now = "Actually, search for flights from Delhi to Jaipur instead"
+    assert search_proof(now, START, shows(results()), 9, earlier="search for flights to Mumbai") is True
+    longer = "search for flights to Mumbai and tell me the cheapest"
+    assert search_proof(now, START, shows(results()), 9, earlier=longer) is False
+
+
 # ------------------------------------------------------- through the planner
 def planned(monkeypatch, script, before, after=None, delay=0.0, wait_s=0.3, task=SEARCH, early=None):
     """Run the planner. Its action always changes the picture and the fake
@@ -220,3 +296,16 @@ def test_early_done_cannot_skip_the_browser_check(monkeypatch):
     fresh = BrowserPage(1, 2, RESULTS, "Delhi to Jaipur flights", 3, 3)
     result, _ = planned(monkeypatch, ["click 10 10\n", 'done "searched"\n'], OLD, fresh, early=0.5)
     assert result.status == "done"
+
+
+def test_a_proved_search_ends_without_another_model_turn(monkeypatch):
+    script = ["click 10 10\n", 'done "the planner was asked again"\n']
+    result, provider = planned(monkeypatch, script, START, results(), delay=0.2, task=ASK)
+    assert result.status == "done" and len(provider.calls) == 1
+    assert result.summary == "Searched for flights from Delhi to Jaipur. The results page is open."
+
+
+def test_another_page_goes_back_to_the_planner_at_once(monkeypatch):
+    wrong = results("flights+to+Mumbai", title="flights to Mumbai")
+    _, provider = planned(monkeypatch, ["click 10 10\n", 'done "x"\n'], START, wrong, task=ASK)
+    assert len(provider.calls) > 1

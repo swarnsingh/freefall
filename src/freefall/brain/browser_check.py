@@ -25,6 +25,9 @@ from ..elements import BrowserPage, ElementTable, element_name
 VALUE_CUT = 120
 _BLANK = re.compile(r"^(?:about:|chrome://new-?tab|chrome-search:|edge://newtab|brave://newtab|favorites:|$)", re.I)
 
+# The browser's own "This site can't be reached" page (seen live in Chrome).
+_FAILED = re.compile(r"^(?:chrome|edge|brave)-error:", re.I)
+
 
 def _parts(value: str):
     parsed = urlsplit(value if "://" in value else "https://" + value)
@@ -89,6 +92,7 @@ def opened_address(
     ok         the requested page, but it may have been there before
     unchanged  the requested page was already open and nothing new loaded
     mismatch   the front window shows another page (or still does)
+    failed     the browser shows its own error page, new since the request
     unknown    the address cannot be read
     """
     if table is None or table.frame_seq < min_frame_seq:
@@ -97,6 +101,8 @@ def opened_address(
     if page is not None:
         if _BLANK.match(page.url):
             return "unknown"  # still loading, or the browser does not say
+        if _FAILED.match(page.url) and before is not None and page != before:
+            return "failed"
         if not same_address(requested, page.url, landing=True):
             return "mismatch"
         if before is None:
@@ -185,6 +191,8 @@ def claim_problem(request: str, before: BrowserPage | None, table: ElementTable 
         return None
     if _BLANK.match(now.url):
         return "the browser shows an empty page, so there are no search results yet"
+    if _FAILED.match(now.url):
+        return "the browser could not load the page"
     head, body = _page_words(now, table)
     new, old = route(request), route(earlier)
     if new and old and new != old:
@@ -196,3 +204,79 @@ def claim_problem(request: str, before: BrowserPage | None, table: ElementTable 
         if asked and not asked & body:
             return "the browser page does not mention anything that was searched for"
     return None
+
+
+# ----------------------------------------------- a search the browser proves
+# One step and nothing else: "search Google for X", "open a new tab and search
+# for X". Whatever needs reading, comparing or a second step is the planner's.
+_ONE_SEARCH = re.compile(
+    r"^\W*(?:(?:actually|no|sorry|please|instead)\b[\s,]*)*"
+    r"(?:(?:open|in)\s+(?:google\s+)?chrome\s*(?:,\s*(?:and\s+)?|and\s+))?"
+    r"(?P<tab>(?:open|in)\s+(?:a|another)\s+new\s+tab\s*(?:,\s*(?:and\s+)?|and\s+)?)?"
+    r"(?:search\s+(?:(?:on\s+)?(?P<engine>google|bing|duckduckgo|the\s+web|the\s+internet|online)\s+)?for"
+    r"|(?P<verb>google))\s+(?P<query>.+?)"
+    r"(?:[\s,]+(?:instead|please|now|in\s+(?:google\s+)?chrome))*\W*$",
+    re.I | re.S,
+)
+_MORE_STEPS = re.compile(
+    r"[,;:\n]|[.?!]\s|\b(?:and|then|after|before|or|open|click|tell|give|show|read|summari[sz]e|compare|pick|choose|book|buy|"
+    r"send|save|copy|write|on|in|using|via|page|results?|tab|window)\b",
+    re.I,
+)
+_ENGINES = {"google": "/search", "bing": "/search", "duckduckgo": "/"}
+_ENGINE_HOST = re.compile(r"^(?:google\.(?:com|co\.[a-z]{2}|[a-z]{2})|bing\.com|duckduckgo\.com)$")
+
+
+def _sequence(text: str) -> list[str]:
+    """Its words in order, so "Delhi to Jaipur" is not "Jaipur to Delhi"."""
+    return re.findall(r"[^\W_]+", text.casefold())
+
+
+def one_search(request: str) -> tuple[str, str, bool] | None:
+    """(query, engine or "", wants a new tab) when `request` is one search."""
+    m = _ONE_SEARCH.match(request)
+    if m is None or _MORE_STEPS.search(m["query"]) or not _sequence(m["query"]):
+        return None
+    engine = "google" if m["verb"] else (m["engine"] or "").casefold()
+    return m["query"].strip(" \t\"'"), engine if engine in _ENGINES else "", bool(m["tab"])
+
+
+def search_proof(
+    request: str, before: BrowserPage | None, table: ElementTable | None, min_frame_seq: int, earlier: str = ""
+) -> bool | None:
+    """Does the browser itself show that this one search ran?
+
+    True   the results page for exactly this query is open and was not before
+    None   not yet: the page may still be loading
+    False  never by this check: not a one-step search, or another page loaded
+    """
+    want = one_search(request)
+    # A corrected task may have had more steps than the correction names.
+    if want is None or before is None or (earlier and one_search(earlier) is None):
+        return False
+    query, engine, wants_tab = want
+    if table is None or table.page is None or table.frame_seq < min_frame_seq:
+        return None
+    page = table.page
+    if page == before or _BLANK.match(page.url):
+        return None
+    got = _parts(page.url)
+    if got is None or not _ENGINE_HOST.match(got[0]) or got[1] is not None:
+        return False
+    name = got[0].split(".")[0]
+    asked = [v for k, v in got[3] if k == "q"]
+    if (engine and name != engine) or got[2] != _ENGINES[name] or len(asked) != 1:
+        return False
+    if _sequence(asked[0]) != _sequence(query):
+        return False
+    if wants_tab and page.window == before.window and not (
+        page.tabs is not None and before.tabs is not None and page.tabs > before.tabs
+    ):
+        return False
+    if opened_address(page.url, table, min_frame_seq, before) != "new":
+        return False
+    # The title carries the query once the results are there.
+    if not set(_sequence(query)) <= set(_sequence(page.title)):
+        return None
+    loading = any(element_name(el).strip().casefold().startswith("stop loading") for el in table.elements.values())
+    return None if loading else True
