@@ -38,8 +38,9 @@ die() { echo "error: $*" >&2; exit 1; }
 bundle_id() { /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null || true; }
 signer() { codesign -d -r- "$1" 2>/dev/null | sed -n 's/^.*designated => //p'; }
 json() {  # FILE KEY VALUE [KEY VALUE ...]
-  f="$1"; shift; echo '{}' > "$f"
+  f="$1"; shift; plutil -create xml1 "$f"
   while [ $# -gt 1 ]; do plutil -insert "$1" -string "$2" "$f"; shift 2; done
+  plutil -convert json "$f"
 }
 record() {  # APP COMMIT FILE
   json "$3" commit "$2" sha256 "$(shasum -a 256 "$1/Contents/MacOS/Freefall" | cut -d' ' -f1)" \
