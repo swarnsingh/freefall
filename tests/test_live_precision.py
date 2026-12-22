@@ -133,17 +133,16 @@ def test_live_click_samples_pointer_at_endpoint_not_after_transcription():
     asyncio.run(run())
 
 
-def test_the_users_own_close_runs_without_asking(monkeypatch):
+def test_the_users_own_close_still_asks_with_confirmations_off(monkeypatch):
     as_brain_host(monkeypatch, "macos")
 
     async def run():
-        async with client("drive", decider="local") as (ws, s):
+        async with client("drive", decider="local", confirmations=False) as (ws, s):
             await send(ws, "client.state", frontmost_app="Safari")
             await send(ws, "input.text.append", text="close this tab in Safari")
-            cmd = (await until(ws, "computer.commands"))["cmds"][0]
-            assert cmd["line"] == "press cmd+w"
-            await ack(ws, cmd)
-            await until(ws, "task.updated", state="done")
+            q = await until(ws, "confirm.request")
+            assert q["confirm_id"]
+            assert not s.acted
 
     asyncio.run(run())
 

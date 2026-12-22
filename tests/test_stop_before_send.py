@@ -443,7 +443,7 @@ def test_a_skipped_click_does_not_move_the_click_time(clock, monkeypatch):
     assert brain._last_mutating_cmd.raw == "click 10 10" and brain._changes_at_mutation == changes
 
 
-def test_a_run_whose_only_click_was_skipped_finishes_on_a_later_done():
+def test_a_run_whose_only_click_was_skipped_rejects_a_later_false_done():
     from test_brain import make
 
     brain, provider, backend, _ = make(
@@ -463,7 +463,8 @@ def test_a_run_whose_only_click_was_skipped_finishes_on_a_later_done():
     brain.gate.live, brain.gate.confirm = True, confirm
     result = asyncio.run(brain.run("open the video"))
     assert not any(e.kind == "mouse_down" for e in backend.posted)
-    assert result.status == "done" and len(provider.calls) == 2
+    # No click was sent. The later model claim cannot count as completion.
+    assert result.status == "unverified" and "without running one" in (result.error or "")
     assert "No visible screen change" not in provider.calls[1]["messages"][1].content
 
 

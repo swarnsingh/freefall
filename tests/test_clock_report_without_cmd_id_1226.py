@@ -30,6 +30,7 @@ def test_a_refused_shortcut_with_a_changed_screen_does_not_crash_the_task(monkey
     async def run():
         async with client("background", platform="windows") as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
+            s.cfg.max_turns = 2
             await send(ws, "input.text.append", text="open Notepad and type hello")
             # win+r is refused in the brain: no computer.commands for it, and
             # the next turn's line comes first.
@@ -41,8 +42,8 @@ def test_a_refused_shortcut_with_a_changed_screen_does_not_crash_the_task(monkey
             await send(ws, "media.frame.meta", seq=18, display=7)
             await asyncio.sleep(0.3)
             await ack(ws, done)
-            await until(ws, "task.updated", state="done")
-            assert not s.stopped
+            await until(ws, "task.updated", state="stopped")
+            assert s.stopped  # refused shortcut + verbal claim did not open Notepad
 
     asyncio.run(run())
     assert len(seen) == 2

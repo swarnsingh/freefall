@@ -343,6 +343,28 @@ public struct AXResult: Codable, Equatable, Sendable {
     }
 }
 
+/// What a browser's front window shows (`AXElements.page`). The brain uses it
+/// to check that a page or tab really opened; it never puts it in a prompt.
+public struct BrowserPageInfo: Codable, Equatable, Sendable {
+    /// Addresses longer than this are left out: a cut one could match the wrong page.
+    public static let maxURL = 2048
+    public var window: Int  // this client's number for the window
+    public var doc: Int  // its number for the loaded document; another tab or a new load gets another number
+    public var url: String?
+    public var title: String?
+    public var tabs: Int?  // tabs in the window, when the browser lists them
+    public var tab: Int?  // the selected one, from 1
+
+    public init(window: Int, doc: Int, url: String? = nil, title: String? = nil, tabs: Int? = nil, tab: Int? = nil) {
+        self.window = window
+        self.doc = doc
+        self.url = url.flatMap { $0.isEmpty || $0.count > Self.maxURL ? nil : $0 }
+        self.title = title.flatMap { $0.isEmpty ? nil : String($0.prefix(200)) }
+        self.tabs = tabs
+        self.tab = tab
+    }
+}
+
 /// `ax.elements`: the target app's numbered element table, pushed after the
 /// frame it was read for. `unchanged: true` (no `elements`) says table
 /// `table` still holds for frame `frame_seq`.
@@ -358,9 +380,12 @@ public struct AXElements: Codable, Equatable, Sendable {
     /// stopped at its node cap, so more may exist), "no_windows" (the app
     /// exposed no window to read), "no_access" (Accessibility not granted).
     public var scan: String?
+    /// The page the app's front window shows, when the app is a browser.
+    public var page: BrowserPageInfo?
     public init(table: String, frameSeq: UInt32, frame: [Int], elements: [AXElementInfo]?, truncated: Bool? = nil, unchanged: Bool? = nil,
-                app: String? = nil, scan: String? = nil) {
+                app: String? = nil, scan: String? = nil, page: BrowserPageInfo? = nil) {
         self.scan = scan
+        self.page = page
         self.table = table
         frame_seq = frameSeq
         self.frame = frame

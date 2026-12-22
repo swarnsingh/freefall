@@ -20,14 +20,11 @@ extension AppState {
         if on {
             defaults.set(provider, forKey: "providerBeforeChatGPT")
             defaults.set(model, forKey: "modelBeforeChatGPT")
-            provider = ChatGPTPlan.providerName
-            model = BrainLaunch.provider(named: provider).defaultModel
+            selectProvider(ChatGPTPlan.providerName)
         } else {
             // Never back to the Demo model: the user already chose a real one.
             let before = defaults.string(forKey: "providerBeforeChatGPT")
-            provider = ModelChoice.providerAfterChatGPTOff(previous: before)
-            model = (provider == before ? defaults.string(forKey: "modelBeforeChatGPT") : nil)
-                ?? ModelChoice.preselectedModel(provider: provider)
+            selectProvider(ModelChoice.providerAfterChatGPTOff(previous: before))
         }
         brainSettingsChanged()
     }

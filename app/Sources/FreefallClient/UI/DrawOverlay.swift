@@ -53,6 +53,10 @@ public final class DrawingStore: ObservableObject {
         return gone.count
     }
 
+    public func removeAnswers() {
+        board.removeAnswers().forEach { forget($0.id) }
+    }
+
     /// `clear` (the model) or Esc and the menu (the user, who the brain hears about).
     public func clear(byUser: Bool) {
         let names = board.items.compactMap(\.name)

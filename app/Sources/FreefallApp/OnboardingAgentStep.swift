@@ -301,14 +301,10 @@ extension OnboardingView {
                 if isStatic {
                     OBFieldLook(text: state.model, mono: true).frame(width: 220)
                 } else {
-                    Picker("", selection: Binding(get: { state.model }, set: { model in
+                    ModelPickerWithCustom(provider: state.provider, model: state.model, width: 220) { model in
                         state.model = model
                         state.applyBrainSettings()  // as in Settings: a running brain picks it up
-                    })) {
-                        ForEach(BrainLaunch.models(for: chosen.vendor, current: state.model), id: \.self) {
-                            Text($0).tag($0)
-                        }
-                    }.labelsHidden().frame(width: 220)
+                    }
                 }
             }
             .obControl("Model name", hint: "The model id for \(chosen.name). The default is fine.")

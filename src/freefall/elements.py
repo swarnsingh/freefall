@@ -91,6 +91,39 @@ def _int(v: Any) -> int | None:
 SCAN_REASONS = ("node_budget", "no_windows", "no_access")
 
 
+MAX_URL = 2048
+
+
+@dataclass(frozen=True)
+class BrowserPage:
+    """What the shared browser's front window shows, as the client read it
+    (AXElements.page). For checking a claimed result only: never put in a
+    prompt or a log, because an address can carry private data."""
+
+    window: int  # the client's number for the window; the same number is the same window
+    doc: int  # its number for the loaded document: another tab or a new load is another number
+    url: str = ""
+    title: str = ""
+    tabs: int | None = None  # tabs in that window, None when the browser does not say
+    tab: int | None = None  # the selected one, from 1
+
+
+def parse_page(data: Any) -> BrowserPage | None:
+    """AXElements.page, or None when absent or malformed (no evidence)."""
+    if not isinstance(data, dict):
+        return None
+    ids = [_int(data.get(k)) for k in ("window", "doc")]
+    if any(v is None or v < 1 for v in ids):
+        return None
+    url = data.get("url")
+    if not isinstance(url, str) or not url.isprintable() or len(url) > MAX_URL:
+        url = ""  # a cut address could match the wrong page: treat it as unread
+    tabs, tab = _int(data.get("tabs")), _int(data.get("tab"))
+    tabs = tabs if tabs is not None and tabs > 0 else None
+    tab = tab if tab is not None and tabs is not None and 1 <= tab <= tabs else None
+    return BrowserPage(ids[0], ids[1], url, _clean_text(data.get("title")) or "", tabs, tab)
+
+
 @dataclass
 class ElementTable:
     table: str  # the client's id for this table; element commands carry it back
@@ -102,6 +135,7 @@ class ElementTable:
     t: float = field(default_factory=time.monotonic)
     app: str = ""  # whole screen only: the app the client read the table from
     scan: str = ""  # why the client's read was incomplete (SCAN_REASONS), "" when it was not
+    page: BrowserPage | None = None  # only when the app is a browser whose page could be read
 
     def get(self, n: int) -> dict | None:
         return self.elements.get(n)
@@ -196,7 +230,8 @@ def parse_table(data: dict) -> ElementTable:
     app = _clean_text(data.get("app")) or ""
     scan = data.get("scan") if data.get("scan") in SCAN_REASONS else ""
     return ElementTable(
-        table, seq, w, h, out, truncated=data.get("truncated") is True or capped, app=app[:80], scan=scan
+        table, seq, w, h, out, truncated=data.get("truncated") is True or capped, app=app[:80], scan=scan,
+        page=parse_page(data.get("page")),
     )
 
 
@@ -249,6 +284,16 @@ class ElementStore:
             self._replaced.clear()
             await self._replaced.wait()
         return self.latest
+
+    async def updated(self, timeout: float) -> bool:
+        """Wait (bounded) for the client's next report, changed or not."""
+        self._changed.clear()
+        try:
+            async with asyncio.timeout(max(0.0, timeout)):
+                await self._changed.wait()
+        except TimeoutError:
+            return False
+        return True
 
     async def wait_for(
         self, seq: int, width: int, height: int, timeout: float = 0.3, first: float = FIRST_TABLE_WAIT_S

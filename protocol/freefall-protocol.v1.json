@@ -398,9 +398,25 @@
         "elements": {"type": "array", "maxItems": 150, "items": {"$ref": "#/$defs/AXElement"}},
         "truncated": {"type": "boolean"},
         "unchanged": {"type": "boolean"}, "app": {"type": "string", "maxLength": 160, "description": "Whole-screen clients only: the name of the app the table was read from."},
-        "scan": {"enum": ["node_budget", "no_windows", "no_access"], "description": "Why the read is incomplete, when it is: node_budget (the walk stopped at its node cap, so more may exist), no_windows (the app exposed no window), no_access (Accessibility is not granted). Absent when the read was complete."}
+        "scan": {"enum": ["node_budget", "no_windows", "no_access"], "description": "Why the read is incomplete, when it is: node_budget (the walk stopped at its node cap, so more may exist), no_windows (the app exposed no window), no_access (Accessibility is not granted). Absent when the read was complete."},
+        "page": {"$ref": "#/$defs/BrowserPage"}
       },
       "examples": [{"table": "t1", "frame_seq": 17, "frame": [1280, 800], "elements": [{"n": 1, "role": "button", "title": "Search", "x": 700, "y": 130, "w": 68, "h": 28}]}]
+    },
+
+    "BrowserPage": {
+      "x-direction": "client-to-brain", "x-swift": "BrowserPageInfo",
+      "description": "Optional. What the front window of the browser the table was read from shows. The brain uses it to check that a page, tab or search really opened, and never puts it in a prompt or a log. Absent for other apps and when the page cannot be read.",
+      "type": "object", "required": ["window", "doc"], "additionalProperties": false,
+      "properties": {
+        "window": {"type": "integer", "minimum": 1, "description": "The client's number for the window; the same number is the same window."},
+        "doc": {"type": "integer", "minimum": 1, "description": "The client's number for the loaded document; another tab or a new load has another number."},
+        "url": {"type": "string", "maxLength": 2048, "description": "Its full address; left out rather than cut when longer."},
+        "title": {"type": "string", "maxLength": 200},
+        "tabs": {"type": "integer", "minimum": 1, "description": "Tabs in that window, when the browser lists them."},
+        "tab": {"type": "integer", "minimum": 1, "description": "The selected tab, from 1."}
+      },
+      "examples": [{"window": 1, "doc": 4, "url": "https://example.com/", "title": "Example", "tabs": 3, "tab": 3}]
     },
 
     "SessionCreated": {

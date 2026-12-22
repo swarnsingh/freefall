@@ -318,10 +318,9 @@ class Intent:
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
     element: tuple[str, int] | None = None  # table id and element number, never a bare ordinal
     expected_app: str = ""  # recheck this shortcut target after the gate, before sending
-    # The user said "close Notes" / "close the tab" themselves: that is the
-    # confirmation, so the close shortcut runs without asking. If the app
-    # has unsaved work it shows its own "Save changes?" sheet, which is read
-    # out and answered by voice (session.watch_close_sheet).
+    # Used to verify that an explicitly requested close changed the screen.
+    # The safety gate still asks before the shortcut, even with ordinary
+    # confirmations off; the request text is not a gate approval.
     user_close: bool = False
 
 
@@ -567,6 +566,9 @@ def match(
             or _TASKY.search(name)
             or (rest.lower().startswith("the ") and name.lower().endswith(" tab"))
             or name.lower() in {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab"}
+            # These refer to an item on the current screen. Treating them as
+            # app names turns ambiguity into an instant open_not_found error.
+            or (re.search(r"\b(?:result|link|page|item)\b", name, re.I) and not _installed_app(name))
         ):
             return None
         # "open YouTube" means the website when no app has that name.

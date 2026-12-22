@@ -1126,6 +1126,8 @@ final class AppState: ObservableObject {
         answer = nil
         answerNote = nil
         answerIsProblem = false
+        overlay.drawing.store.removeAnswers()
+        overlay.model.bubble = nil
         // Opening the command box activates Freefall; yield focus back before
         // Drive-mode HID input runs (the transient popover closes and the
         // floating panel stays visible with `hidesOnDeactivate = false`).

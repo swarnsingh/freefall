@@ -97,6 +97,7 @@ def test_background_focus_refusal_reaches_the_planner_with_its_reason(monkeypatc
     async def run():
         async with client("background", platform="windows") as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
+            s.cfg.max_turns = 2
             await send(ws, "input.text.append", text="type Ada into the name field")
             first = (await until(ws, "computer.commands"))["cmds"][0]
             assert first["line"] == "click 10 10"
@@ -104,8 +105,8 @@ def test_background_focus_refusal_reaches_the_planner_with_its_reason(monkeypatc
             last = (await until(ws, "computer.commands"))["cmds"][0]
             assert last["line"] == 'done "typed"'
             await ack(ws, last)
-            await until(ws, "task.updated", state="done")
-            assert not s.stopped
+            await until(ws, "task.updated", state="stopped")
+            assert s.stopped  # the refused click never typed Ada; a done claim cannot pass
 
     asyncio.run(run())
     feedback = seen[1][1]

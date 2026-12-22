@@ -177,7 +177,32 @@ import Testing
         #expect(it.progress(at: 10, reduceMotion: true) == 1)  // Reduce Motion: drawn at once
         let kept = item(keep: true)
         #expect(kept.keep && kept.opacity(at: 1e6) == 1)
-        #expect(item(.answer).keep)  // the answer stays until dismissed
+        #expect(!item(.answer).keep)
+        #expect(item(.answer).gone(at: 10))
+    }
+
+    @Test func aLongAnswerStaysLongEnoughToRead() {
+        #expect(DrawItem.answerLife("Tokyo") == 8)
+        #expect(DrawItem.answerLife(String(repeating: "a", count: 300)) == 20)
+        #expect(DrawItem.answerLife(String(repeating: "a", count: 4000)) == 40)
+    }
+
+    @Test func aNewAnswerReplacesThePreviousCard() throws {
+        var b = DrawBoard()
+        let first = item(.answer, at: 0)
+        try b.add(first)
+        let second = item(.answer, at: 1)
+        #expect(try b.add(second) == [first.id])
+        #expect(b.items.map(\.id) == [second.id])
+        #expect(!second.keep && second.gone(at: 11))
+    }
+
+    @Test func aNewRequestRemovesAnswersButKeepsOtherDrawings() throws {
+        var b = DrawBoard()
+        try b.add(item(.box, id: "user-mark", keep: true))
+        try b.add(item(.answer))
+        #expect(b.removeAnswers().count == 1)
+        #expect(b.items.map(\.name) == ["user-mark"])
     }
 }
 

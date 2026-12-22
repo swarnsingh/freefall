@@ -117,37 +117,6 @@ def spoken_dialog(text: str) -> str:
     return (lead + m[0] + (" " + nxt[0] if nxt else ""))[:300]
 
 
-_NEGATION = re.compile(r"(?:don'?t|do\s+not|never|without|not|no)\s+(?:\w+\s+){0,2}$", re.I)
-
-
-def _says(text: str, verbs: str) -> bool:
-    """The request uses one of `verbs` as a command, not after a negation."""
-    for m in re.finditer(rf"\b(?:{verbs})\b", text or "", re.I):
-        if not _NEGATION.search(text[: m.start()]):
-            return True
-    return False
-
-
-def relax_close_combos(gate, text: str) -> None:
-    """The user said "close ..." or "quit ...": that request is the
-    confirmation for the matching shortcut (Cmd+W / Ctrl+W for close, Cmd+Q /
-    Alt+F4 for quit), so the planner's key press runs without asking again. A
-    request that does not say it, or says "don't close it", leaves the gate as
-    it was; delete and send shortcuts always keep asking."""
-    wants_close = _says(text, "close|shut")
-    wants_quit = _says(text, "quit|exit")
-    if not (wants_close or wants_quit):
-        return
-    keep = []
-    for combo in gate.close_combos:
-        closes = "w" in combo
-        quits = "q" in combo or "f4" in combo
-        if (closes and wants_close) or (quits and wants_quit):
-            continue
-        keep.append(combo)
-    gate.close_combos = keep
-
-
 def is_correction(text: str) -> bool:
     """A follow-up that corrects the running task, whenever it is said."""
     return bool(CORRECTION.match(text or "")) and 2 <= len((text or "").split()) <= 40 and len(text) <= 400
@@ -1454,6 +1423,8 @@ class Session:
             await self.stop(notify=False)
         await self.start(text, user=True)
 
+    _update_request = ""  # steer's correction, for the checks of the run it starts
+
     async def steer(self, text: str) -> bool:
         """When a task is running and `text` reads as an update to it, stop
         the queued lines, then plan the same task again with the update and
@@ -1474,6 +1445,7 @@ class Session:
         if unsure:
             note += f" Unknown whether this last action took effect: {unsure}."
         self.draw_notes = (self.draw_notes + [note])[-4:]
+        self._update_request = text.strip()
         # The task keeps its title; the planner gets the update as a hint.
         await self.emit("live.transcript", role="user", text=text.strip())
         await self.start(task.title, key=key, user=user)
@@ -1562,6 +1534,7 @@ class Session:
         remember them. Live delegation, MCP clients and model-added tasks are not."""
         # Anything else said after the app's own question ends that question.
         self.voice_choice = None
+        update, self._update_request = self._update_request, ""
         self._chain_token += 1  # a new request replaces a waiting "and then" part
         self.idle()
         self.paused_by_move = None  # a new task: the earlier pause never resumes
@@ -1618,6 +1591,8 @@ class Session:
         except Exception:
             self.mode = previous
             raise
+        if key:
+            b.update_request = update
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
@@ -1625,7 +1600,6 @@ class Session:
             self.tasks.note(f"Using skill {skill_name}", t.id)
         if user:
             self.user_tasks.add(t.id)
-            relax_close_combos(b.gate, text)
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
@@ -1818,6 +1792,43 @@ class Session:
         "no_change": "scrolled, but nothing on screen moved. Point at what should scroll and say it again.",
         "unchecked": "scroll sent, but no new screen frame came to check that anything moved.",
     }
+    # A sent address (browser_check.opened_address) that is not shown to have opened.
+    OPEN_NOT_SEEN = {
+        "no_change": "the address was sent, but the screen did not change; I cannot confirm the page opened.",
+        "unchecked": "the address was sent, but no new screen frame arrived to confirm it opened.",
+        "unchanged": "that page was already open and nothing new loaded; I cannot confirm a new page opened.",
+        "mismatch": "the visible browser address is different from the requested one; I cannot confirm the right "
+        "page opened.",
+        "unknown": "the screen changed, but the browser address could not be read; I cannot confirm the page opened.",
+    }
+    OPEN_LOAD_S = 6.0  # a page the client can read may take this long to load
+
+    async def watch_opened(self, b, url, page_before) -> str:
+        """"" when the browser shows the requested page, else a key of
+        OPEN_NOT_SEEN. A new document at the requested address is proof on its
+        own; an address alone also needs a screen change."""
+        from ..brain.browser_check import opened_address
+
+        moved = await b.screen_moved()
+        after = b._seq_at_mutation + 1 if b._seq_at_mutation is not None else 0
+        started = time.monotonic()
+        while True:
+            table = self.elements.latest
+            seen = opened_address(url, table, after, page_before)
+            if seen == "new" or (seen == "ok" and moved is True):
+                return ""
+            # Waiting helps only while a client that reports pages is loading one.
+            reports_pages = page_before is not None or (table is not None and table.page is not None)
+            limit = self.OPEN_LOAD_S if reports_pages else 0.3
+            left = limit - (time.monotonic() - started)
+            if left <= 0 or not self.uses_elements:
+                break
+            await self.elements.updated(min(left, 0.25))
+            if b._moved_since_mutation(b._last_posted_client_t):
+                moved = True
+        if moved is not True and not reports_pages:
+            return "no_change" if moved is False else "unchecked"
+        return "no_change" if seen == "ok" else seen
 
     _chain_token = 0
     chain: asyncio.Task | None = None
@@ -1929,12 +1940,6 @@ class Session:
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
-                if intent.user_close and t.id in self.user_tasks:
-                    # The user said "close Notes" / "close the tab" themselves:
-                    # that is the confirmation, so the shortcut runs without
-                    # asking. Unsaved work makes the app ask, read out below.
-                    keys = set(intent.keys)
-                    b.gate.close_combos = [c for c in b.gate.close_combos if not c <= keys]
                 followup, self._choice_app = self._choice_app, None
                 # A button the user named when the app asked is already
                 # answered: approved once, for that exact button (below).
@@ -1978,13 +1983,17 @@ class Session:
                 # point is over a part that does not scroll, or the app
                 # ignores the event): it is done only when the screen shows it.
                 moved = True
+                verify_open = intent.kind == "open" and intent.text.lower().startswith(("https://", "http://"))
                 if ran and intent.kind in ("scroll", "repeat") and not b.cfg.dry_run:
                     moved = await b.screen_moved()
+                not_opened = ""
+                if ran and verify_open and not b.cfg.dry_run:
+                    not_opened = await self.watch_opened(b, intent.text, before.page if before is not None else None)
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
-            if ran and moved is not True:
+            if ran and (moved is not True or not_opened):
                 self.stopped.add(t.id)
                 status = "no_change" if moved is False else "unchecked"
-                why = self.SCROLL_NOT_SEEN[status]
+                why = self.OPEN_NOT_SEEN[not_opened] if not_opened else self.SCROLL_NOT_SEEN[status]
                 self.tasks.note(why, t.id)
                 await self.emit("error", code="instant", message=f"“{t.title[:80]}”: {why}"[:300])
             elif not ran:
@@ -2329,6 +2338,12 @@ class Session:
         if notify:
             await self.label("Paused")
             await self.publish_tasks()
+        elif cancelled:
+            # The next request starts right away. The client may still hold a
+            # line of the old plan (queued, waiting, or not acknowledged):
+            # this label is what makes it drop those lines and let go of held
+            # keys, so nothing of the old request runs after the new one.
+            await self.label("Listening")
 
     async def close(self):
         async with AsyncExitStack() as cleanup:

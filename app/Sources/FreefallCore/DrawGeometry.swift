@@ -274,13 +274,19 @@ public struct DrawItem: Identifiable, Equatable, Sendable {
     public var name: String? { spec.id }
     public var keep: Bool { until == .infinity }
 
+    /// Seconds an answer card stays: long enough to read (about 15
+    /// characters a second), between 8 and 40. History keeps the text.
+    public static func answerLife(_ text: String) -> Double { min(40, max(8, Double(text.count) / 15)) }
+
     public init(id: String = UUID().uuidString, spec: DrawSpec, place: DrawPlacement, start: Double, life: Double = DrawLimits.life,
                 drawTime: Double = 0.45, window: UInt32? = nil, onElement: Bool = false) {
         self.id = id
         self.spec = spec
         self.place = place
         self.start = start
-        self.until = spec.keep || spec.shape == .answer ? .infinity : start + drawTime + life
+        // Answers are transient even when the model asks to keep one. History
+        // retains the text; the desktop should not retain a stack of cards.
+        self.until = spec.shape == .answer ? start + drawTime + Self.answerLife(spec.text ?? "") : (spec.keep ? .infinity : start + drawTime + life)
         self.drawTime = drawTime
         self.window = window
         self.onElement = onElement
@@ -322,14 +328,18 @@ public struct DrawBoard: Equatable, Sendable {
     /// drawings it pushed out (the oldest ones not kept).
     @discardableResult
     public mutating func add(_ item: DrawItem) throws -> [String] {
+        var evicted: [String] = []
+        if item.spec.shape == .answer {
+            evicted = items.filter { $0.spec.shape == .answer && $0.id != item.id }.map(\.id)
+            items.removeAll { $0.spec.shape == .answer && $0.id != item.id }
+        }
         if let name = item.name, let i = items.firstIndex(where: { $0.name == name }) {
             let wasKept = items[i].keep
             if item.keep && !wasKept && kept >= maxKept { throw DrawError.limit("draw_limit: at most \(maxKept) kept drawings") }
             items[i] = item
-            return []
+            return evicted
         }
         if item.keep && kept >= maxKept { throw DrawError.limit("draw_limit: at most \(maxKept) kept drawings; erase some first") }
-        var evicted: [String] = []
         while items.count >= maxOnScreen {
             guard let i = items.firstIndex(where: { !$0.keep }) else {
                 throw DrawError.limit("draw_limit: \(maxOnScreen) drawings on screen; clear first")
@@ -344,6 +354,14 @@ public struct DrawBoard: Equatable, Sendable {
     public mutating func erase(name: String) -> DrawItem? {
         guard let i = items.firstIndex(where: { $0.name == name }) else { return nil }
         return items.remove(at: i)
+    }
+
+    /// A new request retires earlier answers without touching user drawings.
+    @discardableResult
+    public mutating func removeAnswers() -> [DrawItem] {
+        let old = items.filter { $0.spec.shape == .answer }
+        items.removeAll { $0.spec.shape == .answer }
+        return old
     }
 
     /// The eraser: every drawing whose bounds touch `rect` goes.

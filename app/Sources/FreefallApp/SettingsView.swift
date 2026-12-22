@@ -188,14 +188,10 @@ struct SettingsView: View {
                     })) {
                         ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
                     }.labelsHidden().frame(width: 110)
-                    Picker("", selection: Binding(get: { state.model }, set: { model in
+                    ModelPickerWithCustom(provider: state.provider, model: state.model, width: 200) { model in
                         state.model = model
                         state.brainSettingsChanged()
-                    })) {
-                        ForEach(BrainLaunch.models(for: BrainLaunch.provider(named: state.provider).vendor, current: state.model), id: \.self) {
-                            Text($0 == "default" ? "default (Codex chooses)" : $0).tag($0)
-                        }
-                    }.labelsHidden().frame(width: 200)
+                    }
                 }
             }
             if state.provider == ChatGPTPlan.providerName {
@@ -589,5 +585,46 @@ struct SettingsView: View {
                 Text(DiagnosticReport.contents).font(T.callout).foregroundStyle(P.ink2)
             }
         }
+    }
+}
+
+/// Presets are suggestions, not an account-specific availability promise.
+/// A custom ID is applied only on Return or Use, avoiding a brain restart on each keystroke.
+struct ModelPickerWithCustom: View {
+    let provider: String
+    let model: String
+    let width: CGFloat
+    let select: (String) -> Void
+    @ViewState var draft = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Picker("Model", selection: Binding(get: { model }, set: select)) {
+                ForEach(BrainLaunch.models(for: BrainLaunch.provider(named: provider).vendor, current: model), id: \.self) {
+                    Text($0 == "default" ? "default (Codex chooses)" : $0).tag($0)
+                }
+            }.labelsHidden().frame(width: width)
+                .accessibilityLabel("Model for \(provider)")
+            HStack(spacing: 5) {
+                TextField("Custom model ID", text: $draft)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: width - 48)
+                    .onSubmit(applyCustom)
+                    .accessibilityLabel("Custom model ID for \(provider)")
+                Button("Use", action: applyCustom)
+                    .disabled(BrainLaunch.customModelID(draft) == nil)
+                    .accessibilityLabel("Use custom model for \(provider)")
+            }
+        }
+        .onAppear { draft = BrainLaunch.modelChoices[BrainLaunch.provider(named: provider).vendor]?.contains(model) == true ? "" : model }
+        .onChange(of: provider) { _, _ in draft = "" }
+        .onChange(of: model) { _, _ in
+            if BrainLaunch.modelChoices[BrainLaunch.provider(named: provider).vendor]?.contains(model) == true { draft = "" }
+        }
+    }
+
+    private func applyCustom() {
+        guard let id = BrainLaunch.customModelID(draft) else { return }
+        select(id)
     }
 }

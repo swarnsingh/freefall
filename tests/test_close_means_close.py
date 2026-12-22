@@ -1,41 +1,43 @@
-"""PR #1 follow-up: when the user says "close the window", the planner's Cmd+W
-runs without a second question. Quit is freed only by "quit". Negations,
-deletes and sends keep asking."""
+"""An explicit close request still crosses the independent close safety gate.
 
-from types import SimpleNamespace
+The user's instruction selects the target; it is not the gate's approval.
+These tests use fake decisions and post no desktop input.
+"""
+
+import asyncio
 
 import pytest
 
-from freefall.server.session import relax_close_combos
-
-W = {"cmd", "w"}
-Q = {"cmd", "q"}
-
-
-def gate():
-    return SimpleNamespace(close_combos=[set(W), set(Q)])
+from brain_host import as_brain_host
+from freefall import instant
+from freefall.commands import parse_line
+from freefall.decide.fake import FakeDecider
+from freefall.safety.gate import SafetyGate
 
 
-def test_close_frees_cmd_w_only():
-    g = gate()
-    relax_close_combos(g, "close the window")
-    assert g.close_combos == [Q]
+@pytest.mark.parametrize(
+    "utterance,app,expected",
+    [
+        ("close this tab", "Safari", "press cmd+w"),
+        ("close this window", "Safari", "press cmd+shift+w"),
+        ("quit Safari", "Safari", "press cmd+q"),
+    ],
+)
+def test_explicit_close_still_requires_confirmation_with_switch_off(monkeypatch, utterance, app, expected):
+    as_brain_host(monkeypatch, "macos")
+    intent = instant.match(utterance, platform="macos", app=app)
+    assert intent is not None and intent.user_close
+    assert instant.plan(intent, 1280, 800) == [expected]
+    gate = SafetyGate(FakeDecider({"risk": 0}), platform="macos", confirmations=False)
+    verdict = asyncio.run(gate.check(parse_line(expected)))
+    assert verdict.action == "confirm" and verdict.reason.startswith("quits or closes:")
 
 
-def test_quit_frees_cmd_q_only():
-    g = gate()
-    relax_close_combos(g, "quit Safari")
-    assert g.close_combos == [W]
-
-
-@pytest.mark.parametrize("text", ["open Notes", "don't close it", "do not close the window", "never quit Safari"])
-def test_other_requests_change_nothing(text):
-    g = gate()
-    relax_close_combos(g, text)
-    assert g.close_combos == [W, Q]
-
-
-def test_windows_shortcuts_follow_the_same_words():
-    g = SimpleNamespace(close_combos=[{"alt", "f4"}, {"ctrl", "w"}])
-    relax_close_combos(g, "close this window")
-    assert g.close_combos == [{"alt", "f4"}]
+def test_unrelated_text_never_disables_close_confirmation(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    gate = SafetyGate(FakeDecider({"risk": 0}), platform="macos", confirmations=False)
+    for request in ("open Notes", "don't close it", "never quit Safari"):
+        assert instant.match(request, platform="macos", app="Safari") != instant.match(
+            "close this tab", platform="macos", app="Safari"
+        )
+        assert asyncio.run(gate.check(parse_line("press cmd+w"))).action == "confirm"

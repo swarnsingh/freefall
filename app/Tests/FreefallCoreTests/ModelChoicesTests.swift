@@ -16,6 +16,15 @@ import Testing
     }
 
     @Test func thePlanOffersSonnet() {
-        #expect(BrainLaunch.models(for: "claude-terra", current: "sonnet").contains("sonnet"))
+        let p = BrainLaunch.provider(named: "Claude plan with Terra fallback")
+        #expect(p.defaultModel == "sonnet")
+        #expect(BrainLaunch.models(for: p.vendor, current: p.defaultModel).first == "sonnet")
+    }
+
+    @Test func customEntryIsExplicitAndPreservesValidProviderIDs() {
+        #expect(BrainLaunch.customModelID("  my-future-model  ") == "my-future-model")
+        #expect(BrainLaunch.customModelID("qwen3-vl:4b-instruct") == "qwen3-vl:4b-instruct")
+        #expect(BrainLaunch.customModelID("  ") == nil)
+        #expect(BrainLaunch.customModelID("two models") == nil)
     }
 }

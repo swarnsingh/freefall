@@ -21,7 +21,7 @@ from test_unreadable_reply_retry import Planner, turn_of
 REQ = httpx.Request("POST", "https://api.example.com/v1/chat")
 
 
-def run(*replies, max_turns=4, stop_during_wait=False):
+def run(*replies, max_turns=4, stop_during_wait=False, task="open the report"):
     brain, _, backend, _ = _live(
         "", decider=FakeDecider({"risk": 0, "step_done": 0.99}), max_turns=max_turns, early_done_threshold=None
     )
@@ -34,7 +34,7 @@ def run(*replies, max_turns=4, stop_during_wait=False):
             brain.killswitch.trigger("user")
 
     brain._blip_sleep = no_wait
-    result = asyncio.run(brain.run("open the report"))
+    result = asyncio.run(brain.run(task))
     return result, brain.provider, backend, waits
 
 
@@ -202,7 +202,9 @@ def test_http_errors_carry_the_status_and_retry_after():
 def test_the_turn_planned_again_still_gets_the_feedback_of_the_turn_before():
     """The failed call took the previous turn's feedback with it; the retry gets it back."""
     result, provider, _, waits = run(
-        "frobnicate 1 2\n", ProviderError("HTTP 503 from x", status=503), 'done "ok"\n', max_turns=3
+        # Not an "open ..." task: that one could not end on a done with no action.
+        "frobnicate 1 2\n", ProviderError("HTTP 503 from x", status=503), 'done "ok"\n', max_turns=3,
+        task="is the report ready",
     )
     assert len(provider.calls) == 3 and waits == [1.0]
     failed, retried = (c["messages"][1].content for c in provider.calls[1:])

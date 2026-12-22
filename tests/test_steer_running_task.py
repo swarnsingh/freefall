@@ -75,6 +75,21 @@ def test_typed_update_replans_the_same_task_with_the_update_and_progress(tmp_pat
     assert "Unknown whether this last action took effect: press #7" in note
 
 
+def test_route_correction_cancels_old_plan_and_carries_new_destination(tmp_path, monkeypatch):
+    async def script(say, s):
+        await say("input.text.append", text="Research Delhi to Jaipur travel in Chrome")
+        old = s.job
+        await say("input.text.append", text="Actually, research Jaipur to Bangalore instead")
+        assert old.cancelled() or old.done()
+
+    started, _ = run(tmp_path, monkeypatch, script)
+    assert len(started) == 2
+    assert started[1]["key"] is not None
+    note = started[1]["notes"][-1]
+    assert "Jaipur to Bangalore" in note and "the update wins" in note
+    assert "Already done (do not repeat these)" in note
+
+
 def test_a_new_request_while_running_is_not_treated_as_an_update(tmp_path, monkeypatch):
     async def script(say, s):
         await say("input.text.append", text="make a chart of sales")

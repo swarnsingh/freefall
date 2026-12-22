@@ -301,6 +301,13 @@ public enum BrainLaunch {
         return list
     }
 
+    /// A custom model is explicit, never inferred from the preset list.
+    /// Keep provider-specific IDs (including Ollama's colon) intact.
+    public static func customModelID(_ draft: String) -> String? {
+        let id = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty || id.contains(where: { $0.isWhitespace || $0.isNewline }) ? nil : id
+    }
+
     /// What to run once before the Local model works: the exact `ollama pull`
     /// for the model that will be used (the default when the field is empty).
     /// Freefall never downloads it, so the onboarding names the command.

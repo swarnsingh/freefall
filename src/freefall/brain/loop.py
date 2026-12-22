@@ -47,6 +47,7 @@ from ..commands import (
 )
 from ..decide import base as dq
 from ..decide.base import Decider
+from ..elements import BrowserPage
 from ..open_links import SCHEME
 from ..providers.base import ClaudePlanLimit, Message, Provider, ProviderError, blip_delay, is_plan_limit, next_step, unreadable_reply
 from ..redact import error_text
@@ -68,8 +69,25 @@ from ..telemetry import Telemetry
 from ..types import Frame
 from ..platforms import resolve_platform
 from . import verify
+from .browser_check import claim_problem
 from .prompt import build_context, system_prompt
 from .stream_guard import StreamGuard
+
+
+_EXPLICIT_DESKTOP_ACTION = re.compile(
+    r"^(?:(?:please|in\s+[\w ]{1,30},?)\s+)*"
+    r"(?:open|close|create|search|look\s+up|navigate|switch|scroll|click|type|press|launch|research)\b",
+    re.I,
+)
+
+
+# How long a page may still load before a browser check of `done` counts.
+PAGE_WAIT_S = 4.0
+
+
+def requires_desktop_action(task: str) -> bool:
+    """An explicit desktop instruction cannot finish with a verbal claim alone."""
+    return bool(_EXPLICIT_DESKTOP_ACTION.match(task.strip()))
 
 
 # After a command ran, a planner that goes quiet ends the reply: the command is
@@ -604,6 +622,13 @@ class Brain:
         self._hold: asyncio.Event | None = None  # set = the next turn's commands may run
         self._turn_mutated = False
         self._ever_mutated = False
+        # The browser page before this run acted, for claim_problem; the
+        # request may be an update to a running task (Session.steer).
+        self._page_before: BrowserPage | None = None
+        self.update_request = ""
+        # `done` lines refused on evidence. A planner that insists would spend
+        # every turn on it, so the second one ends the run as unverified.
+        self._claim_refusals = 0
         self._answered = False
         self._model_failed = False  # the last turn ended because the model call failed
         self._turn_commands = 0  # command lines of the current turn handed to the dispatcher
@@ -1439,6 +1464,15 @@ class Brain:
                 return front
         return front
 
+    async def _execute(self, cmd: Command, frame) -> ExecResult:
+        """Send one line. Until its answer comes, `in_flight` names it, so a
+        correction or a pause can say that it may already have run."""
+        self.in_flight = cmd.as_written
+        try:
+            return await self.executor.execute(cmd, frame)
+        finally:
+            self.in_flight = None
+
     async def _dispatch(
         self,
         cmd: Command,
@@ -1581,7 +1615,7 @@ class Brain:
         if refocus_error:
             res = ExecResult(cmd, error=refocus_error)
         else:
-            res = await self.executor.execute(
+            res = await self._execute(
                 replace(cmd, args={**cmd.args, "ax_only": True}) if verdict.fast else cmd, frame
             )
         if res.error == STOPPED_BEFORE_SEND:
@@ -1614,11 +1648,7 @@ class Brain:
             elif refocus_error := await self._still_in_front(cmd):
                 res = ExecResult(cmd, error=refocus_error)
             else:
-                self.in_flight = cmd.as_written
-                try:
-                    res = await self.executor.execute(cmd, frame)
-                finally:
-                    self.in_flight = None
+                res = await self._execute(cmd, frame)
                 if res.error == STOPPED_BEFORE_SEND:
                     self._skip_stopped(cmd, timing, held)
                     return
@@ -2031,6 +2061,8 @@ class Brain:
         # after the frame); none when the client sends no tables or its newest
         # one is for another frame size.
         self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
+        if self._page_before is None and self.table is not None and not self._ever_mutated:
+            self._page_before = self.table.page  # the client's first table came after the run began
         self._verify_last_step()
         # A new turn: lines that move focus have run, and client_focus() reads
         # their time against the client's reports instead.
@@ -2376,11 +2408,23 @@ class Brain:
         no pointing or inspecting, no done."""
         return "say" in self._turn_verbs and self._turn_verbs <= {"say", "note", "task"}
 
+    def _asked_with_done(self) -> bool:
+        """The same with a done after it: only when nothing ran in the whole
+        task and the last thing said is a question."""
+        return (
+            not self._ever_mutated
+            and "say" in self._turn_verbs
+            and self._turn_verbs <= {"say", "note", "task", "done"}
+            and bool(self.said)
+            and self.said[-1].rstrip().endswith("?")
+        )
+
     def _answered_only(self) -> bool:
         """This run never acted on screen, and this turn wrote an answer card
         and finished with done (prompt.py: answer "...", then done)."""
         return (
             not self._ever_mutated
+            and not requires_desktop_action(self.task)
             and self._answered
             and self._turn_verbs <= {"answer", "el_answer", "say", "note", "task", "done"}
         )
@@ -2743,6 +2787,23 @@ class Brain:
             return None
         return f'"{self._opened}" is not in front (the frontmost app is "{front}")'
 
+    async def _page_problem(self, wait_s: float = 0.0) -> str | None:
+        """Why the browser itself contradicts that the request is done, or
+        None (no contradiction, or it cannot be read). A slow page gets up to
+        `wait_s` to load before the answer counts."""
+        if self.elements is None or self.cfg.dry_run or self.cfg.guide:
+            return None
+        end = time.monotonic() + wait_s
+        while True:
+            problem = claim_problem(
+                self.update_request or self.task, self._page_before, self.elements.latest,
+                earlier=self.task if self.update_request else "",
+            )
+            left = end - time.monotonic()
+            if problem is None or left <= 0 or self._stopping():
+                return problem
+            await self.elements.updated(min(left, 0.25))
+
     async def _early_done(self) -> float | None:
         """step_done about the whole task on the settled frame."""
         if self._frames_held_now():
@@ -2750,7 +2811,7 @@ class Brain:
         frame = self.ring.newest()
         if frame is None:
             return None
-        if self._app_check():
+        if self._app_check() or await self._page_problem():
             return 0.0
         answers = await self._decide(
             [dq.step_done()],
@@ -2827,6 +2888,8 @@ class Brain:
                 "error",
                 error="no frames captured (Screen Recording permission? The Mac app also holds frames while Accessibility is off or a focused password field cannot be hidden)",
             )
+        if (known := getattr(self.elements, "latest", None)) is not None:
+            self._page_before = known.page
         utterance = self.transcript[-1] if self.transcript else task
         await self.ground_target(utterance, self.ring.newest() or first)
         result = RunResult("max_turns")
@@ -3013,6 +3076,26 @@ class Brain:
                 break
             if self._done_summary is not None:
                 summary = self._done_summary
+                if self._asked_with_done():
+                    # "Which result do you mean?" and done in one reply: the
+                    # user answers next. Nothing ran, so nothing is claimed.
+                    result.status, result.summary = "asked", self.said[-1]
+                    self._log("asked", turn=turn, said=self.said[-1])
+                    break
+                if not self._ever_mutated and requires_desktop_action(self.task) and not self.cfg.dry_run:
+                    self._log("done_check", ok=False, reason="no desktop action for an explicit desktop request")
+                    self.feedback.append(
+                        "You wrote done, but the user requested a desktop action and none ran. "
+                        "Perform it and check the resulting screen. If you cannot, use say alone to tell the user why "
+                        "or to ask what you need, without done."
+                    )
+                    self._claim_refusals += 1
+                    if self._claim_refusals < 2 and turn < self.cfg.max_turns:
+                        self._done_summary = None
+                        continue
+                    result.status, result.summary = "unverified", summary
+                    result.error = "model claimed a desktop action without running one"
+                    break
                 if self._answered_only():
                     # Written answer with no screen actions: nothing in the app
                     # changed, so there is nothing for step_done to verify.
@@ -3036,6 +3119,21 @@ class Brain:
                         continue
                     result.status, result.summary = "unverified", summary
                     result.error = "model said done but its last action changed nothing on screen (no turns left)"
+                    break
+                if why := await self._page_problem(PAGE_WAIT_S):
+                    # Read from the browser, not from the model or the pixels.
+                    self.print(f"done refused: {why}")
+                    self._log("done_check", ok=False, reason=why)
+                    self._claim_refusals += 1
+                    if self._claim_refusals < 2 and turn < self.cfg.max_turns:
+                        self.feedback.append(
+                            f"You wrote done, but {why}. Do the requested step and check the page, "
+                            "or say what stops you."
+                        )
+                        self._done_summary = None
+                        continue
+                    result.status, result.summary = "unverified", summary
+                    result.error = f"model said done but {why}"
                     break
                 p = await self._verify_done(summary) if self.cfg.verify_done else None
                 result.verified_p = p

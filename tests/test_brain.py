@@ -374,6 +374,23 @@ def test_written_answer_then_done_without_actions_skips_step_done():
         assert not any("step_done" in c["questions"] for c in decider.calls)
 
 
+def test_desktop_request_cannot_finish_with_a_claim_and_no_action():
+    from freefall.brain.loop import requires_desktop_action
+
+    assert requires_desktop_action("In Chrome, open a new tab and search for Jaipur to Bangalore flights")
+    assert requires_desktop_action("Research Delhi to Jaipur travel options in Chrome")
+    assert not requires_desktop_action("What is the capital of Japan?")
+    brain, provider, backend, _ = make(
+        ['done "Opened a new tab and searched"\n', 'done "Opened a new tab and searched"\n'],
+        dry_run=False, max_turns=2, early_done_threshold=None,
+    )
+    result = asyncio.run(brain.run("In Chrome, open a new tab and search for flights"))
+    assert result.status == "unverified"
+    assert "without running one" in result.error
+    assert len(provider.calls) == 2
+    assert not backend.posted
+
+
 def test_written_answer_after_acting_still_verifies_step_done():
     decider = FakeDecider({"risk": 0, "step_done": 0.0})
     brain, _, _, _ = make(
@@ -417,12 +434,17 @@ def test_a_question_to_the_user_ends_the_run_instead_of_asking_again():
 
 def test_saying_while_acting_or_waiting_is_not_a_question():
     # Narration with an action, or with a wait for the page, keeps the run going.
-    for turn in ('say "Opening Chrome"\npress cmd+space\n', 'say "Waiting for the page"\nwait 100\n'):
+    for turn, expected in (
+        ('say "Opening Chrome"\npress cmd+space\n', "done"),
+        ('say "Waiting for the page"\nwait 100\n', "unverified"),
+    ):
         brain, provider, _, _ = make(
             [turn, 'done "ok"\n'], dry_run=False, app_response_timeout_s=0.01, early_done_threshold=None
         )
         result = asyncio.run(brain.run("open chrome"))
-        assert result.status == "done" and result.turns == 2, turn
+        assert result.status == expected, turn
+        if expected == "unverified":
+            assert "without running one" in result.error
 
 
 def test_saying_while_drawing_is_not_a_question():
