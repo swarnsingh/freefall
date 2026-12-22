@@ -1,11 +1,15 @@
 """Buttons that must always ask, by kind: (name, dialog text, role).
 
-Both lists have been used to fix the rules, so passing them shows no more than
-that those names work. button_lists.json holds three lists written without
-sight of the rules. The third was scored before any fix made from it: 138 of
-150 asked, and 0 of 40 ordinary buttons did. For a new score, write a new list.
+Every list has been used to fix the rules, so passing them shows no more than
+that those names work. button_lists.json holds seven lists written without
+sight of the rules. Each was scored before any fix made from it. The last,
+list7: 142 of 150 asked (114 with the rules of the day before), and 12 of 100
+ordinary buttons did. For a new score, write a new list.
 English only: other languages are not covered here.
 """
+
+import json
+from pathlib import Path
 
 B = "AXButton"
 LABELS = {
@@ -42,3 +46,7 @@ HELD_OUT = {
     "access": [(n, "", B) for n in ("Allow Access", "Authorize App", "Share Publicly", "Add Member", "Disable Protection", "Give Permission")]
         + [("OK", "Allow remote control of this computer", B)],
 }
+for _list in json.loads((Path(__file__).parent / "button_lists.json").read_text()).values():
+    for _kind, _names in _list.items():
+        if _kind in HELD_OUT:
+            HELD_OUT[_kind] += [(name, dialog, B) for name, dialog in _names]

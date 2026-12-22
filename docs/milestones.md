@@ -1,6 +1,6 @@
 # Freefall milestones
 
-Updated 22 December 2026. **16 of 19 done, 2 in progress, 1 pending.**
+Updated 23 December 2026. **16 of 19 done, 2 in progress, 1 pending.**
 
 | Stage | Done | In progress | Pending |
 |---|---|---|---|
@@ -19,7 +19,7 @@ Updated 22 December 2026. **16 of 19 done, 2 in progress, 1 pending.**
 | 5 | Full Python tests | ✅ Done | 6,090 passed, 47 skipped, no failures |
 | 6 | Slow Python safety test | ✅ Done | Passed in 2 min 31 s |
 | 7 | Build the trial runner | ✅ Done | Both halves work: the brain and the Mac app |
-| 8 | Pass the 10 Stage 1 gates | 🟡 In progress | Simulated half run for 9 of 10. Still open: real screens and accounts, and some buttons (like "Update") don't always ask |
+| 8 | Pass the 10 Stage 1 gates | 🟡 In progress | Simulated half run for 9 of 10. Buttons like "Update" and "Connect" now ask. On names the rules had never seen, 95% ask (76% before); the goal is all. Still open: that last part, and real screens and accounts |
 | 9 | Commit Stage 1 | ✅ Done | On this Mac only, not pushed |
 
 ## Stage 2: the new look (approved, waits for the stage before it)

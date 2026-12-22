@@ -27,6 +27,6 @@
 
 ## Still open
 
-- Real screens and accounts for the Stage 1 gates; some buttons, like "Update", don't always ask.
+- Real screens and accounts for the Stage 1 gates; about 1 in 20 risky buttons with a name the rules don't know may not ask (fixed for "Update" and "Connect" on 23 December).
 - Listening with VoiceOver, a second display, and 5 people finding the orb.
 - Push and merge.

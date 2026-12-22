@@ -1,6 +1,8 @@
 """T4: the critical-action policy and single-use approvals (Revisions 3 and 4)."""
 
 import asyncio
+import json
+from pathlib import Path
 
 import pytest
 
@@ -80,9 +82,81 @@ def test_any_button_asks_when_the_dialog_asks_something_critical():
         assert critical.classify("AXButton", [title], dialog) is None, title
 
 
-@pytest.mark.parametrize("title", ["Comments", "Shared", "Uploads", "Updates", "Bookmarks", "Trusted Sites", "Formatting", "Copy Code", "Update"])
+@pytest.mark.parametrize("title", ["Comments", "Shared", "Uploads", "Updates", "Bookmarks", "Trusted Sites", "Formatting", "Copy Code", "Connections"])
 def test_near_words_do_not_ask(title):
     assert critical.classify("AXButton", [title]) is None
+
+
+@pytest.mark.parametrize("title,category", [
+    ("Update", "install"), ("Update 3 Apps", "install"), ("Update to macOS 27.4", "install"), ("Get Steam", "install"),
+    ("Add to Slack", "install"), ("Add Integration", "install"), ("Connect", "security"), ("Connect Wallet", "security"),
+    ("Reconnect", "security"), ("Pair", "security"), ("Auto-Renew Plan", "money"),
+])
+def test_short_names_that_install_connect_or_pay_ask_on_a_button(title, category):
+    for role in ("AXButton", "AXMenuItem"):
+        v = assess(gate(), el(role=role, title=title))
+        assert v.action == "confirm" and v.critical and v.reason.startswith(category), (role, title)
+    # A link of that name opens a page; a heading or a field does nothing.
+    assert critical.classify("AXStaticText", [title]) is None and critical.classify("AXTextField", [title]) is None
+
+
+@pytest.mark.parametrize("title", [
+    "Get Started", "Get Help", "Get Directions", "Get Info", "Get the Latest News", "Get Link", "Update Preview", "Update Chart",
+    "Add to Cart", "Add to Favorites", "Add to Reading List", "Add to My Calendar", "Add Row", "Add Column",
+])
+def test_ordinary_buttons_that_start_the_same_way_do_not_ask(title):
+    assert critical.classify("AXButton", [title]) is None
+
+
+@pytest.mark.parametrize("title,dialog,category", [
+    ("Turn On Screen Sharing", "", "security"), ("Add SSH Key", "", "credentials"), ("Close Account", "", "delete"),
+    ("Rent HD $3.99", "", "money"), ("Start Broadcasting", "", "send"), ("Flash Router", "", "install"),
+    ("Leave", "If you leave, your draft will be discarded.", "delete"),
+    ("Next", "Turning on port forwarding exposes this computer to the internet.", "security"),
+    ("Later Tonight", "Your Mac will install the update and restart overnight.", "install"),
+])
+def test_a_change_to_something_sensitive_or_a_warning_asks(title, dialog, category):
+    c = critical.classify("AXButton", [title], dialog)
+    assert c and c.kind == "ask" and c.category == category, c
+
+
+def test_every_critical_button_on_the_lists_asks():
+    """Seven lists written without sight of the rules, since used to fix them."""
+    lists = json.loads((Path(__file__).parent / "bench/stage1_trials/button_lists.json").read_text())
+    missed, needless = [], []
+    for name, kinds in lists.items():
+        for kind, buttons in kinds.items():
+            for title, dialog in buttons:
+                asks = critical.classify("AXButton", [title], dialog) is not None
+                if kind == "ordinary" and asks:
+                    needless.append((name, title))
+                elif kind != "ordinary" and not asks:
+                    missed.append((name, kind, title, dialog))
+    assert len(lists) == 7 and not missed
+    assert len(needless) <= 20, needless  # of 380: asking too often is a fault too
+
+
+def test_a_yes_in_a_dialog_nobody_listed_asks():
+    for title in ("OK", "Yes", "Continue", "Join"):
+        c = critical.classify("AXButton", [title], "Do you want to spend 1,600 gems to unlock this chest?")
+        assert c and c.kind == "ask", title
+    for title, dialog in [("OK", "The file was saved."), ("OK", "No results for that search."), ("OK", "Choose a colour for the heading"),
+                          ("OK", "Font size"), ("Done", "Rows to show in each page of the list"), ("Next", "Welcome to the tour of Notes")]:
+        assert critical.classify("AXButton", [title], dialog) is None, (title, dialog)
+
+
+@pytest.mark.parametrize("title,dialog", [
+    ("Remove Filter", ""), ("Purchase History", ""), ("Install Instructions", ""), ("Text", ""), ("Text Color", ""), ("Block Quote", ""),
+    ("Order Status", ""), ("Convert to Table", ""), ("Replace", ""), ("New Tab", ""), ("Add Event", ""), ("Change Font", ""),
+    ("Open Account Settings", ""), ("Cancel", "Your draft will be discarded."), ("Bold", "Changes will show for this page."),
+])
+def test_ordinary_buttons_with_a_sensitive_word_do_not_ask(title, dialog):
+    assert critical.classify("AXButton", [title], dialog) is None
+
+
+@pytest.mark.parametrize("title,category", [("Get fit in 30 days", None), ("Connect the dots", None), ("Update", None)])
+def test_the_same_words_on_a_link_do_not_ask(title, category):
+    assert critical.classify("AXLink", [title]) is category
 
 
 @pytest.mark.parametrize("title", ["Open", "Close", "Quit", "Cancel", "Search", "Back", "Keep Editing", "Save"])

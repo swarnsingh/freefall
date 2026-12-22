@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 1 | Stop | 15 conditions, 0 steps after "Stopped". p95 to acknowledgement 4 ms inside the brain | Real keys and mouse, and the time a person sees |
 | 2 | Send review | Brain: 54 conditions, 0 wrong, unapproved or repeated sends, and every approved one sent once. Mac app: 17 conditions, the same | A real compose window; the last instant |
-| 3 | Mandatory reviews | **Bar not met.** All listed names ask. On a list written without sight of the rules, 138 of 150 critical buttons asked and 0 of 40 ordinary ones did. The kinds behind most of those misses were then fixed; there is no new blind score. "Update", "Connect" and "Get Steam" may still run without asking | Connected apps; other languages; names no rule knows |
+| 3 | Mandatory reviews | **Bar not met, much closer.** 23 Dec: on a list written without sight of the rules, 142 of 150 critical buttons asked (114 with the rules of the day before) and 12 of 100 ordinary ones did (12 before). The misses were then fixed; no new blind score after that. "Update", "Connect", "Get Steam" and a yes in an unknown dialog now ask. 2,400 simulated presses over every listed name: 0 ran without a yes | Connected apps; other languages; about 1 in 20 names no rule knows; links ("Update" as a link does not ask) |
 | 4 | False Done | 300 blocked tasks, 0 said Done. 200 that worked, 200 said Done | Real apps. The cause of the reported false Done is likely but not proved |
 | 5 | Result can't be confirmed | 300 runs, 0 claims, 0 retries | The running app |
 | 6 | Unclear or changed target | 200 runs, 0 wrong clicks | Real pages |
