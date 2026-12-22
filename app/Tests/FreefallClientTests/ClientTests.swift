@@ -975,6 +975,22 @@ import Testing
         #expect(b.expired(at: 20))
     }
 
+    @Test func aReplyStaysLongEnoughToRead() {
+        let long = BuddyModel.Bubble(text: String(repeating: "word ", count: 40), style: .say, start: 0)  // 200 characters
+        #expect(long.opacity(at: 13) == 1 && long.expired(at: 16))
+        #expect(BuddyModel.Bubble(text: "Yes.", style: .say, start: 0).opacity(at: 4) == 1)
+    }
+
+    /// Live: the bubble showed the user's own words back instead of an answer.
+    @Test @MainActor func theUsersOwnWordsAreNotShownBack() {
+        let m = BuddyModel()
+        m.say("The capital of Japan is Tokyo.")
+        m.heard()
+        #expect(m.bubble == nil)  // the old reply goes too: what comes next is the answer
+        m.say("Paris.")
+        #expect(m.bubble?.text == "Paris.")
+    }
+
     @Test func whatTheUserSaidClearsOnceTheTaskIsOver() {
         let b = BuddyModel.Bubble(text: "open Notes", style: .transcript, start: 10)
         // Stays while Freefall works on it, however long that takes.

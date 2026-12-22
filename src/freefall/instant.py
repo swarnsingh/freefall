@@ -95,11 +95,12 @@ _SEARCH = re.compile(
 )
 # A second step after the query ("..., then open another tab", "... and tell me
 # the price") is the planner's. Unsure is planner too: slower, never wrong.
-_SECOND_STEP = re.compile(
-    r"\bthen\b|(?:[,;:.!?]\s*(?:and\s+|also\s+)?|\band\s+(?:also\s+)?)(?:please\s+)?"
+_VERBS = (
     r"(?:open|close|click|press|select|pick|choose|tell|give|show|read|say|summari[sz]e|compare|find|look|search|google|go|"
-    r"play|watch|book|buy|order|add|copy|save|write|type|send|download|share|scroll|check|make|create|put|list)\b",
-    re.I,
+    r"play|watch|book|buy|order|add|copy|save|write|type|send|download|share|scroll|check|make|create|put|list)\b"
+)
+_SECOND_STEP = re.compile(
+    rf"\bthen\b|(?:[,;:.!?]\s*(?:and\s+|also\s+)?|\band\s+(?:also\s+)?)(?:please\s+)?{_VERBS}", re.I
 )
 # Window keys every Mac app shares. Only on macOS; the model handles the rest.
 _MAC_WINDOW_KEYS = {
@@ -315,7 +316,7 @@ class InstantError(ValueError):
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # open | scroll | press | click | type | repeat
+    kind: str  # open | links | scroll | press | click | type | repeat
     text: str = ""  # open: the name; type: the text
     keys: tuple[str, ...] = ()
     dx: int = 0
@@ -330,6 +331,7 @@ class Intent:
     # The safety gate still asks before the shortcut, even with ordinary
     # confirmations off; the request text is not a gate approval.
     user_close: bool = False
+    links: tuple[str, ...] = ()  # links: web addresses to open one after another, each checked
 
 
 _NAMED_CLICK = re.compile(r"(?:click|tap)\s+(?:on\s+)?(?:the\s+)?(.{1,80}?)(?:\s+button)?", re.I)
@@ -696,6 +698,86 @@ def split_first(text: str, **kw) -> tuple[Intent, str, str] | None:
     return it, first, rest
 
 
+# ------------------------------------------------- several pages in one request
+# "search Google for A, then open another tab and search for B": every step
+# only opens a web address, so no model has to plan or check it. Anything that
+# is not plainly such a step is the planner's, as the rest of the request.
+MAX_LINK_STEPS = 6
+_NEXT = rf"(?=(?:please\s+)?(?:{_VERBS}|visit\b|in\s+(?:a|another)(?:\s+new)?\s+tab\b))"
+_STEP_BREAK = re.compile(
+    r"\s*(?:[,;.]\s*)?(?:\band\s+)?\b(?:after\s+that|then)\b,?\s*(?:also\s+)?"
+    rf"|\s*[,;.]\s+(?:and\s+)?(?:also\s+)?{_NEXT}"
+    rf"|\s+and\s+(?:also\s+)?{_NEXT}",
+    re.I,
+)
+_TAB_ONLY = re.compile(r"^(?:open|start|create|use|in)?\s*(?:up\s+)?(?:a|an|another|one\s+more)\s*(?:new\s+|other\s+)?tab$", re.I)
+_TAB_PREFIX = re.compile(r"^in\s+(?:a|another)(?:\s+new)?\s+tab[\s,]+", re.I)
+_TAB_SUFFIX = re.compile(r"\s+in\s+(?:a|another)(?:\s+new)?\s+tab$", re.I)
+_WEB_SEARCH = re.compile(r"^(?:search(?:\s+(?:the\s+web|the\s+internet|online))?\s+for|look\s+up)\s+(?P<q>.+)$", re.I)
+_VISIT = re.compile(r"^(?:open|go\s+to|visit)\s+(?P<name>.+)$", re.I)
+# Words that point at something on screen, name a browser, or need a reader.
+_NOT_A_QUERY = re.compile(
+    r"\b(?:it|this|that|these|those|them|here|there|same|above|below|safari|chrome|firefox|edge|brave|browser|tab|tabs|"
+    r"window|page|results?|cheapest\s+one|first\s+one)\b",
+    re.I,
+)
+
+
+def _step_link(step: str, web: bool) -> str | None:
+    """The address one step opens, or None. web: the steps before it already
+    went to the browser, so a plain "search for X" means the web."""
+    from urllib.parse import quote_plus
+
+    if any(q in step for q in "\"'“”‘’«»"):
+        return None
+    if link := search_link(step):
+        return None if _NOT_A_QUERY.search(step) else link
+    if web and (m := _WEB_SEARCH.match(step)):
+        q = m["q"].strip()
+        if not q or len(q) > 200 or not q.isprintable() or _NOT_A_QUERY.search(q) or _SECOND_STEP.search(q):
+            return None
+        return _SEARCH_URLS["google"] + quote_plus(q)
+    if m := _VISIT.match(step):
+        name = m["name"].strip()
+        link = _SITES.get(name.lower()) or (None if " " in name else instant_link(name))
+        return link if link and link.startswith("https://") and link_error(link) is None else None
+    return None
+
+
+def link_steps(text: str) -> tuple[Intent, str, str] | None:
+    """(intent, the part it covers, the rest) when `text` starts with steps
+    that only open web pages. The rest is "" when that is all of it. None
+    when the first step is anything else, or it is one plain step that
+    `match` already knows."""
+    if not isinstance(text, str) or len(text) > 600 or "\n" in text.strip():
+        return None
+    request = _POLITE.sub("", text.strip()).rstrip(" .!")
+    if "?" in request:
+        return None
+    links: list[str] = []
+    end, start, web, tabs = 0, 0, False, 0
+    breaks = [(m.start(), m.end()) for m in _STEP_BREAK.finditer(request)] + [(len(request), len(request))]
+    for stop, following in breaks:
+        step = _drop_filler(re.sub(r"^please\s+", "", request[start:stop].strip(), flags=re.I))
+        start = following
+        if _TAB_ONLY.match(step):
+            web, tabs = True, tabs + 1
+            if stop == len(request):
+                break  # it ends with an empty tab: the planner's
+            continue
+        inner = _TAB_SUFFIX.sub("", _TAB_PREFIX.sub("", step))
+        tabs += inner != step
+        link = _step_link(inner, web or inner != step)
+        if link is None or len(links) == MAX_LINK_STEPS:
+            break
+        links.append(link)
+        web, end = True, stop
+    if not links or (len(links) == 1 and not tabs and end == len(request)):
+        return None
+    rest = _STEP_BREAK.sub("", request[end:], count=1).strip() if end < len(request) else ""
+    return Intent("links", links=tuple(links)), request[:end].strip(), rest
+
+
 def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | None = None) -> list[str]:
     """Command lines for `intent` on a frame of `width` x `height` pixels.
 
@@ -738,6 +820,8 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         if intent.count == 2:
             return [f"double {x} {y}"]
         return [f"click {x} {y}" + (" right" if intent.button == "right" else "")]
+    if k == "links":
+        return [line for link in intent.links for line in plan(Intent("open", text=link), width, height)]
     raise InstantError(f"unknown instant command {k!r}")
 
 

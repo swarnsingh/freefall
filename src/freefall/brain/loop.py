@@ -83,6 +83,27 @@ _EXPLICIT_DESKTOP_ACTION = re.compile(
 
 # How long a page may still load before a browser check of `done` counts.
 PAGE_WAIT_S = 4.0
+NO_SCREEN = (
+    "I can't see your screen. In System Settings, Privacy & Security, turn on Freefall under Screen Recording and "
+    "under Accessibility (newer macOS calls it System & App Protection Override), then reopen it. If a password field is open, click somewhere else first."
+)
+UNSEEN_TIMEOUT_S = 30.0
+UNSEEN_PROMPT = (
+    "You are Freefall, a voice assistant on the user's computer. You cannot see the screen right now and cannot act. "
+    "Answer the user's question directly in one or two short plain sentences, without markdown and without repeating "
+    "the question. If they ask whether you can hear them, say yes. If the answer needs the screen or an action, say "
+    "that you cannot see the screen and that Screen Recording and Accessibility must be on for Freefall."
+)
+_QUESTION = re.compile(
+    r"^\W*(?:(?:hey|hi|hello|ok|okay|so|and|please|freefall)\b[\s,]*)*(?:what|who|whom|whose|when|where|why|which|how|is|are|am|was|"
+    r"were|do|does|did|can|could|will|would|should|has|have|tell\s+me|explain)\b",
+    re.I,
+)
+
+
+def is_question(text: str) -> bool:
+    """Words that ask for an answer, not for something to be done on screen."""
+    return (text.rstrip().endswith("?") or bool(_QUESTION.match(text))) and not requires_desktop_action(text)
 # How long a one-step search waits for the browser to prove it before the
 # planner gets another turn (which takes far longer).
 SEARCH_PROOF_WAIT_S = 3.0
@@ -2897,6 +2918,26 @@ class Brain:
         Guide); AgentActing when another run holds it."""
         return acting() if not self.cfg.dry_run and not self.cfg.guide else nullcontext()
 
+    async def _answer_unseen(self, task: str) -> str:
+        """Answer a plain question with no picture of the screen: words only,
+        nothing it writes is ever run. "" when the model fails."""
+        messages = [Message("system", UNSEEN_PROMPT), Message("user", task)]
+        out = ""
+        stream = self.provider.stream(messages, max_tokens=200)
+        try:
+            async with asyncio.timeout(UNSEEN_TIMEOUT_S):
+                async for chunk in stream:
+                    out += chunk
+                    if self._stopping():
+                        return ""
+        except Exception as exc:  # the caller then reports the missing screen
+            self.print(f"answer without the screen failed: {type(exc).__name__}")
+            return ""
+        finally:
+            if (close := getattr(stream, "aclose", None)) is not None:
+                await close()
+        return " ".join(out.split())[:400]
+
     async def _run(self, task: str) -> RunResult:
         self.task = task
         start = self.clock.now()
@@ -2908,11 +2949,10 @@ class Brain:
                 self.tasks.activate(self.note_task_id)
         first = await self.ring.wait_first(timeout=5.0)
         if first is None:
-            return RunResult(
-                "error",
-                error="no frames captured (Screen Recording permission? The Mac app also holds frames while Accessibility is off or a focused password field cannot be hidden)",
-            )
-        if (known := getattr(self.elements, "latest", None)) is not None:
+            if is_question(task) and not self._stopping() and (text := await self._answer_unseen(task)):
+                return RunResult("done", summary=text, turns=1)
+            return RunResult("error", error=NO_SCREEN)
+        if self._page_before is None and (known := getattr(self.elements, "latest", None)) is not None:
             self._page_before = known.page
         utterance = self.transcript[-1] if self.transcript else task
         await self.ground_target(utterance, self.ring.newest() or first)

@@ -221,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// content grows (an NSWindow grows up from its bottom edge); removed
     /// when the window closes.
     private var panelWatch: [NSObjectProtocol] = []
+    private var boxSizer: BoxSizer?  // the window holds its delegate weakly
 
     /// The floating command box, on `screen` or else the screen the pointer
     /// is on, sized for it and placed inside its visible frame. Freefall is
@@ -242,7 +243,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         host.sizingOptions = [.preferredContentSize]
         host.view.setFrameSize(host.preferredContentSize)  // placed from its real size, as the popover
         let p = NSPanel(contentViewController: host)
-        p.styleMask = [.titled, .closable, .fullSizeContentView]
+        p.styleMask = [.titled, .closable, .fullSizeContentView, .resizable]
+        let sizer = boxSizer ?? MainActor.assumeIsolated { BoxSizer(state: state) }
+        boxSizer = sizer
+        p.delegate = sizer  // width only: the height follows what the box shows
         p.title = "Freefall"
         p.titleVisibility = .hidden
         p.titlebarAppearsTransparent = true
@@ -411,9 +415,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         w.isReleasedWhenClosed = false
         w.center()
+        // The size and place the user left it at, from then on.
+        if name == "settings" || name == "history" { w.setFrameAutosaveName("freefall.\(name)") }
         windows[name] = w
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+/// Stretching the command box sideways; the new width is remembered.
+@MainActor final class BoxSizer: NSObject, NSWindowDelegate {
+    let state: AppState
+    init(state: AppState) { self.state = state }
+    func windowWillResize(_ w: NSWindow, to size: NSSize) -> NSSize {
+        guard w.inLiveResize else { return size }
+        guard !state.newBar else { return w.frame.size }  // the new bar has its own fixed width
+        let width = CommandBox.width(Double(size.width))
+        if state.boxWidth != width { state.boxWidth = width }
+        return NSSize(width: width, height: w.frame.height)
     }
 }
 
@@ -448,6 +467,7 @@ enum AppWindows {
         }
         let host = NSHostingController(rootView: view)
         let w = NSWindow(contentViewController: host)
+        if name != "disclosure" { style.insert(.resizable) }
         w.styleMask = style
         w.title = title
         if name == "onboarding" {
@@ -458,6 +478,7 @@ enum AppWindows {
             // Quiet chrome like the mock: no visible title, content runs under the bar.
             w.titleVisibility = .hidden
             w.titlebarAppearsTransparent = true
+            w.setContentSize(name == "settings" ? NSSize(width: 700, height: 520) : NSSize(width: 780, height: 520))
         }
         return w
     }

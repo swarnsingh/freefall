@@ -2,7 +2,7 @@ import FreefallClient
 import FreefallCore
 import SwiftUI
 
-/// Settings: 700 x 520, sidebar + grouped forms.
+/// Settings: opens at 700 x 520 and stretches, sidebar + grouped forms.
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
         case general = "General", voice = "Voice", models = "Models", safety = "Safety", shortcuts = "Shortcuts", privacy = "Privacy", about = "About"
@@ -42,7 +42,7 @@ struct SettingsView: View {
                 }
                 .tag(p)
             }
-            .navigationSplitViewColumnWidth(170)
+            .navigationSplitViewColumnWidth(min: 150, ideal: 170, max: 260)
         } detail: {
             Group {
                 switch pane ?? .general {
@@ -55,16 +55,20 @@ struct SettingsView: View {
                 case .about: about
                 }
             }
+            .scrollContentBackground(.hidden)
             .formStyle(.grouped)
             .toggleStyle(CanopySwitch())
             .safeAreaInset(edge: .top, spacing: 0) {
                 Text((pane ?? .general).rawValue).font(T.title).foregroundStyle(P.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20).padding(.top, 14)
+                    .padding(.horizontal, 20)
             }
+            // Title and rows keep one readable column, centred when stretched.
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .tint(P.canopy)
-        .frame(width: 700, height: 520)
+        .frame(minWidth: 620, idealWidth: 700, maxWidth: .infinity, minHeight: 420, idealHeight: 520, maxHeight: .infinity)
     }
 
     var general: some View {
@@ -78,7 +82,7 @@ struct SettingsView: View {
                         Text("Speed").accessibilityHidden(true)
                         Spacer()
                         Text("Careful").font(T.caption).foregroundStyle(P.ink3)
-                        Slider(value: $state.speed, in: 0...1, step: 0.5).frame(width: 150)
+                        Slider(value: $state.speed, in: 0...1, step: 0.5).labelsHidden().frame(width: 150)
                             .accessibilityLabel("Speed")
                         Text("Fast").font(T.caption).foregroundStyle(P.ink3)
                     }
@@ -112,8 +116,6 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
             }
             startupSection
-            safetySection
-            brainSection
             Section(header: FormHeader("Setup")) {
                 LabeledContent("Onboarding") {
                     Button("Run onboarding again") { state.runOnboarding() }
@@ -124,7 +126,7 @@ struct SettingsView: View {
     }
 
     var safetySection: some View {
-        Section(header: FormHeader("Safety")) {
+        Section(header: FormHeader("Before Freefall acts")) {
             Toggle(isOn: $state.confirmRisky) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ask before sending, deleting, paying or entering a password")
@@ -161,18 +163,34 @@ struct SettingsView: View {
         }
     }
 
+    /// What answers and plans: the provider, its model, and one line on each.
+    var modelSection: some View {
+        Section(header: FormHeader("Model")) {
+            LabeledContent {
+                Picker("Provider", selection: Binding(get: { state.provider }, set: { name in
+                    state.selectProvider(name)
+                    state.brainSettingsChanged()
+                })) {
+                    ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
+                }.labelsHidden().fixedSize()
+            } label: {
+                Text("Provider")
+                Text(BrainLaunch.provider(named: state.provider).keyHint)
+            }
+            ModelPickerWithCustom(provider: state.provider, model: state.model) { model in
+                state.model = model
+                state.brainSettingsChanged()
+            }
+            ModelPicksNote(provider: state.provider, model: state.model)
+        }
+    }
+
+    var chatGPTSection: some View {
+        Section(header: FormHeader("ChatGPT plan")) { ChatGPTPlanRow(state: state) }
+    }
+
     var brainSection: some View {
-        Section(header: FormHeader("Brain")) {
-            LabeledContent("Brain") {
-                HStack(spacing: 8) {
-                    statusDot
-                    TextField("", text: $state.brainURL).font(T.mono).textFieldStyle(.roundedBorder).frame(width: 230)
-                    if case .unreachable = state.status { Button("Retry") { state.connect() } }
-                }
-            }
-            if let note = state.brainNote {
-                Text(note).font(T.callout).foregroundStyle(P.ink2).textSelection(.enabled)
-            }
+        Section(header: FormHeader("Connection")) {
             Toggle(isOn: $state.autoStartBrain) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Start the brain automatically")
@@ -180,29 +198,20 @@ struct SettingsView: View {
                         .font(T.callout).foregroundStyle(P.ink2)
                 }
             }
-            LabeledContent("Provider and model") {
-                HStack {
-                    Picker("", selection: Binding(get: { state.provider }, set: { name in
-                        state.selectProvider(name)
-                        state.brainSettingsChanged()
-                    })) {
-                        ForEach(BrainLaunch.providers, id: \.name) { Text($0.name).tag($0.name) }
-                    }.labelsHidden().frame(width: 110)
-                    ModelPickerWithCustom(provider: state.provider, model: state.model, width: 200) { model in
-                        state.model = model
-                        state.brainSettingsChanged()
-                    }
+            LabeledContent {
+                HStack(spacing: 8) {
+                    TextField("", text: $state.brainURL).labelsHidden().accessibilityLabel("Brain address")
+                        .font(T.mono).textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
+                        .frame(minWidth: 230, maxWidth: 340)
+                    if case .unreachable = state.status { Button("Retry") { state.connect() } }
                 }
+            } label: {
+                Text("Address")
+                statusDot
             }
-            if state.provider == ChatGPTPlan.providerName {
-                Text("Terra is selected by default. A model your ChatGPT plan does not include fails with a clear message; choose \u{201C}default\u{201D} to let Codex decide.")
-                    .font(T.callout).foregroundStyle(P.ink2)
-            } else {
-                Text("Freefall shows preset model IDs and your saved custom choice. It does not check which models your provider account can use.")
-                    .font(T.callout).foregroundStyle(P.ink2)
+            if let note = state.brainNote {
+                Text(note).font(T.callout).foregroundStyle(P.ink2).textSelection(.enabled)
             }
-            ModelPicksNote(provider: state.provider, model: state.model)
-            ChatGPTPlanRow(state: state)
         }
     }
 
@@ -226,7 +235,8 @@ struct SettingsView: View {
 
     var models: some View {
         Form {
-            brainSection
+            modelSection
+            chatGPTSection
             Section(header: FormHeader("API keys")) {
                 Picker("Key", selection: $keyAccount) {
                     ForEach(BrainLaunch.keyAccounts, id: \.self) { Text($0).font(T.mono) }
@@ -252,6 +262,7 @@ struct SettingsView: View {
                 Text("Keys stay in your login Keychain. Freefall hands the selected model's key (and the OpenAI key, for voice) only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
+            brainSection
         }
     }
 
@@ -371,7 +382,7 @@ struct SettingsView: View {
 
     var voice: some View {
         Form {
-            Section(header: FormHeader("Voice")) {
+            Section(header: FormHeader("Microphone")) {
                 Picker("Microphone", selection: Binding(get: { state.companion.microphoneUID ?? "" },
                                                         set: { state.companion.microphoneUID = $0.isEmpty ? nil : $0 })) {
                     Text("System default").tag("")
@@ -434,7 +445,7 @@ struct SettingsView: View {
                     Text("Rate").accessibilityHidden(true)
                     Spacer()
                     Text("Slow").font(T.caption).foregroundStyle(P.ink3)
-                    Slider(value: $state.voiceRate, in: 0...1).frame(width: 150)
+                    Slider(value: $state.voiceRate, in: 0...1).labelsHidden().frame(width: 150)
                         .accessibilityLabel("Speech rate")
                     Text("Fast").font(T.caption).foregroundStyle(P.ink3)
                 }
@@ -593,38 +604,69 @@ struct SettingsView: View {
 struct ModelPickerWithCustom: View {
     let provider: String
     let model: String
-    let width: CGFloat
+    /// Settings rows with labels; false: only the controls, for the setup page.
+    var rows = true
     let select: (String) -> Void
     @ViewState var draft = ""
+    /// "Other…" was picked: show the field for an ID the list does not have.
+    @ViewState var typing = false
+    private static let other = " other"
+
+    private var choices: [String] {
+        BrainLaunch.models(for: BrainLaunch.provider(named: provider).vendor, current: model)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Picker("Model", selection: Binding(get: { model }, set: select)) {
-                ForEach(BrainLaunch.models(for: BrainLaunch.provider(named: provider).vendor, current: model), id: \.self) {
-                    Text($0 == "default" ? "default (Codex chooses)" : $0).tag($0)
+        Group {
+            if rows {
+                LabeledContent {
+                    picker
+                } label: {
+                    Text("Model")
+                    Text(provider == ChatGPTPlan.providerName
+                         ? "A model your plan does not include fails with a clear message."
+                         : "Freefall does not check which models your account can use.")
                 }
-            }.labelsHidden().frame(width: width)
-                .accessibilityLabel("Model for \(provider)")
-            HStack(spacing: 5) {
-                TextField("Custom model ID", text: $draft)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: width - 48)
-                    .onSubmit(applyCustom)
-                    .accessibilityLabel("Custom model ID for \(provider)")
-                Button("Use", action: applyCustom)
-                    .disabled(BrainLaunch.customModelID(draft) == nil)
-                    .accessibilityLabel("Use custom model for \(provider)")
+                if typing { LabeledContent("Model ID") { customField } }
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    picker
+                    if typing { customField }
+                }
             }
         }
-        .onAppear { draft = BrainLaunch.modelChoices[BrainLaunch.provider(named: provider).vendor]?.contains(model) == true ? "" : model }
-        .onChange(of: provider) { _, _ in draft = "" }
-        .onChange(of: model) { _, _ in
-            if BrainLaunch.modelChoices[BrainLaunch.provider(named: provider).vendor]?.contains(model) == true { draft = "" }
-        }
+        .onChange(of: provider) { _, _ in (draft, typing) = ("", false) }
+    }
+
+    private var picker: some View {
+                Picker("Model", selection: Binding(get: { typing ? Self.other : model }, set: { picked in
+                    typing = picked == Self.other
+                    if !typing { select(picked) }
+                })) {
+                    ForEach(choices, id: \.self) { Text(BrainLaunch.modelLabel($0)).tag($0) }
+                    Divider()
+                    Text("Other\u{2026}").tag(Self.other)
+                }
+                .labelsHidden().fixedSize()
+                .accessibilityLabel("Model for \(provider)")
+    }
+
+    private var customField: some View {
+                    HStack(spacing: 8) {
+                        TextField("", text: $draft, prompt: Text("Exact ID from the provider"))
+                            .labelsHidden().font(T.mono).textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
+                            .frame(minWidth: 200, maxWidth: 300)
+                            .onSubmit(applyCustom)
+                            .accessibilityLabel("Custom model ID for \(provider)")
+                        Button("Use", action: applyCustom)
+                            .disabled(BrainLaunch.customModelID(draft) == nil)
+                            .accessibilityLabel("Use custom model for \(provider)")
+                    }
     }
 
     private func applyCustom() {
         guard let id = BrainLaunch.customModelID(draft) else { return }
         select(id)
+        (draft, typing) = ("", false)  // it is in the list now, selected
     }
 }

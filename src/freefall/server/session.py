@@ -24,7 +24,7 @@ from ..audio.early import EarlyTranscriber, early_enabled
 from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff, make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
 from ..brain import BrainConfig
-from ..brain.loop import REFUSED_STUCK
+from ..brain.loop import NO_SCREEN, REFUSED_STUCK, is_question
 from ..brain.prompt import BACKGROUND_HINT
 from ..commands import PIXELS
 from ..config import split_spec
@@ -1519,6 +1519,13 @@ class Session:
             intent = None
         return intent
 
+    def page_steps(self, text, mode):
+        """instant.link_steps for a request that starts with web pages to
+        open, where opening one is allowed as it is; else None."""
+        if (mode or self.mode) == "guide" or self.target_app or not self.uses_elements:
+            return None
+        return instant.link_steps(text)
+
     def auto_skill(self, text, mode, app):
         """A saved skill a rephrased request clearly means (server/skills_match.py),
         or None. Only for the user's own request in the skill's target app, in an
@@ -1560,6 +1567,11 @@ class Session:
             })
             if self.telemetry:
                 self.telemetry.event("route", kind=rung.kind, ms=round(rung.ms, 2), tried=list(rung.tried))
+            pages = self.page_steps(text, mode) if rung.kind == "plan" else None
+            if pages is not None and not pages[2]:
+                return self.start_instant(text, pages[0], mode, decider, user=user)
+            if pages is not None and split:
+                return self.start_chain(text, pages, mode, decider, user)
             if rung.kind == "instant":
                 return self.start_instant(text, rung.payload, mode, decider, user=user)
             if rung.kind == "skill":
@@ -1591,6 +1603,7 @@ class Session:
         except Exception:
             self.mode = previous
             raise
+        b._page_before, self._chain_page = self._chain_page, None
         if key:
             b.update_request = update
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
@@ -1730,6 +1743,11 @@ class Session:
             # line); the user answers with a new request. Not a failure.
             if result.status in ("done", "asked"):
                 self.tasks.note(result.summary or result.status, t.id)
+                # A question always ends with its answer on screen, also when
+                # the model put it only in its done line.
+                asked = getattr(b, "update_request", "") or t.title
+                if result.status == "done" and result.summary and is_question(asked) and not getattr(b, "said", None):
+                    await self.emit("say", text=result.summary)
                 if result.status == "asked":
                     self.asked.add(t.id)
                 if getattr(b, "recording", None) is not None:
@@ -1744,6 +1762,8 @@ class Session:
                 self.stopped.add(t.id)
                 log(f"task {t.id} {result.status}: {message}")
                 await self.emit("error", code=result.status, message=message)
+                if result.error == NO_SCREEN:  # the pill has no room for what to do about it
+                    await self.emit("say", text=NO_SCREEN)
         except TimeoutError:
             message = with_hint("Task exceeded its time limit", slow_local_hint(self.cfg, self.platform))
             self.stopped.add(t.id)
@@ -1833,12 +1853,15 @@ class Session:
 
     _chain_token = 0
     chain: asyncio.Task | None = None
+    _chain_page = None  # the browser page before a chain's first part, for the planner's own checks
 
     def start_chain(self, text, parts, mode, decider, user):
         """Run the instant first part now, then plan the whole request with
         a note that the first part is done. A stop, a failure or any newer
         request in between drops the rest."""
         intent, first, rest = parts
+        table = self.elements.latest
+        page_before = table.page if table is not None else None
         self.require_key(self.cfg.provider)  # the rest needs the planner: say so before acting
         out = self.start_instant(first, intent, mode, decider, user=user)
         job, task_id, token = self.job, self.current, self._chain_token
@@ -1855,6 +1878,8 @@ class Session:
                 f"Do not do it again; continue with: {rest!r}. Check the screenshot first."
             )
             self.draw_notes = (self.draw_notes + [note])[-4:]
+            # The whole request is judged against the page from before its first part.
+            self._chain_page = page_before if intent.kind == "links" else None
             try:
                 await self.start(text, mode, decider=decider, user=user, split=False)
             except Exception as exc:
@@ -1962,7 +1987,9 @@ class Session:
                     if named_button:
                         b.gate.approvals.grant(table.get(intent.element[1]), task_id=t.id)
                 before = self.elements.latest
-                await b.raw(lines)
+                pages = await self.open_pages(t, b, intent.links, lines) if intent.kind == "links" else ""
+                if not pages:
+                    await b.raw(lines)
                 failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
                 ran = not failed and len(b.timings) >= len(lines)
                 if ran and not b.cfg.dry_run and (intent.user_close or followup):
@@ -2042,6 +2069,32 @@ class Session:
         await self.publish_tasks()
         if not self.open_choice():
             await self.label("Listening")
+
+    async def open_pages(self, t, b, links, lines) -> str:
+        """Open several addresses, one after another. Each goes through the
+        gate and must show in the browser before the next is sent; the first
+        that does not ends the task and says how far it got."""
+        for i, (link, line) in enumerate(zip(links, lines, strict=True)):
+            if t.id in self.stopped or self.stopping or self.guard_tripped():
+                return "stopped"
+            before, sent = self.elements.latest, len(b.timings)
+            await b.raw([line])
+            new = b.timings[sent:]
+            bad = next((m for m in new if m.extra.get("error") or m.extra.get("verdict") == "deny"), None)
+            why = ""
+            if bad is not None:
+                error = (bad.extra.get("error") or "blocked by the safety gate").split(":")[0]
+                why = self.INSTANT_ERRORS.get(error, error)
+            elif not new:
+                return "stopped"
+            elif not b.cfg.dry_run:
+                key = await self.watch_opened(b, link, before.page if before is not None else None)
+                why = self.OPEN_NOT_SEEN[key] if key else ""
+            if why:
+                raise instant.InstantError(f"Opened {i} of {len(links)} pages. Page {i + 1}: {why}"[:300])
+            self.tasks.note(f"opened page {i + 1} of {len(links)}", t.id)
+            await self.publish_tasks()
+        return "done"
 
     def _log_instant(self, kind, status, timings):
         # Omit arguments, client errors and the placeholder model timestamps from raw().

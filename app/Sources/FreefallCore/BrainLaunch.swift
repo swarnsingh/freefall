@@ -301,6 +301,23 @@ public enum BrainLaunch {
         return list
     }
 
+    /// A model ID as the drop-down shows it: "sonnet" is "Claude Sonnet",
+    /// "gpt-6.1-terra" is "GPT-6.1 Terra". An ID it does not know is shown as is.
+    public static func modelLabel(_ id: String) -> String {
+        if id == "default" { return "Let Codex choose" }
+        if ["sonnet", "opus", "haiku"].contains(id) { return "Claude \(id.capitalized)" }
+        guard modelChoices.values.contains(where: { $0.contains(id) }) else { return id }
+        let name = id.split(separator: "/").last.map(String.init) ?? id
+        var parts = name.split(separator: "-").map(String.init)
+        guard let first = parts.first else { return id }
+        if first == "gpt", parts.count > 2 { return "GPT-\(parts[1]) " + parts[2...].map(\.capitalized).joined(separator: " ") }
+        guard first == "claude" else { return id }
+        // claude-haiku-5-5 and claude-haiku-5.5 read the same.
+        parts.removeFirst()
+        let words = parts.filter { Double($0) == nil }.map(\.capitalized), version = parts.filter { Double($0) != nil }
+        return (["Claude"] + words + [version.joined(separator: ".")]).joined(separator: " ")
+    }
+
     /// A custom model is explicit, never inferred from the preset list.
     /// Keep provider-specific IDs (including Ollama's colon) intact.
     public static func customModelID(_ draft: String) -> String? {

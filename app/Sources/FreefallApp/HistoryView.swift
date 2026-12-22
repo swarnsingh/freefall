@@ -2,7 +2,7 @@ import FreefallClient
 import SwiftUI
 
 /// History: tasks by day, each action with its six clocks
-/// (See, Send, Think, Act, App, Check). 780 x 520.
+/// (See, Send, Think, Act, App, Check). Opens at 780 x 520 and stretches.
 struct HistoryView: View {
     @ObservedObject var state: AppState
     @ViewState var selection: String?
@@ -45,7 +45,7 @@ struct HistoryView: View {
                 }
             }
             .searchable(text: $query, placement: .sidebar, prompt: "Search tasks")
-            .navigationSplitViewColumnWidth(230)
+            .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 420)
         } detail: {
             if let t = Self.detailTask(from: state.tasks, matching: query, selection: selection) {
                 detail(t)
@@ -54,7 +54,7 @@ struct HistoryView: View {
             }
         }
         .tint(P.canopy)
-        .frame(width: 780, height: 520)
+        .frame(minWidth: 740, idealWidth: 780, maxWidth: .infinity, minHeight: 420, idealHeight: 520, maxHeight: .infinity)
         .onAppear {
             if selection == nil { selection = Self.detailTask(from: state.tasks, matching: query, selection: nil)?.id }
         }
@@ -150,7 +150,7 @@ struct HistoryView: View {
                 Text(s.line).font(T.mono).foregroundStyle(P.ink).lineLimit(1)
                 Text(s.text).font(T.caption).foregroundStyle(P.ink3).lineLimit(1)
             }
-            .frame(width: 170, alignment: .leading)
+            .frame(minWidth: 120, idealWidth: 170, maxWidth: .infinity, alignment: .leading)
             Image(systemName: s.ok ? "checkmark" : "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(s.ok ? P.canopy : P.cutaway)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 1) {
@@ -175,7 +175,6 @@ struct HistoryView: View {
                 }
             }
             .help(zip(Self.clockNames, values).map { "\($0) \(Int($1)) ms" }.joined(separator: "  "))
-            Spacer()
             Text(String(format: "%.2f s", s.totalMs / 1000)).font(T.monoStrong.monospacedDigit()).foregroundStyle(P.ink)
                 .fixedSize().frame(width: 58, alignment: .trailing)
         }

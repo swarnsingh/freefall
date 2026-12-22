@@ -61,8 +61,21 @@ enum Shots {
             w.contentViewController = NSHostingController(rootView: OnboardingView(state: state, flow: .walked(to: step)))
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
+        case _ where name.hasPrefix("settings-"):  // settings-models, settings-privacy, ...
+            if let i = argv.firstIndex(of: "--provider"), i + 1 < argv.count {
+                state.provider = argv[i + 1]
+                state.model = BrainLaunch.provider(named: argv[i + 1]).defaultModel
+            }
+            w = AppWindows.make("settings", state: state)
+            let pane = SettingsView.Pane.allCases.first { $0.rawValue.lowercased() == name.dropFirst("settings-".count) }
+            w.contentViewController = NSHostingController(rootView: SettingsView(state: state, pane: pane))
+            w.setContentSize(NSSize(width: 700, height: 520))
         default:
             w = AppWindows.make(name, state: state)
+        }
+        if let i = argv.firstIndex(of: "--size"), i + 1 < argv.count {
+            let n = argv[i + 1].split(separator: "x").compactMap { Double($0) }
+            if n.count == 2 { w.setContentSize(NSSize(width: n[0], height: n[1])) }
         }
         w.level = .floating
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]

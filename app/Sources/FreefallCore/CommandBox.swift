@@ -50,6 +50,15 @@ public enum CommandBox {
     // the screen without the menu bar (and the notch strip beside it) and
     // without the Dock.
 
+    /// The box opens this wide and can be stretched between these.
+    public static let defaultWidth: CGFloat = 360
+    public static let widths: ClosedRange<CGFloat> = 340...720
+    /// A stored or dragged width, inside the limits; the default for none.
+    public static func width(_ w: Double?) -> CGFloat {
+        guard let w, w.isFinite else { return defaultWidth }
+        return min(max(CGFloat(w), widths.lowerBound), widths.upperBound)
+    }
+
     /// Points kept free of the box in the visible frame's height: the
     /// popover's arrow and border, or the floating window's 12-point gap
     /// under the menu bar and its shadow.

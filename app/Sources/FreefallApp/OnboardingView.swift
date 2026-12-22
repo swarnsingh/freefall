@@ -65,7 +65,8 @@ struct OnboardingView: View {
                 .id(flow.step)
                 .transition(pageTransition)
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(minWidth: Self.size.width, idealWidth: Self.size.width, maxWidth: .infinity,
+               minHeight: Self.size.height, idealHeight: Self.size.height, maxHeight: .infinity)
         .ignoresSafeArea()
         .onAppear {
             perms.poll()

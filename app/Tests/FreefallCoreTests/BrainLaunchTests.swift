@@ -4,6 +4,14 @@ import Testing
 
 @Suite struct BrainLaunchTests {
     static let fake = "sk-or-v1-" + String(repeating: "x", count: 16)  // synthetic, built at runtime
+    @Test func modelsReadAsNames() {
+        #expect(BrainLaunch.modelLabel("sonnet") == "Claude Sonnet")
+        #expect(BrainLaunch.modelLabel("claude-haiku-5-5") == "Claude Haiku 5.5")
+        #expect(BrainLaunch.modelLabel("anthropic/claude-opus-5.5") == "Claude Opus 5.5")
+        #expect(BrainLaunch.modelLabel("gpt-6.1-terra") == "GPT-6.1 Terra")
+        #expect(BrainLaunch.modelLabel("my/own-model:4b") == "my/own-model:4b")  // unknown: exactly as typed
+    }
+
     @Test func providerSpecUsesModelOrDefault() {
         #expect(BrainLaunch.spec(provider: "OpenRouter", model: "google/gemini-3.1-flash-lite") == "openrouter:google/gemini-3.1-flash-lite")
         #expect(BrainLaunch.spec(provider: "Anthropic", model: "  ") == "anthropic:claude-haiku-5-5")

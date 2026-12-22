@@ -45,17 +45,14 @@ public final class BuddyModel: ObservableObject {
             guard style == .transcript, !busy else { return false }
             return time > max(start + Self.transcriptMin, (lastBusyEnd ?? 0) + Self.transcriptLinger)
         }
+        /// A reply stays long enough to read: about 15 characters a second, 4 to 30 s.
+        var fadeStart: Double { start + min(0.9, 0.022 * Double(text.count)) + min(30, max(4, Double(text.count) / 15)) }
         public func expired(at time: Double) -> Bool {
             guard style == .say else { return false }
-            let typed = min(0.9, 0.022 * Double(text.count))
-            let words = Double(text.split(separator: " ").count)
-            return time > start + typed + 3 + 0.04 * words + Theme.Duration.slow
+            return time > fadeStart + Theme.Duration.slow
         }
         public func opacity(at time: Double) -> Double {
             guard style == .say else { return 1 }
-            let typed = min(0.9, 0.022 * Double(text.count))
-            let words = Double(text.split(separator: " ").count)
-            let fadeStart = start + typed + 3 + 0.04 * words
             return time < fadeStart ? 1 : max(0, 1 - (time - fadeStart) / Theme.Duration.slow)
         }
     }
@@ -170,6 +167,9 @@ public final class BuddyModel: ObservableObject {
     public func showError(_ text: String) { set(state: .error, text: CompanionNotice.fit(text)) }
 
     public func say(_ text: String) { bubble = Bubble(text: text, style: .say, start: Self.now) }
+    /// The user's own words were heard. They are not shown back (the pill says
+    /// Thinking); the last thing Freefall said goes, so what comes next is the answer.
+    public func heard() { bubble = nil }
     public func transcript(_ text: String) { bubble = Bubble(text: text, style: .transcript, start: Self.now) }
 
     /// Who answered the confirmation pill; logged with every approval.

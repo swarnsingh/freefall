@@ -706,7 +706,7 @@ public final class ClientSession {
         }
         events.log("push to talk: transcribed with Apple's on-device speech (\(e.message))")
         if saidOnDeviceNotice {
-            overlay?.model.transcript(text)
+            overlay?.model.heard()
         } else {
             saidOnDeviceNotice = true
             overlay?.model.say(SpeechFallback.notice)
@@ -1121,7 +1121,7 @@ public final class ClientSession {
             }
         case EventType.liveTranscript:
             if let t = try? env.payload(LiveTranscript.self) {
-                if t.role == "user" { overlay?.model.transcript(t.text) } else { overlay?.model.say(t.text) }
+                if t.role == "user" { overlay?.model.heard() } else { overlay?.model.say(t.text) }
                 events.liveTranscript(t)
             }
         case EventType.liveActivity:

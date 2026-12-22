@@ -100,6 +100,7 @@ struct ModelPicksNote: View {
         let p = BrainLaunch.provider(named: provider)
         guard !p.scripted, provider != "Local" || picks.providers["ollama"] != nil else { return [] }
         return picks.lines(vendor: p.vendor, providerName: p.name, model: model ?? p.defaultModel)
+            .filter { !$0.contains("not measured yet") }  // says nothing the user can act on
     }
 
     var body: some View {

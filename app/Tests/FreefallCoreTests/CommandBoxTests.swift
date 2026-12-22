@@ -8,6 +8,12 @@ private let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
 private let left = CGRect(x: 0, y: 950, width: 680, height: 32)
 private let right = CGRect(x: 832, y: 950, width: 680, height: 32)
 
+@Test func theBoxStretchesWithinItsLimits() {
+    #expect(CommandBox.width(nil) == CommandBox.defaultWidth && CommandBox.width(.nan) == CommandBox.defaultWidth)
+    #expect(CommandBox.width(500) == 500)
+    #expect(CommandBox.width(10) == CommandBox.widths.lowerBound && CommandBox.width(5000) == CommandBox.widths.upperBound)
+}
+
 @Test func notchIsTheStripBetweenTheTwoTopAreas() {
     #expect(CommandBox.notch(leftArea: left, rightArea: right) == CGRect(x: 680, y: 950, width: 152, height: 32))
     #expect(CommandBox.notch(leftArea: nil, rightArea: nil) == nil)  // no notch

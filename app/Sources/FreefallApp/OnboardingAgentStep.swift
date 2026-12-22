@@ -301,7 +301,7 @@ extension OnboardingView {
                 if isStatic {
                     OBFieldLook(text: state.model, mono: true).frame(width: 220)
                 } else {
-                    ModelPickerWithCustom(provider: state.provider, model: state.model, width: 220) { model in
+                    ModelPickerWithCustom(provider: state.provider, model: state.model, rows: false) { model in
                         state.model = model
                         state.applyBrainSettings()  // as in Settings: a running brain picks it up
                     }

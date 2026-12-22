@@ -267,3 +267,20 @@ The installed app, typed requests only, Live off. One run per case unless stated
 - Not fixed: about 12 to 19% CPU at idle and about 50% with History and Settings open. A
   sample points to screen capture and the password-field scan of open windows.
 - Not tried: opening an old answer from History, Safari, Drive mode, sign-in pages.
+
+# Answers, windows and multi-step web requests, 22 Dec 2026
+
+- A question always ends with its answer as text on screen. With no picture of the screen
+  (permissions off) a question is answered by a text-only model call that can run nothing;
+  an action says which permissions to turn on. The bubble no longer repeats the user's words.
+- Settings, History, setup and the command box can be resized. Settings and History remember their
+  frame, the command box its width (340 to 720).
+- Settings > Models: model first, plain model names, the custom ID field only after "Other...",
+  the connection in its own group. General no longer repeats Safety and Connection.
+- A request made of web pages to open ("search Google for A, then open another tab and search
+  for B") runs without a model. Each address goes through the gate and must show in the browser
+  before the next is sent; a page that does not show ends the task as not done. Steps that need
+  reading or choosing go to the planner after the pages.
+- Tests: full Python suite in six parts, all exit 0, and the slow gate test on its own; Swift
+  suites pass. Pages were checked as rendered pictures with sample data, light and dark.
+  Not yet checked in the installed app when this was written.

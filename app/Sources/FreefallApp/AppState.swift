@@ -214,6 +214,8 @@ final class AppState: ObservableObject {
         }
     }
     /// The new bar (docs/mockups/new-bar.html) instead of the popover's main view. Off until chosen.
+    /// The command box's width, as the user last stretched it.
+    @Published var boxWidth: CGFloat = CommandBox.defaultWidth { didSet { defaults.set(Double(boxWidth), forKey: "boxWidth") } }
     @Published var newBar: Bool { didSet { defaults.set(newBar, forKey: "newBar") } }
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
@@ -551,6 +553,7 @@ final class AppState: ObservableObject {
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
         countdown = min(10, max(1, storedCountdown))
         newBar = d.bool(forKey: "newBar")
+        boxWidth = CommandBox.width(d.object(forKey: "boxWidth") as? Double)
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
         speed = d.object(forKey: "speed") as? Double ?? 0.5
