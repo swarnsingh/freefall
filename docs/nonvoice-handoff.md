@@ -284,3 +284,9 @@ The installed app, typed requests only, Live off. One run per case unless stated
 - Tests: full Python suite in six parts, all exit 0, and the slow gate test on its own; Swift
   suites pass. Pages were checked as rendered pictures with sample data, light and dark.
   Not yet checked in the installed app when this was written.
+- Installing: `FREEFALL_SIGNING=stable sh app/scripts/bundle.sh && sh app/scripts/install.sh`. The script
+  leaves one Freefall on the Mac: old copies are zipped, trashed and taken off macOS's app list. Same
+  signing keeps the permissions; a different signer clears the stale grants so macOS asks once.
+- Typed plain questions are answered with the permissions off; anything to be done stays blocked.
+- Live, 22 Dec: three searches in one request opened in the right tabs in 1.9 s; a question was
+  answered in about 5 s with permissions on. Permissions-off answers are covered by tests only.
