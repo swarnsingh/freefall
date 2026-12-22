@@ -119,8 +119,15 @@ final class PageReader {
         return wholeScreen ? defaultBrowser() : nil
     }
 
+    /// The name to send with a page that is not from the app being worked in.
+    static func otherApp(_ name: String?, pid: pid_t, worked: pid_t?) -> String? {
+        guard let worked, worked != pid else { return nil }
+        return name ?? "browser"
+    }
+
     func read(_ app: NSRunningApplication?, orDefaultBrowser wholeScreen: Bool = false) -> BrowserPageInfo? {
-        guard let app = Self.source(app, isBrowser: isBrowser, wholeScreen: wholeScreen, defaultBrowser: Self.defaultBrowser)
+        let worked = app
+        guard let app = Self.source(worked, isBrowser: isBrowser, wholeScreen: wholeScreen, defaultBrowser: Self.defaultBrowser)
         else { return nil }
         let root = AXNode.application(pid: app.processIdentifier)
         guard let window = root.node(kAXFocusedWindowAttribute) ?? root.node(kAXMainWindowAttribute) ?? root.windows.first else { return nil }
@@ -129,6 +136,7 @@ final class PageReader {
         let a = area.attributes(["AXURL", kAXTitleAttribute, kAXDescriptionAttribute])
         let title = [kAXTitleAttribute, kAXDescriptionAttribute].compactMap { a.string($0) }.first { !$0.isEmpty }
         return BrowserPageInfo(window: windows.number(window), doc: docs.number(area), url: Self.address(a),
-                               title: title ?? window.title, tabs: found.tabs, tab: found.tab)
+                               title: title ?? window.title, tabs: found.tabs, tab: found.tab,
+                               app: Self.otherApp(app.localizedName, pid: app.processIdentifier, worked: worked?.processIdentifier))
     }
 }

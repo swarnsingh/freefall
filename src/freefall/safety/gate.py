@@ -2273,7 +2273,9 @@ class SafetyGate:
             hit = inject.scan(table, next(iter(focus), None))
             if hit is not None:
                 action = "deny" if hit.near or not self.confirmations else "confirm"
-                return Verdict(action, inject.reason(hit))
+                # A permission button stays blocked: the text must not turn
+                # that block into a question the user could say yes to.
+                return self.apply_critical(cmd, Verdict(action, inject.reason(hit)), targets, under, app, table)
         editor_multiline = (
             v is not None and v.reason == MULTILINE_REASON and cmd.verb in TEXT_VERBS and self.platform == "macos"
             and bool(focus) and all(editor_text_area(el, app) for el in focus)
@@ -2339,6 +2341,15 @@ class SafetyGate:
         v = self.apply_critical(cmd, v or Verdict("allow"), targets, under, app, table)
         v.editor_multiline = editor_multiline and v.action == "allow"
         return v
+
+    def judge_targets(
+        self, cmd: Command, v: Verdict, targets: Sequence[dict], app: str | None, table: ElementTable | None
+    ) -> Verdict:
+        """`v` once more, now that what the line lands on is known: its name
+        can only make it stricter."""
+        if v.action == "allow" and (why := self.floor(cmd, "", targets)):
+            v = Verdict("confirm", why, v.risk, v.decision_ms, v.backend)
+        return self.apply_critical(cmd, v, targets, "", app, table)
 
     def apply_critical(
         self,

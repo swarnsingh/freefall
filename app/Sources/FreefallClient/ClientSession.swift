@@ -825,6 +825,10 @@ public final class ClientSession {
         let bound = config.isPrivate ? capturer?.bound : nil
         let mapping = latest
         let t0 = Date()
+        if let at = q.point {
+            answerPoint(q, at, mapping: mapping)
+            return
+        }
         axWork.async { [weak self] in
             let app = AXSearch.app(target: target, bound: bound)
             let (name, els) = AXSearch.elements(of: app, mapping: mapping)
@@ -833,6 +837,29 @@ public final class ClientSession {
                 guard let self else { return }
                 self.send(EventType.axResult, AXResult(queryID: q.query_id, app: name, elements: els, windows: wins,
                                                           frame: mapping.map { [$0.shotW, $0.shotH] }))
+                self.events.axQuery(q, els.count, Date().timeIntervalSince(t0) * 1000)
+            }
+        }
+    }
+
+    /// What a click at `at` would hit, in the app it would land in.
+    private func answerPoint(_ q: AXQuery, _ at: [Int], mapping: Mapping?) {
+        let t0 = Date(), executor = executor
+        axWork.async { [weak self] in
+            var hit: (AXSearch.Hit, AXElementInfo?) = (.unknown, nil), name: String?
+            if at.count == 2, let m = mapping {
+                let g = m.toGlobal(Double(at[0]), Double(at[1]))
+                let p = CGPoint(x: g.x, y: g.y)
+                if let pid = executor.targetPID(at: p, waitForLaunch: false) {
+                    hit = AXSearch.hit(at: p, pid: pid, mapping: m)
+                    name = NSRunningApplication(processIdentifier: pid)?.localizedName
+                }
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let els = hit.1.map { [$0] } ?? []
+                self.send(EventType.axResult, AXResult(queryID: q.query_id, app: name, elements: els,
+                                                          frame: mapping.map { [$0.shotW, $0.shotH] }, at: hit.0.rawValue))
                 self.events.axQuery(q, els.count, Date().timeIntervalSince(t0) * 1000)
             }
         }

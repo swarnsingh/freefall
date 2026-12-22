@@ -278,6 +278,8 @@ public struct LiveActivity: Codable, Equatable, Sendable {
 public struct AXQuery: Codable, Equatable, Sendable {
     public var query_id: String
     public var app: String?
+    /// [x, y] in frame pixels: answer only what a click there would hit.
+    public var point: [Int]?
 }
 
 /// One actionable element, frame in screenshot pixels of the latest frame.
@@ -334,7 +336,11 @@ public struct AXResult: Codable, Equatable, Sendable {
     public var windows: [[Int]]?
     /// [width, height] of the frame these pixel coordinates belong to.
     public var frame: [Int]?
-    public init(queryID: String, app: String?, elements: [AXElementInfo], windows: [[Int]]? = nil, frame: [Int]? = nil) {
+    /// For a `point` query (`AXSearch.Hit`): "element" (the one listed),
+    /// "plain" (nothing to press there) or "unknown" (it could not be read).
+    public var at: String?
+    public init(queryID: String, app: String?, elements: [AXElementInfo], windows: [[Int]]? = nil, frame: [Int]? = nil, at: String? = nil) {
+        self.at = at
         query_id = queryID
         self.app = app
         self.elements = elements
@@ -354,8 +360,13 @@ public struct BrowserPageInfo: Codable, Equatable, Sendable {
     public var title: String?
     public var tabs: Int?  // tabs in the window, when the browser lists them
     public var tab: Int?  // the selected one, from 1
+    /// The browser's name when the table was read from ANOTHER app (whole
+    /// screen: a browser behind the app being worked in); nil when it is that app.
+    public var app: String?
 
-    public init(window: Int, doc: Int, url: String? = nil, title: String? = nil, tabs: Int? = nil, tab: Int? = nil) {
+    public init(window: Int, doc: Int, url: String? = nil, title: String? = nil, tabs: Int? = nil, tab: Int? = nil,
+                app: String? = nil) {
+        self.app = app.flatMap { $0.isEmpty ? nil : String($0.prefix(80)) }
         self.window = window
         self.doc = doc
         self.url = url.flatMap { $0.isEmpty || $0.count > Self.maxURL ? nil : $0 }
@@ -824,7 +835,7 @@ public enum Freefall {
     /// listen-only tap can tell agent input from user input. Same as the Python core.
     public static let eventTag: Int64 = 0x05C7_D1FE
     public static let defaultBrainURL = "ws://127.0.0.1:8765/v1/session"
-    public static let capabilities = ["ax.query", "ax.elements", "live", "voice.out", "confirm.bind"]
+    public static let capabilities = ["ax.query", "ax.elements", "live", "voice.out", "confirm.bind", "ax.point"]
     /// Instant commands that need no model or key (src/freefall/instant.py).
     public static let instantExamples = ["scroll down", "next tab", "zoom in", "open Safari", "again"]
 }

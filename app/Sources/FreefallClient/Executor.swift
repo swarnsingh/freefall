@@ -178,6 +178,18 @@ public final class Executor {
         return (Double(p.x), Double(p.y))
     }
 
+    /// Whole screen, Drive: the app whose window a click at this point needs
+    /// brought forward first (`Apps.behind`). Never set with a fake poster.
+    var behindClick: (CGPoint) -> pid_t? = { _ in nil }
+    /// Raise the window at the point and make its app the front one.
+    var raise: (pid_t, CGPoint) -> Void = { pid, p in
+        let app = AXNode.application(pid: pid)
+        var node = app.elementOrDeepest(at: p)
+        for _ in 0..<40 where node != nil && node?.role != "AXWindow" { node = node?.parent }
+        node?.perform(kAXRaiseAction)
+        app.set(kAXFrontmostAttribute, kCFBooleanTrue)
+    }
+
     /// The frontmost app's pid: where drive-mode key events land.
     public var frontmostPID: () -> pid_t? = { Apps.frontmost?.processIdentifier }
     /// Private mode: the process instance capture is bound to (the app the
@@ -260,6 +272,11 @@ public final class Executor {
         // Dry-run and Guide never get a poster that can reach the OS.
         self.poster = poster ?? (mode == .dryRun || mode == .guide ? RecordingPoster() : CGEventPoster())
         self.clock = clock
+        // Only an executor that posts real clicks moves real windows.
+        if mode == .drive, poster == nil { behindClick = { [unowned self] p in
+            guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+            return Apps.behind(info, at: p, front: self.frontmostPID(), own: self.ownPID, clickThrough: OwnWindows.snapshot().clickThrough)
+        } }
     }
 
     public var inputBackend: String {
@@ -446,6 +463,19 @@ public final class Executor {
             // (screenshots) never get them. Clicks stay HID events.
             var keyGuard: (() -> Bool)?
             var keysTo: PostTarget?
+            // The first click on a window that is behind only brings it
+            // forward: do that first, or the click is lost and looks done.
+            // The yes, Stop and the user's own input are checked after this.
+            if targetApp == nil, check?.isCurrent() != false,
+               let down = planned.first(where: { $0.kind == .mouseDown }), let x = down.x, let y = down.y,
+               let pid = behindClick(CGPoint(x: x, y: y)) {
+                raise(pid, CGPoint(x: x, y: y))
+                if waitFrontmost(pid) { usleep(80_000) }
+                if behindClick(CGPoint(x: x, y: y)) != nil {
+                    return ExecOutcome(ok: false, error: "off_target_window: the window there could not be brought forward, so nothing was clicked",
+                                       via: "none", planned: planned, cursor: cursor)
+                }
+            }
             if targetApp != nil, restrictClicksToTarget {
                 if planned.contains(where: { $0.kind == .keyDown || $0.kind == .unicode }) {
                     guard let target = keyTarget() else {

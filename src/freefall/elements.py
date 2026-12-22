@@ -106,6 +106,10 @@ class BrowserPage:
     title: str = ""
     tabs: int | None = None  # tabs in that window, None when the browser does not say
     tab: int | None = None  # the selected one, from 1
+    # The browser's name when the page is NOT from the app the table was read
+    # from (whole screen: another app is being worked in). "" when it is.
+    # Never part of "is this the same page".
+    app: str = field(default="", compare=False)
 
 
 def parse_page(data: Any) -> BrowserPage | None:
@@ -121,7 +125,8 @@ def parse_page(data: Any) -> BrowserPage | None:
     tabs, tab = _int(data.get("tabs")), _int(data.get("tab"))
     tabs = tabs if tabs is not None and tabs > 0 else None
     tab = tab if tab is not None and tabs is not None and 1 <= tab <= tabs else None
-    return BrowserPage(ids[0], ids[1], url, _clean_text(data.get("title")) or "", tabs, tab)
+    app = (_clean_text(data.get("app")) or "")[:80]
+    return BrowserPage(ids[0], ids[1], url, _clean_text(data.get("title")) or "", tabs, tab, app)
 
 
 @dataclass

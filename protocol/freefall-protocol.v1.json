@@ -23,7 +23,7 @@
   },
   "x-modes": ["dry-run", "background", "drive", "guide"],
   "x-default-mode": "dry-run",
-  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "confirm.bind", "draw", "draw.visible", "routines"],
+  "x-capabilities": ["ax.query", "ax.elements", "live", "voice.out", "confirm.bind", "ax.point", "draw", "draw.visible", "routines"],
   "x-client-errors": ["stale_target", "no_frame_mapping", "no_target_app", "off_target_window", "off_target_element", "element_disabled", "background_focus", "bad_command", "draw_limit", "draw_secure_field", "draw_paused"],
   "x-observed-via": ["ax-press", "ax-focus", "ax-insert", "ax-value", "ax-confirm", "pid-events", "hid-events", "dry-run", "noop", "overlay"],
   "x-draw": {
@@ -387,7 +387,8 @@
         "app": {"type": ["string", "null"]},
         "elements": {"type": "array", "items": {"$ref": "#/$defs/AXElement"}},
         "windows": {"type": "array", "items": {"$ref": "#/$defs/Rect"}},
-        "frame": {"$ref": "#/$defs/Size"}
+        "frame": {"$ref": "#/$defs/Size"},
+        "at": {"enum": ["element", "plain", "unknown"], "description": "Answer to a query with point: element (the one listed), plain (nothing to press there) or unknown (the app did not say; the brain then asks the user before clicking)."}
       },
       "examples": [{"query_id": "ax_1", "app": "FixtureApp", "elements": [{"role": "button", "title": "Search", "x": 700, "y": 130, "w": 68, "h": 28}], "frame": [1280, 800]}]
     },
@@ -418,7 +419,8 @@
         "url": {"type": "string", "maxLength": 2048, "description": "Its full address; left out rather than cut when longer."},
         "title": {"type": "string", "maxLength": 200},
         "tabs": {"type": "integer", "minimum": 1, "description": "Tabs in that window, when the browser lists them."},
-        "tab": {"type": "integer", "minimum": 1, "description": "The selected tab, from 1."}
+        "tab": {"type": "integer", "minimum": 1, "description": "The selected tab, from 1."},
+        "app": {"type": "string", "maxLength": 80, "description": "The browser's name when the table was read from another app (whole screen: a browser behind the app being worked in). Absent when it is that app."}
       },
       "examples": [{"window": 1, "doc": 4, "url": "https://example.com/", "title": "Example", "tabs": 3, "tab": 3}]
     },
@@ -592,7 +594,7 @@
       "x-events": ["ax.query"], "x-direction": "brain-to-client", "x-swift": "AXQuery",
       "description": "Only sent to clients whose session.create capabilities include ax.query. The answer holds only the bound target app's elements, or the frontmost app's in a session without a target.",
       "type": "object", "required": ["query_id"], "additionalProperties": false,
-      "properties": {"query_id": {"type": "string"}, "app": {"type": ["string", "null"]}},
+      "properties": {"query_id": {"type": "string"}, "app": {"type": ["string", "null"]}, "point": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2, "description": "Only to clients with capability ax.point: [x, y] in frame pixels. The answer is what a click there would hit."}},
       "examples": [{"query_id": "ax_1"}]
     }
   }

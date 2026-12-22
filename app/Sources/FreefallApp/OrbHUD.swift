@@ -95,7 +95,10 @@ final class OrbModel: ObservableObject {
             close()
             return
         }
-        state.ask(text)
+        guard state.ask(text) else {
+            hint = "Not sent. Fix the problem shown, then press Return again."
+            return  // the words stay
+        }
         if state.draft == text { state.draft = "" }
         draft = ""
         close()

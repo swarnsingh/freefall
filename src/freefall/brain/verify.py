@@ -155,7 +155,8 @@ def check(
         if was <= 0 or now < 0:
             return UNKNOWN
         if now < was:
-            return OK
+            # A read that was cut short may just not have reached it.
+            return UNKNOWN if _incomplete(after) else OK
         return MISMATCH  # still there, which a cut-short table can still prove
     if kind == "focused_value_contains" and isinstance(arg, str) and arg.startswith("slot:"):
         text = (slots or {}).get(arg[5:])

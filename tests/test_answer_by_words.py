@@ -118,3 +118,21 @@ def test_silence_is_no():
         return await Session.request(st, "k", "confirm.request", 0.05, summary="x")
 
     assert asyncio.run(go()) is None  # dispatch treats None as no (see dispatch.py: `approved is None`)
+
+
+def test_a_place_after_which_one_counts_among_the_buttons_just_named():
+    names = ["Cancel", "Save to iCloud", "Save to Mac"]
+    for text, want in (("the first one", "Save to iCloud"), ("second", "Save to Mac"), ("last", "Save to Mac"), ("cancel", "Cancel")):
+        st, _, answered = _stub(names=names)
+        st.voice_choice = (names, 0.0, "TextEdit")
+        assert run(st, "save") is True and answered == []
+        assert run(st, text) is True and answered == [want]
+
+
+def test_the_named_buttons_are_forgotten_with_their_question():
+    names = ["Cancel", "Save to iCloud", "Save to Mac"]
+    st, _, answered = _stub(names=names)
+    st.voice_choice = (names, 0.0, "TextEdit")
+    run(st, "save")
+    st.voice_choice = (list(names), 1.0, "TextEdit")  # the app asked again
+    assert run(st, "the first one") is True and answered == ["Cancel"]

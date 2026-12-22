@@ -16,6 +16,7 @@ Every answer is conservative: what cannot be read is "unknown", not success.
 from __future__ import annotations
 
 import re
+import unicodedata
 from urllib.parse import parse_qsl, unquote, unquote_plus, urlsplit
 
 from ..elements import BrowserPage, ElementTable, element_name
@@ -23,6 +24,9 @@ from ..elements import BrowserPage, ElementTable, element_name
 # The client cuts an element's value here (Swift AXSearch.collect); an address
 # this long may be cut, so it proves nothing.
 VALUE_CUT = 120
+# The request itself names the web, so a browser must show the result whatever
+# app is being worked in.
+_WEB = re.compile(r"\b(?:google|bing|duckduckgo|the\s+web|the\s+internet|online|browser|chrome|safari|firefox)\b", re.I)
 _BLANK = re.compile(r"^(?:about:|chrome://new-?tab|chrome-search:|edge://newtab|brave://newtab|favorites:|$)", re.I)
 
 # The browser's own "This site can't be reached" page (seen live in Chrome).
@@ -174,6 +178,10 @@ def claim_problem(request: str, before: BrowserPage | None, table: ElementTable 
         return None
     wants_tab = bool(_NEW_TAB.search(request))
     wants_search = bool(_SEARCH.search(request)) and not _IN_PLACE.search(request)
+    if now.app and not _WEB.search(request):
+        # Another app is being worked in and this page is a browser's behind
+        # it: "search for milk" in Notes says nothing about that page.
+        wants_search = False
     if not (wants_tab or wants_search):
         return None
     if before is not None:
@@ -215,7 +223,7 @@ _ONE_SEARCH = re.compile(
     r"(?P<tab>(?:open|in)\s+(?:a|another)\s+new\s+tab\s*(?:,\s*(?:and\s+)?|and\s+)?)?"
     r"(?:search\s+(?:(?:on\s+)?(?P<engine>google|bing|duckduckgo|the\s+web|the\s+internet|online)\s+)?for"
     r"|(?P<verb>google))\s+(?P<query>.+?)"
-    r"(?:[\s,]+(?:instead|please|now|in\s+(?:google\s+)?chrome))*\W*$",
+    r"(?:[\s,]+(?:instead|please|now|in\s+(?:google\s+)?chrome))*[\s\"'\u201c\u201d\u2018\u2019.?!,]*$",
     re.I | re.S,
 )
 _MORE_STEPS = re.compile(
@@ -223,6 +231,7 @@ _MORE_STEPS = re.compile(
     r"send|save|copy|write|using|via|page|results?|tab|window|(?:in|on)\s+(?:my|the|this|that|your))\b",
     re.I,
 )
+_AROUND = " \t\n\"'\u201c\u201d\u2018\u2019"
 _ENGINES = {"google": "/search", "bing": "/search", "duckduckgo": "/"}
 _ENGINE_HOST = re.compile(r"^(?:google\.(?:com|co\.[a-z]{2}|[a-z]{2})|bing\.com|duckduckgo\.com)$")
 
@@ -232,13 +241,21 @@ def _sequence(text: str) -> list[str]:
     return re.findall(r"[^\W_]+", text.casefold())
 
 
+def _query(text: str) -> str:
+    """The query as a search engine is asked it. Its signs count ("AT&T" is
+    not "AT T", "C++" is not "C"); case, spacing, quotes around it and the
+    full stop or question mark that ends the sentence do not."""
+    text = " ".join(unicodedata.normalize("NFKC", text).replace("\u2019", "'").casefold().split())
+    return text.strip(_AROUND).rstrip(".?!, ").strip(_AROUND)
+
+
 def one_search(request: str) -> tuple[str, str, bool] | None:
     """(query, engine or "", wants a new tab) when `request` is one search."""
     m = _ONE_SEARCH.match(request)
     if m is None or _MORE_STEPS.search(m["query"]) or not _sequence(m["query"]):
         return None
     engine = "google" if m["verb"] else (m["engine"] or "").casefold()
-    return m["query"].strip(" \t\"'"), engine if engine in _ENGINES else "", bool(m["tab"])
+    return m["query"].strip(_AROUND), engine if engine in _ENGINES else "", bool(m["tab"])
 
 
 def search_proof(
@@ -267,7 +284,7 @@ def search_proof(
     asked = [v for k, v in got[3] if k == "q"]
     if (engine and name != engine) or got[2] != _ENGINES[name] or len(asked) != 1:
         return False
-    if _sequence(asked[0]) != _sequence(query):
+    if _query(asked[0]) != _query(query):
         return False
     if wants_tab and page.window == before.window and not (
         page.tabs is not None and before.tabs is not None and page.tabs > before.tabs

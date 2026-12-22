@@ -132,3 +132,17 @@ func theseArePlainQuestions(text: String) { #expect(InputReadiness.isPlainQuesti
 @Test(arguments: ["Can you close the current tab of Google Chrome?", "could you please open Notes", "open the Downloads folder",
                   "will you send it?", "tell Sam I am late", "search Google for hotels?", "please scroll down", "", "hey"])
 func theseAreNot(text: String) { #expect(!InputReadiness.isPlainQuestion(text)) }
+
+/// The orb's bar: a request that is refused for a missing permission keeps
+/// its words, so Return can be pressed again once that is fixed.
+@MainActor @Test func theBarKeepsItsWordsWhenTheRequestIsRefused() {
+    let (s, _) = readinessState(.init(screenRecording: false, accessibility: true, microphone: .allowed))
+    let bar = OrbModel(state: s)
+    bar.open()
+    bar.draft = "scroll down"
+    bar.submit()
+    #expect(bar.draft == "scroll down" && bar.barOpen && bar.hint != nil)
+    s.session?.noteScreenFrame()
+    bar.submit()
+    #expect(bar.draft.isEmpty && !bar.barOpen)
+}

@@ -276,6 +276,45 @@ public enum Apps {
 
     public static var frontmost: NSRunningApplication? { NSWorkspace.shared.frontmostApplication }
 
+    /// The app of the front ordinary window that is not `own`'s.
+    static func topWindowPID(excluding own: pid_t) -> pid_t? {
+        guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        return topWindowPID(info, excluding: own)
+    }
+
+    static func topWindowPID(_ info: [[String: Any]], excluding own: pid_t) -> pid_t? {
+        for w in info {
+            guard (w[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, pid != own,
+                  (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 > 0,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat], b["Width"] ?? 0 > 60, b["Height"] ?? 0 > 60 else { continue }
+            return pid
+        }
+        return nil
+    }
+
+    /// The app to bring forward before a click at `p`: the owner of the
+    /// ordinary window there when another app is in front or one of Freefall's
+    /// own windows covers it (the first click on a window behind only brings
+    /// it forward). nil when the click already lands, or when a menu, the Dock
+    /// or another panel is on top there.
+    static func behind(_ info: [[String: Any]], at p: CGPoint, front: pid_t?, own: pid_t, clickThrough: Set<Int>) -> pid_t? {
+        var covered = false
+        for w in info {
+            guard let b = w[kCGWindowBounds as String] as? [String: CGFloat],
+                  CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0).contains(p),
+                  (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 > 0,
+                  let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value else { continue }
+            let layer = (w[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
+            if pid == own {
+                if layer == 0, !clickThrough.contains((w[kCGWindowNumber as String] as? NSNumber)?.intValue ?? 0) { covered = true }
+                continue
+            }
+            return layer == 0 && (covered || pid != front) ? pid : nil
+        }
+        return nil
+    }
+
     /// The app that owns the on-screen window under a global point.
     public static func pidAt(_ p: CGPoint, excluding: Set<pid_t> = []) -> pid_t? {
         guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {

@@ -2,7 +2,7 @@
 
 from freefall.brain import verify
 from freefall.brain.loop import Brain
-from freefall.commands import Command
+from freefall.commands import Command, command_element
 from freefall.elements import ElementTable
 
 
@@ -22,8 +22,8 @@ class Stub:
     _verify_last_step = Brain._verify_last_step
 
     def __init__(self, cmd, before, after):
-        self._last_mutating_cmd, self._table_at_dispatch, self.table = cmd, before, after
-        self._verified_cmd = None
+        self._step_to_verify = (cmd, before, command_element(cmd)) if cmd else None
+        self._unseen, self.table = False, after
         self.feedback, self.logged = [], []
 
     def _log(self, kind, **kw):
@@ -45,7 +45,7 @@ def test_unverified_critical_step_notes_attempted_result_unknown():
     b._verify_last_step()
     assert b.logged[0][1]["status"] == verify.UNKNOWN
     assert len(b.feedback) == 1 and "attempted, result unknown" in b.feedback[0]
-    assert "do not repeat it blindly" in b.feedback[0]
+    assert "do not repeat it blindly" in b.feedback[0] and b._unseen
 
 
 def test_ordinary_unchanged_step_adds_no_note():

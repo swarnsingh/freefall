@@ -47,7 +47,7 @@ from ..commands import (
 )
 from ..decide import base as dq
 from ..decide.base import Decider
-from ..elements import BrowserPage
+from ..elements import BrowserPage, ElementTable
 from ..instant import is_browser
 from ..open_links import SCHEME
 from ..providers.base import ClaudePlanLimit, Message, Provider, ProviderError, blip_delay, is_plan_limit, next_step, unreadable_reply
@@ -100,6 +100,19 @@ _QUESTION = re.compile(
     r"were|do|does|did|can|could|will|would|should|has|have|tell\s+me|explain)\b",
     re.I,
 )
+
+
+# What a point lookup names besides controls: on a web page plain text or a
+# picture is often the button itself, so it is judged as a link is.
+PRESSES = frozenset({"click", "double", "el_press", "press"})
+_PLAIN_ROLES = frozenset({"AXStaticText", "AXImage", "AXGroup", "AXCell", "AXRow"})
+
+
+def is_critical(el: dict | None) -> bool:
+    """The safety policy asks before pressing this element."""
+    return el is not None and critical.classify(
+        str(el.get("role") or ""), element_names(el), element_dialog(el), secure="secure" in str(el.get("role")).lower()
+    ) is not None
 
 
 def is_question(text: str) -> bool:
@@ -591,7 +604,6 @@ class Brain:
         # None = no tables here, coordinates only.
         self.elements = elements
         self.table = None  # the table shown to the model this turn
-        self._verified_cmd = None  # the last line brain/verify.py checked
         # Where the pointer and keyboard focus will be once the lines assessed
         # so far have run (safety gate targets, `_plan`), and where the
         # held mouse button went down.
@@ -647,6 +659,11 @@ class Brain:
         self._last_dispatch_client_t: float | None = None  # the client's own clock (ack `at`)
         self._last_posted_client_t: float | None = None  # same, for _last_mutating_cmd only
         self._last_mutating_cmd: Command | None = None
+        # The last acknowledged line, the table it was sent on and the element
+        # it hit, kept until brain/verify.py has checked it. _settle() is done
+        # with _last_mutating_cmd before a newer table can be read.
+        self._point_hit: tuple[Command, dict | None] | None = None  # the last _check_point answer
+        self._step_to_verify: tuple[Command, ElementTable | None, dict | None] | None = None
         self._changes_at_mutation: int | None = None  # the ring's change count before that command
         self._seq_at_mutation: int | None = None  # the ring's newest frame seq before that command
         self._watchers: list[asyncio.Task] = []  # app-response clocks, outlive their turn
@@ -1042,6 +1059,34 @@ class Brain:
             if el["x"] <= x < el["x"] + el["w"] and el["y"] <= y < el["y"] + el["h"]
         ]
         return min(hits, key=lambda h: (h[0], h[1]))[2] if hits else None
+
+    async def element_at(self, x: int, y: int, frame: Frame) -> tuple[str, dict | None] | None:
+        """What the client says a click at this point would hit now:
+        ("element", it), ("plain", None) or ("unknown", None). None when this
+        client cannot say (no such lookup)."""
+        return None
+
+    async def _check_point(self, cmd: Command, v: Verdict, plan: dict | None, frame: Frame) -> Verdict:
+        """A click by coordinates carries no name, and the element table may
+        lack it (cut short, another app's window, no table yet). Ask the client
+        what is there just before the click and apply the same rules as to a
+        named button; ask the user when nobody can say."""
+        if cmd.verb not in ("click", "double") or "x" not in cmd.args or v.action == "deny" or self.cfg.dry_run:
+            return v
+        found = await self.element_at(cmd.args["x"], cmd.args["y"], frame)
+        if found is None:
+            return v
+        kind, el = found
+        if el is not None and el.get("role") in _PLAIN_ROLES:
+            el = {**el, "role": "AXLink"}
+        self._point_hit = (cmd, el)
+        known = self._hit(cmd.args["x"], cmd.args["y"])
+        if el is None:
+            if kind == "plain" or known is not None or v.action == "confirm":
+                return v
+            return Verdict("confirm", "what is under this point could not be read", v.risk, v.decision_ms, v.backend)
+        plan = plan or {}
+        return self.gate.judge_targets(cmd, v, [el], plan.get("app"), plan.get("table"))
 
     def _names(self, cmd: Command) -> str:
         """` [button "4"]` for a `#N` line: the planner reads what it really
@@ -1609,6 +1654,7 @@ class Brain:
                 if fresh:
                     context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
                     checked = await self.gate.assess(cmd, frame, context, **{**(plan or {}), "app": fresh})
+            checked = await self._check_point(cmd, checked, plan, frame)
             verdict = await self._finalize(cmd, checked)
         timing.extra["verdict"] = verdict.action
         if verdict.fast:
@@ -1650,6 +1696,9 @@ class Brain:
         refocus_error = refocus_error or await self._still_in_front(cmd)
         changes0 = getattr(self.ring, "changes", None)  # counted, not timed: see _settle
         seq0 = getattr(self.ring, "seq", None)
+        # Taken before the line goes out: a fast app's next table can arrive
+        # before its acknowledgement, and would then look like the old one.
+        table0 = getattr(self.elements, "latest", None)
         if refocus_error:
             res = ExecResult(cmd, error=refocus_error)
         else:
@@ -1709,6 +1758,9 @@ class Brain:
             if res.error is None:
                 self._ever_mutated = True
                 self._last_mutating_cmd, self._changes_at_mutation = cmd, changes0
+                hit = self._point_hit[1] if self._point_hit is not None and self._point_hit[0] is cmd else None
+                hit = hit or self._hit(cmd.args["x"], cmd.args["y"]) if cmd.verb in ("click", "double") and "x" in cmd.args else None
+                self._step_to_verify = (cmd, table0, command_element(cmd) or hit)
                 self._approved_cmd = cmd if verdict.approved else None
                 self._seq_at_mutation = seq0
                 self._last_posted_client_t = res.posted_client_t
@@ -2068,28 +2120,54 @@ class Brain:
         )
         return 1, False
 
-    def _verify_last_step(self) -> None:
+    def _verify_last_step(self, after: ElementTable | None = None) -> None:
         """Check the last acknowledged mutating line against the table now
         (brain/verify.py): log `verify`, and when a critical step shows no
         visible result tell the planner it was attempted, not that it failed,
         so it reads the screen before doing it again."""
-        cmd = self._last_mutating_cmd
-        before, after = getattr(self, "_table_at_dispatch", None), self.table
-        if cmd is None or before is None or after is None or before is after or cmd is self._verified_cmd:
+        step, after = self._step_to_verify, after or self.table
+        if step is None:
             return
-        self._verified_cmd = cmd
-        acted = command_element(cmd)
+        cmd, before, acted = step
+        if before is None or after is None or before is after:
+            return
+        self._step_to_verify = None
         status, expect = verify.step_result(before, after, acted)
         self._log("verify", status=status, line=cmd.raw, expect=next(iter(expect)))
-        if status == verify.OK or acted is None:
+        if status == verify.OK or not is_critical(acted):
             return
-        if critical.classify(
-            str(acted.get("role") or ""), element_names(acted), element_dialog(acted), secure="secure" in str(acted.get("role")).lower()
-        ):
-            self.feedback.append(
-                f"{cmd.as_written} was sent but nothing on screen shows its result (attempted, result unknown). "
-                "Read the screen before doing it again; do not repeat it blindly."
-            )
+        if cmd.verb in PRESSES:  # what was typed may never show (a password field)
+            self._unseen = True  # a done after it is not taken as done
+        self.feedback.append(
+            f"{cmd.as_written} was sent but nothing on screen shows its result (attempted, result unknown). "
+            "Read the screen before doing it again; do not repeat it blindly."
+        )
+
+    async def _verify_critical_step(self) -> None:
+        """Before a done counts: a critical last step (Send, Update) must show
+        some result in the app. Waits a moment for the app's next table; the
+        same table still holding for a newer frame means nothing changed."""
+        if self.elements is None or self._step_to_verify is None or not is_critical(self._step_to_verify[2]):
+            return
+        cmd, before, acted = self._step_to_verify
+        if before is None or cmd.verb not in PRESSES:
+            return
+        end = time.monotonic() + self.cfg.app_response_timeout_s
+        while True:
+            now = self.elements.latest
+            if now is not None and now is not before and verify.step_result(before, now, acted)[0] == verify.OK:
+                break
+            left = end - time.monotonic()
+            if left <= 0 or self._stopping():
+                break
+            await self.elements.updated(min(left, 0.25))
+        now = self.elements.latest
+        if now is before:
+            self._step_to_verify = None
+            self._log("verify", status=verify.UNKNOWN, line=cmd.raw, expect="none")
+            self._unseen = True
+        else:
+            self._verify_last_step(now)
 
     async def _turn(self, turn: int) -> tuple[int, bool]:
         """Run one planner turn. Returns (#commands, stopped_early)."""
@@ -2855,7 +2933,10 @@ class Brain:
         if search is None:
             return False
         app = self.notes_app()
-        return bool(search[1] or search[2] or not app or self._page_before is not None or is_browser(app))
+        # A page read from a browser behind the app being worked in is no sign
+        # that the search belongs to the web.
+        on_page = self._page_before is not None and not self._page_before.app
+        return bool(search[1] or search[2] or not app or on_page or is_browser(app))
 
     async def _search_proved(self) -> str | None:
         """After a turn that acted: a summary when the task is one search and
@@ -3278,6 +3359,8 @@ class Brain:
                     result.status, result.summary = "unverified", summary
                     result.error = "I could not confirm that the browser shows new results for this search"
                     break
+                if not self.cfg.dry_run and not self.cfg.guide:
+                    await self._verify_critical_step()
                 if self._unseen and not self.cfg.dry_run and not self.cfg.guide:
                     if self._after_repeat(changes0, result):
                         break

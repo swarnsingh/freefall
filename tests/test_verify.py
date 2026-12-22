@@ -89,3 +89,11 @@ def test_none_and_malformed_expectations_are_unknown():
     for bad in (None, {}, {"none": True}, {"appears": "x"}, {"appears": {"label": "x"}}, {"a": 1, "b": 2}, "x"):
         assert check(bad, t, t) == UNKNOWN
     assert check({"appears": {"role": "AXButton"}}, t, None) == UNKNOWN
+
+
+def test_a_control_missing_from_a_cut_short_read_has_not_disappeared():
+    send = {"role": "AXButton", "title": "Send"}
+    gone = {"disappears": {"role": "AXButton", "label": "Send"}}
+    assert check(gone, table(send), table()) == OK
+    assert check(gone, table(send), table(truncated=True)) == UNKNOWN
+    assert check(gone, table(send), table(scan="node_budget")) == UNKNOWN

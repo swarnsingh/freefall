@@ -76,6 +76,8 @@ def target(cmd, frame):
     )
 
 
+POINT_CAPABILITY = "ax.point"  # session.create: the client can say what a click at a point would hit
+POINT_S = 0.8  # how long to wait for that; no answer means asking the user
 CLIPBOARD_NOTICE = "I copied a picture to your clipboard. It replaced what you had copied before."
 
 # Windows Drive types one character per SendInput call with a 15 ms pause
@@ -817,6 +819,27 @@ class SessionBrain(Brain):
             f"An exact accessibility label match is centred at {x} {y} on this screenshot. "
             "Use it only if the intended control is visible, enabled and unobstructed."
         )
+
+    async def element_at(self, x, y, frame):
+        """Asked right before the click, so it is about the screen as it is now."""
+        s = self.executor.s
+        if s.local or POINT_CAPABILITY not in s.capabilities:
+            return None
+        key = "ax_" + uuid.uuid4().hex
+        reply = await s.request(key, "ax.query", POINT_S, query_id=key, point=[x, y])
+        if not isinstance(reply, dict) or reply.get("frame") != [frame.width, frame.height]:
+            return "unknown", None
+        if reply.get("at") == "plain":
+            return "plain", None
+        rows = reply.get("elements")
+        if reply.get("at") != "element" or not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+            return "unknown", None
+        try:
+            table = parse_table(dict(table=key, frame_seq=frame.seq, frame=reply["frame"], elements=[dict(rows[0], n=1)]))
+        except ValueError:
+            return "unknown", None
+        el = table.get(1)
+        return ("element", el) if el is not None else ("unknown", None)
 
     def frontmost_app(self):
         """The client's last report (client.state); None in Private mode when

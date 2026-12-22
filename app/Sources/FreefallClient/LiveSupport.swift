@@ -28,7 +28,30 @@ public enum AXSearch {
         }
         let own = ProcessInfo.processInfo.processIdentifier
         if let f = Apps.frontmost, f.processIdentifier != own { return f }
-        return nil
+        // Freefall's own window is in front (the request was typed there): the
+        // app under it is the one the user means. Without it the brain would
+        // see no controls and could only click by guess.
+        return Apps.topWindowPID(excluding: own).flatMap { NSRunningApplication(processIdentifier: $0) }
+    }
+
+    enum Hit: String { case element, plain, unknown }
+
+    /// What a click at `p` in `pid` would hit: the control there, or the text,
+    /// picture or cell when no control holds it. `unknown` when the app does
+    /// not answer, for a password field and for a control with no name at all.
+    static func hit(at p: CGPoint, pid: pid_t, mapping: Mapping) -> (Hit, AXElementInfo?) {
+        guard let node = AXNode.application(pid: pid).elementOrDeepest(at: p) else { return (.unknown, nil) }
+        var chain = [node]
+        while chain.count < 10, let up = chain.last?.parent, !["AXWindow", "AXSheet", "AXApplication", "AXWebArea"].contains(up.role) { chain.append(up) }
+        let press = chain.first { AXNode.pressRoles.contains($0.role) || AXNode.textRoles.contains($0.role) }
+        guard let target = press ?? chain.first(where: { roles.contains($0.role) }) else { return (.plain, nil) }
+        let around = ElementContext.inheritedDialogText(target)
+        guard var info = collect(roots: [target], mapping: mapping, limit: 1, maxNodes: 1,
+                                 read: { $0.attributes($1) }, children: { $0.children }).first?.1 else {
+            return (press == nil ? .plain : .unknown, nil)
+        }
+        if !around.isEmpty { info.dialog = around }
+        return (.element, info)
     }
 
     /// Password fields (NSSecureTextField reports role AXTextField with

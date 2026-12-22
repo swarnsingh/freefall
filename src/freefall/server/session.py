@@ -574,6 +574,9 @@ class Session:
     # (button names, expiry, app): the app asked a question after a spoken
     # close ("Save changes?"); local Live presses the button the user names.
     voice_choice: tuple[list[str], float, str] | None = None
+    # The buttons "Which one: A or B?" just named, with the question they
+    # belong to: "the second one" then means B, not the app's second button.
+    _choice_asked: tuple[list[str], tuple] | None = None
 
     def open_choice(self) -> list[str]:
         c = self.voice_choice
@@ -711,12 +714,15 @@ class Session:
                 await self.emit("say", text="Sorry, I did not catch that. Yes or no?")
                 return True
         names = self.open_choice()
-        if names and (pick := pick_choice(said, names) or pick_ordinal(said, names)):
+        asked = getattr(self, "_choice_asked", None)
+        places = asked[0] if asked and asked[1] is getattr(self, "voice_choice", None) else names
+        if names and (pick := pick_choice(said, names) or pick_ordinal(said, places)):
             await self.emit("live.transcript", role="user", text=text)
             await self.answer_choice(pick)
             return True
         if names and (fits := ambiguous_choice(said, names)):
             # Two buttons fit: press neither, ask which, and keep listening.
+            self._choice_asked = (fits, getattr(self, "voice_choice", None))
             await self.emit("say", text="Which one: " + ", ".join(fits[:-1]) + " or " + fits[-1] + "?")
             return True
         return False

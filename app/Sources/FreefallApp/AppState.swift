@@ -1138,14 +1138,16 @@ final class AppState: ObservableObject {
     /// `replay`: History's "Replay in Dry-run". The title may have been written
     /// by the model or the Live model, so the brain starts it as a model task
     /// (origin "model") and it never becomes a remembered task or preference.
-    func ask(_ text: String, replay: Bool = false) {
+    /// Returns whether the request was taken (sent, or waiting for the brain).
+    @discardableResult
+    func ask(_ text: String, replay: Bool = false) -> Bool {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
+        guard !t.isEmpty else { return false }
         // Name a missing permission now, instead of sending a request no frame can follow.
         // A plain question still goes: the brain answers it in words, without the screen.
         if let problem = checkReadiness(for: .typed), replay || !InputReadiness.isPlainQuestion(t) {
             notify(CompanionNotice(short: problem.short, full: problem.full), state: .error)
-            return  // the draft stays, so the request can be sent again once it is fixed
+            return false  // the draft stays, so the request can be sent again once it is fixed
         }
         // A completed answer belongs to the previous request. Remove it only
         // after this request passes readiness and is actually accepted.
@@ -1166,6 +1168,7 @@ final class AppState: ObservableObject {
             if status != .connecting { connect() }
             if shouldYield, status == .connecting || status == .connected { deactivateApp() }
         }
+        return true
     }
 
     // MARK: - First-run dry run
