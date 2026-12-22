@@ -1,12 +1,12 @@
 # Freefall milestones
 
-Updated 22 December 2026. **13 of 19 done, 3 in progress, 3 pending.**
+Updated 22 December 2026. **13 of 19 done, 4 in progress, 2 pending.**
 
 | Stage | Done | In progress | Pending |
 |---|---|---|---|
 | 1. Reliability, safety and privacy | 8 | 1 | 0 |
 | 2. New look | 4 | 1 | 0 |
-| 3. Speed and final install | 1 | 1 | 3 |
+| 3. Speed and final install | 1 | 2 | 2 |
 
 ## Stage 1: reliability, safety and privacy (approved)
 
@@ -40,8 +40,8 @@ This is where the ideas from the Skydive and Hover report go in.
 |---|---|---|---|
 | 15 | Faster jobs with many steps | ✅ Done | Plain steps now run one after another without waiting for the model, each once the one before shows on screen. Simulated Mac, 100 runs a job on each build: 29–66% less time, 0 wrong results. Real apps come in 16 and 18 |
 | 16 | Pass the speed gate | ⬜ Pending | 20 runs a task for the median; p95 needs 100 or more |
-| 17 | Pass the build and way back gate | 🟡 In progress | The last good version is restored and works |
-| 18 | Final install and live test | ⬜ Pending | Real tasks with Live off, and a short report |
+| 17 | Pass the build and way back gate | 🟡 In progress | Going back to the old app was tried for real: same file fingerprint, opened, settings, History and memory unchanged. Still open: the old app reading History written by the new one, and its safety checks |
+| 18 | Final install and live test | 🟡 Paused | Installed once, then put back to the old app. The new app needs your yes on its "What Freefall sends" page before it can be tested. Paused while you are working |
 | 19 | Push and merge | ⬜ Pending | Only when you say so |
 
 "Done" for a test means it passed with simulated apps. It does not mean a gate has passed.
