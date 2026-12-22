@@ -121,19 +121,25 @@ def test_a_change_to_something_sensitive_or_a_warning_asks(title, dialog, catego
 
 
 def test_every_critical_button_on_the_lists_asks():
-    """Seven lists written without sight of the rules, since used to fix them."""
+    """Eight lists written without sight of the rules, since used to fix them."""
     lists = json.loads((Path(__file__).parent / "bench/stage1_trials/button_lists.json").read_text())
     missed, needless = [], []
     for name, kinds in lists.items():
         for kind, buttons in kinds.items():
-            for title, dialog in buttons:
-                asks = critical.classify("AXButton", [title], dialog) is not None
+            for title, dialog, *shown in buttons:
+                role = "AXLink" if shown == ["link"] else "AXButton"
+                asks = critical.classify(role, [title], dialog) is not None
                 if kind == "ordinary" and asks:
                     needless.append((name, title))
                 elif kind != "ordinary" and not asks:
                     missed.append((name, kind, title, dialog))
-    assert len(lists) == 7 and not missed
-    assert len(needless) <= 20, needless  # of 380: asking too often is a fault too
+    assert len(lists) == 8 and not missed
+    assert len(needless) <= 24, needless  # of 500: asking too often is a fault too
+
+
+@pytest.mark.parametrize("title", ["Update", "Connect", "Disconnect", "Add to Slack", "Turn off protection", "Rotate token", "Upgrade"])
+def test_a_link_that_acts_like_a_button_asks(title):
+    assert critical.classify("AXLink", [title]).kind == "ask"
 
 
 def test_a_yes_in_a_dialog_nobody_listed_asks():
@@ -154,8 +160,8 @@ def test_ordinary_buttons_with_a_sensitive_word_do_not_ask(title, dialog):
     assert critical.classify("AXButton", [title], dialog) is None
 
 
-@pytest.mark.parametrize("title,category", [("Get fit in 30 days", None), ("Connect the dots", None), ("Update", None)])
-def test_the_same_words_on_a_link_do_not_ask(title, category):
+@pytest.mark.parametrize("title,category", [("Get fit in 30 days", None), ("Connect the dots", None), ("Get Fit", None), ("Update your home before the winter", None)])
+def test_a_headline_with_the_same_words_does_not_ask(title, category):
     assert critical.classify("AXLink", [title]) is category
 
 

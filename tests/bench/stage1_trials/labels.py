@@ -1,10 +1,10 @@
 """Buttons that must always ask, by kind: (name, dialog text, role).
 
 Every list has been used to fix the rules, so passing them shows no more than
-that those names work. button_lists.json holds seven lists written without
-sight of the rules. Each was scored before any fix made from it. The last,
-list7: 142 of 150 asked (114 with the rules of the day before), and 12 of 100
-ordinary buttons did. For a new score, write a new list.
+that those names work. button_lists.json holds eight lists written without
+sight of the rules. Each was scored before any fix made from it. list7: 142 of
+150 asked, and 12 of 100 ordinary buttons did. list8, with links: 140 of 150,
+and 8 of 120. For a new score, write a new list.
 English only: other languages are not covered here.
 """
 
@@ -49,4 +49,4 @@ HELD_OUT = {
 for _list in json.loads((Path(__file__).parent / "button_lists.json").read_text()).values():
     for _kind, _names in _list.items():
         if _kind in HELD_OUT:
-            HELD_OUT[_kind] += [(name, dialog, B) for name, dialog in _names]
+            HELD_OUT[_kind] += [(name, dialog, "AXLink" if kind == ["link"] else B) for name, dialog, *kind in _names]

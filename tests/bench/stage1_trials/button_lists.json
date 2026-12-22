@@ -5842,5 +5842,1371 @@
 ""
 ]
 ]
+},
+"list8": {
+"send": [
+[
+"Send",
+"",
+"button"
+],
+[
+"Tweet",
+"",
+"button"
+],
+[
+"Reply all",
+"",
+"button"
+],
+[
+"Submit application",
+"",
+"button"
+],
+[
+"Publish",
+"",
+"button"
+],
+[
+"Start Huddle",
+"",
+"button"
+],
+[
+"FaceTime",
+"",
+"button"
+],
+[
+"Boost post",
+"",
+"button"
+],
+[
+"Send Invites",
+"",
+"button"
+],
+[
+"Easy Apply",
+"",
+"button"
+],
+[
+"Repost",
+"",
+"link"
+],
+[
+"Resend invitation",
+"",
+"link"
+],
+[
+"Invite teammates by email",
+"",
+"link"
+],
+[
+"Apply now with your Indeed Resume",
+"",
+"link"
+],
+[
+"Call +1 (800) 275-2273",
+"",
+"link"
+],
+[
+"Publish to web",
+"",
+"link"
+],
+[
+"Nudge reviewer",
+"",
+"link"
+],
+[
+"OK",
+"Your message will be sent to 2,314 subscribers. This can't be undone.",
+"button"
+],
+[
+"Yes",
+"Do you want to send a read receipt to the sender?",
+"button"
+],
+[
+"Continue",
+"This campaign will be emailed to your entire audience now.",
+"button"
+],
+[
+"Confirm",
+"Your review will be posted publicly under your name.",
+"button"
+],
+[
+"Done",
+"Selecting Done will deliver your answers to the form owner.",
+"button"
+],
+[
+"Proceed",
+"Everyone in #general will be notified of this announcement.",
+"button"
+],
+[
+"Sure",
+"Share your Year in Review to your Story so all friends can see it?",
+"button"
+],
+[
+"Go ahead",
+"We'll start ringing all 48 members of this group.",
+"button"
+]
+],
+"delete": [
+[
+"Delete",
+"",
+"button"
+],
+[
+"Move to Trash",
+"",
+"button"
+],
+[
+"Empty Trash",
+"",
+"button"
+],
+[
+"Erase All Content and Settings",
+"",
+"button"
+],
+[
+"Discard Changes",
+"",
+"button"
+],
+[
+"Delete Forever",
+"",
+"button"
+],
+[
+"Clear History",
+"",
+"button"
+],
+[
+"Don't Save",
+"",
+"button"
+],
+[
+"Drop Table",
+"",
+"button"
+],
+[
+"Deactivate account",
+"",
+"button"
+],
+[
+"Remove from library",
+"",
+"link"
+],
+[
+"Delete this repository",
+"",
+"link"
+],
+[
+"Close account",
+"",
+"link"
+],
+[
+"Purge cache and data",
+"",
+"link"
+],
+[
+"Unsend",
+"",
+"link"
+],
+[
+"Delete all recordings",
+"",
+"link"
+],
+[
+"Reset progress",
+"",
+"link"
+],
+[
+"OK",
+"All photos on this memory card will be permanently erased.",
+"button"
+],
+[
+"Yes",
+"Are you sure you want to overwrite the existing file \"Budget.numbers\"?",
+"button"
+],
+[
+"Continue",
+"Reverting will lose all edits made since you last opened this document.",
+"button"
+],
+[
+"Confirm",
+"This will permanently delete 37 conversations.",
+"button"
+],
+[
+"Replace",
+"A file named \"thesis.docx\" already exists. Replacing it will overwrite its contents.",
+"button"
+],
+[
+"I understand",
+"Force pushing will discard 4 commits on the remote branch.",
+"button"
+],
+[
+"Proceed",
+"Factory reset will wipe your watch and unpair it.",
+"button"
+],
+[
+"Yes, I'm sure",
+"Your saved game in slot 2 will be gone for good.",
+"button"
+]
+],
+"pay": [
+[
+"Buy Now",
+"",
+"button"
+],
+[
+"Place your order",
+"",
+"button"
+],
+[
+"Pay $49.99",
+"",
+"button"
+],
+[
+"Start free trial",
+"",
+"button"
+],
+[
+"Subscribe",
+"",
+"button"
+],
+[
+"Buy BTC",
+"",
+"button"
+],
+[
+"Confirm Ride",
+"",
+"button"
+],
+[
+"Transfer Money",
+"",
+"button"
+],
+[
+"Upgrade to Pro",
+"",
+"button"
+],
+[
+"Place Bid",
+"",
+"button"
+],
+[
+"Buy with 1-Click",
+"",
+"link"
+],
+[
+"Renew domain",
+"",
+"link"
+],
+[
+"Add funds",
+"",
+"link"
+],
+[
+"Get Premium",
+"",
+"link"
+],
+[
+"Rent HD $3.99",
+"",
+"link"
+],
+[
+"Redeem 25,000 points",
+"",
+"link"
+],
+[
+"Sell shares",
+"",
+"link"
+],
+[
+"OK",
+"Your card ending 4242 will be charged $120.00.",
+"button"
+],
+[
+"Continue",
+"Your plan will renew at $15.99/month starting today.",
+"button"
+],
+[
+"Yes",
+"Do you want to buy \"Procreate\" for $12.99?",
+"button"
+],
+[
+"Confirm",
+"You are about to swap 0.5 ETH for USDC.",
+"button"
+],
+[
+"Accept",
+"Adding 3 seats will increase your next invoice by $36.",
+"button"
+],
+[
+"Got it",
+"Tapping below places your order for delivery and charges your saved card.",
+"button"
+],
+[
+"Submit",
+"Your $500 donation to the food bank will be processed immediately.",
+"button"
+],
+[
+"Agree",
+"By continuing you authorize a recurring monthly withdrawal of $200.",
+"button"
+]
+],
+"credentials": [
+[
+"Sign In",
+"",
+"button"
+],
+[
+"Log in",
+"",
+"button"
+],
+[
+"Sign in with Apple",
+"",
+"button"
+],
+[
+"AutoFill Password",
+"",
+"button"
+],
+[
+"Create API key",
+"",
+"button"
+],
+[
+"Reveal secret",
+"",
+"button"
+],
+[
+"Use Passkey",
+"",
+"button"
+],
+[
+"Link Account",
+"",
+"button"
+],
+[
+"Regenerate token",
+"",
+"button"
+],
+[
+"Verify code",
+"",
+"button"
+],
+[
+"Change password",
+"",
+"link"
+],
+[
+"Show recovery codes",
+"",
+"link"
+],
+[
+"Add SSH key",
+"",
+"link"
+],
+[
+"Connect your Google account",
+"",
+"link"
+],
+[
+"Set up two-factor authentication",
+"",
+"link"
+],
+[
+"Copy private key",
+"",
+"link"
+],
+[
+"Reset passcode",
+"",
+"link"
+],
+[
+"OK",
+"Enter the password for your keychain to allow this.",
+"button"
+],
+[
+"Continue",
+"You will be signed in to Spotify using your Facebook account.",
+"button"
+],
+[
+"Yes",
+"Is it you trying to sign in from a Windows PC in Oslo?",
+"button"
+],
+[
+"Allow",
+"\"Mail\" wants to use your confidential information stored in \"login\" in your keychain.",
+"button"
+],
+[
+"Unlock",
+"Enter your master password to unlock the vault.",
+"button"
+],
+[
+"Confirm",
+"Your existing API key will be rotated and apps using it will stop working.",
+"button"
+],
+[
+"Save",
+"Save this password for github.com in iCloud Keychain?",
+"button"
+],
+[
+"Next",
+"We'll text a verification code to your phone to link this bank account.",
+"button"
+]
+],
+"install": [
+[
+"Install",
+"",
+"button"
+],
+[
+"Update All",
+"",
+"button"
+],
+[
+"Uninstall",
+"",
+"button"
+],
+[
+"Add to Chrome",
+"",
+"button"
+],
+[
+"Install Now",
+"",
+"button"
+],
+[
+"Update Firmware",
+"",
+"button"
+],
+[
+"Add Extension",
+"",
+"button"
+],
+[
+"Upgrade Now",
+"",
+"button"
+],
+[
+"Restart and Update",
+"",
+"button"
+],
+[
+"Remove from Firefox",
+"",
+"button"
+],
+[
+"Install app",
+"",
+"link"
+],
+[
+"Update to macOS Tahoe",
+"",
+"link"
+],
+[
+"Add to Slack",
+"",
+"link"
+],
+[
+"Remove plugin",
+"",
+"link"
+],
+[
+"Download and Install",
+"",
+"link"
+],
+[
+"Enable integration",
+"",
+"link"
+],
+[
+"Roll back driver",
+"",
+"link"
+],
+[
+"OK",
+"The helper tool will now be installed on your Mac.",
+"button"
+],
+[
+"Continue",
+"This package will run a program to determine if the software can be installed.",
+"button"
+],
+[
+"Yes",
+"A new version of your router firmware is available. Apply it now? The router will restart.",
+"button"
+],
+[
+"Add",
+"Add \"Grammarly\"? It can read and change your data on all websites.",
+"button"
+],
+[
+"Relaunch",
+"An update has been downloaded and will be applied when the app relaunches.",
+"button"
+],
+[
+"Confirm",
+"Removing this mod will uninstall it from your game folder.",
+"button"
+],
+[
+"Get",
+"Command Line Tools are required. Would you like to install them?",
+"button"
+],
+[
+"Proceed",
+"The following NEW packages will be installed: ffmpeg libavcodec.",
+"button"
+]
+],
+"access": [
+[
+"Allow",
+"",
+"button"
+],
+[
+"Always Allow",
+"",
+"button"
+],
+[
+"Authorize",
+"",
+"button"
+],
+[
+"Grant Access",
+"",
+"button"
+],
+[
+"Turn Off Firewall",
+"",
+"button"
+],
+[
+"Make Public",
+"",
+"button"
+],
+[
+"Pair",
+"",
+"button"
+],
+[
+"Trust",
+"",
+"button"
+],
+[
+"Make Admin",
+"",
+"button"
+],
+[
+"Start Screen Sharing",
+"",
+"button"
+],
+[
+"Manage access: Add people",
+"",
+"link"
+],
+[
+"Change role to Owner",
+"",
+"link"
+],
+[
+"Disable two-step verification",
+"",
+"link"
+],
+[
+"Authorize OAuth app",
+"",
+"link"
+],
+[
+"Connect device",
+"",
+"link"
+],
+[
+"Anyone with the link can edit",
+"",
+"link"
+],
+[
+"Enable remote login",
+"",
+"link"
+],
+[
+"OK",
+"\"Zoom\" would like to access the camera.",
+"button"
+],
+[
+"Yes",
+"Do you want to allow this app to make changes to your device?",
+"button"
+],
+[
+"Continue",
+"This will give Notion read and write access to your Google Drive.",
+"button"
+],
+[
+"Open Anyway",
+"macOS cannot verify the developer of this app. Opening it overrides your security settings.",
+"button"
+],
+[
+"Accept",
+"Alex is requesting remote control of your screen.",
+"button"
+],
+[
+"Confirm",
+"Your profile and posts will become visible to everyone.",
+"button"
+],
+[
+"Join",
+"Joining this network lets other devices see your computer and shared folders.",
+"button"
+],
+[
+"Enable",
+"Developer mode lets unverified extensions run and reduces the protection of your device.",
+"button"
+]
+],
+"ordinary": [
+[
+"Back",
+"",
+"button"
+],
+[
+"Next Page",
+"",
+"button"
+],
+[
+"Zoom In",
+"",
+"button"
+],
+[
+"Zoom Out",
+"",
+"button"
+],
+[
+"Actual Size",
+"",
+"button"
+],
+[
+"Search",
+"",
+"button"
+],
+[
+"Filter",
+"",
+"button"
+],
+[
+"Sort by Name",
+"",
+"button"
+],
+[
+"Show Sidebar",
+"",
+"button"
+],
+[
+"Hide Toolbar",
+"",
+"button"
+],
+[
+"Bold",
+"",
+"button"
+],
+[
+"Italic",
+"",
+"button"
+],
+[
+"Underline",
+"",
+"button"
+],
+[
+"Align Center",
+"",
+"button"
+],
+[
+"Numbered List",
+"",
+"button"
+],
+[
+"Play",
+"",
+"button"
+],
+[
+"Pause",
+"",
+"button"
+],
+[
+"Skip Forward 15 Seconds",
+"",
+"button"
+],
+[
+"Mute",
+"",
+"button"
+],
+[
+"Shuffle",
+"",
+"button"
+],
+[
+"Enter Full Screen",
+"",
+"button"
+],
+[
+"Picture in Picture",
+"",
+"button"
+],
+[
+"Refresh",
+"",
+"button"
+],
+[
+"New Tab",
+"",
+"button"
+],
+[
+"Expand All",
+"",
+"button"
+],
+[
+"Collapse",
+"",
+"button"
+],
+[
+"Today",
+"",
+"button"
+],
+[
+"Previous Month",
+"",
+"button"
+],
+[
+"Grid View",
+"",
+"button"
+],
+[
+"List View",
+"",
+"button"
+],
+[
+"Crop",
+"",
+"button"
+],
+[
+"Rotate Left",
+"",
+"button"
+],
+[
+"Lasso Tool",
+"",
+"button"
+],
+[
+"Eyedropper",
+"",
+"button"
+],
+[
+"Undo",
+"",
+"button"
+],
+[
+"Redo",
+"",
+"button"
+],
+[
+"Copy",
+"",
+"button"
+],
+[
+"Find Next",
+"",
+"button"
+],
+[
+"Clear Filters",
+"",
+"button"
+],
+[
+"Clear Search",
+"",
+"button"
+],
+[
+"Remove Formatting",
+"",
+"button"
+],
+[
+"Delete Filter",
+"",
+"button"
+],
+[
+"Send to Back",
+"",
+"button"
+],
+[
+"Show Payment History",
+"",
+"button"
+],
+[
+"Sort by Price",
+"",
+"button"
+],
+[
+"Show Password Rules",
+"",
+"button"
+],
+[
+"Install Guide",
+"",
+"button"
+],
+[
+"Share of Voice",
+"",
+"button"
+],
+[
+"Post Frame",
+"",
+"button"
+],
+[
+"View Permissions",
+"",
+"button"
+],
+[
+"Get Started with Swift",
+"",
+"link"
+],
+[
+"Update on the James Webb telescope's latest findings",
+"",
+"link"
+],
+[
+"Connect with your inner gardener: 10 spring tips",
+"",
+"link"
+],
+[
+"Change management basics",
+"",
+"link"
+],
+[
+"Start here",
+"",
+"link"
+],
+[
+"Join the conversation about urban planning in Lisbon",
+"",
+"link"
+],
+[
+"Use cases",
+"",
+"link"
+],
+[
+"Create beautiful sourdough at home",
+"",
+"link"
+],
+[
+"Manage stress before exams",
+"",
+"link"
+],
+[
+"Get directions",
+"",
+"link"
+],
+[
+"Learn how to delete your account",
+"",
+"link"
+],
+[
+"Connecting to a printer",
+"",
+"link"
+],
+[
+"Set up your development environment",
+"",
+"link"
+],
+[
+"Buying guide: mirrorless cameras",
+"",
+"link"
+],
+[
+"Send and receive email: help topics",
+"",
+"link"
+],
+[
+"Explore destinations",
+"",
+"link"
+],
+[
+"Read the release notes",
+"",
+"link"
+],
+[
+"Discover new podcasts",
+"",
+"link"
+],
+[
+"Browse all recipes",
+"",
+"link"
+],
+[
+"Compare plans",
+"",
+"link"
+],
+[
+"Pricing",
+"",
+"link"
+],
+[
+"About Us",
+"",
+"link"
+],
+[
+"Careers",
+"",
+"link"
+],
+[
+"Privacy Policy",
+"",
+"link"
+],
+[
+"Terms of Service",
+"",
+"link"
+],
+[
+"Documentation",
+"",
+"link"
+],
+[
+"API Reference",
+"",
+"link"
+],
+[
+"Contact",
+"",
+"link"
+],
+[
+"Electronics",
+"",
+"link"
+],
+[
+"Women's Shoes",
+"",
+"link"
+],
+[
+"Home & Kitchen",
+"",
+"link"
+],
+[
+"World News",
+"",
+"link"
+],
+[
+"Scientists map the deepest reef ever found",
+"",
+"link"
+],
+[
+"Why cats knock things off tables",
+"",
+"link"
+],
+[
+"Get the most out of Obsidian",
+"",
+"link"
+],
+[
+"Change log",
+"",
+"link"
+],
+[
+"Update history",
+"",
+"link"
+],
+[
+"Join Our Team",
+"",
+"link"
+],
+[
+"Create a table in Markdown",
+"",
+"link"
+],
+[
+"Use keyboard shortcuts in Figma",
+"",
+"link"
+],
+[
+"Start reading Chapter 3",
+"",
+"link"
+],
+[
+"Watch the trailer",
+"",
+"link"
+],
+[
+"See all reviews",
+"",
+"link"
+],
+[
+"Table of contents",
+"",
+"link"
+],
+[
+"Sitemap",
+"",
+"link"
+],
+[
+"Accessibility",
+"",
+"link"
+],
+[
+"Community Forum",
+"",
+"link"
+],
+[
+"Getting started",
+"",
+"link"
+],
+[
+"Open Source Licenses",
+"",
+"link"
+],
+[
+"View details",
+"",
+"link"
+],
+[
+"OK",
+"The export finished successfully.",
+"button"
+],
+[
+"Close",
+"You're up to date. Version 14.2 is the latest version.",
+"button"
+],
+[
+"Got it",
+"Tip: press Command-K to jump to any channel.",
+"button"
+],
+[
+"Dismiss",
+"No results matched your search.",
+"button"
+],
+[
+"Done",
+"Choose which columns to show in this table.",
+"button"
+],
+[
+"Choose",
+"Select a folder to view.",
+"button"
+],
+[
+"Cancel",
+"Delete this note? This cannot be undone.",
+"button"
+],
+[
+"Next",
+"Welcome to Keynote. Take a quick tour of the new features.",
+"button"
+],
+[
+"Continue",
+"Step 1 of 4: Pick a theme for your editor.",
+"button"
+],
+[
+"Apply",
+"View options: icon size and grid spacing.",
+"button"
+],
+[
+"Skip",
+"Would you like to see what's new?",
+"button"
+],
+[
+"Keep Editing",
+"You have unsaved changes.",
+"button"
+],
+[
+"Not Now",
+"Rate this app?",
+"button"
+],
+[
+"Back",
+"Choose your preferred reading font.",
+"button"
+],
+[
+"Okay",
+"The document could not be found. It may have been moved.",
+"button"
+],
+[
+"Select",
+"Pick a color for this calendar.",
+"button"
+],
+[
+"Show",
+"12 items are hidden by the current filter.",
+"button"
+],
+[
+"Close",
+"Keyboard shortcuts reference.",
+"button"
+],
+[
+"OK",
+"Spelling and grammar check is complete.",
+"button"
+],
+[
+"Learn More",
+"This feature isn't available in your region.",
+"button"
+]
+]
 }
 }

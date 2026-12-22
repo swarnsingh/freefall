@@ -584,7 +584,7 @@ Each row names the test that holds it in place. "Live" means it still needs a ru
 | Multi-line text | Multi-line text in an editor | `tests/test_multiline_in_editors.py` | pending |
 | New command replaces | A new request replaces the earlier one | `tests/test_new_command_replaces.py` | not yet |
 | Clipboard changed while asking | The paste does not run | `tests/test_gate_paste.py` | not yet |
-| New bar (preview) | One small bar behind a setting, off by default | `BarStateTests`, `BarAnswerTests` (Swift) | not yet |
+| Orb and bar | The orb, its label and one small bar replace the main window | `BarStateTests`, `BarAnswerTests` (Swift) | not yet |
 | Tool rung | Not built: no shell command runs outside the gate | none | n/a |
 | Local fast checker, injection eval set | Not built: needs screens captured on your Mac and Ollama | none | n/a |
 

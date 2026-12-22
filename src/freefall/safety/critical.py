@@ -53,28 +53,31 @@ _BUTTON_CATEGORIES: tuple[tuple[str, re.Pattern], ...] = (
     ("delete", re.compile(r"^(?:reset|empty|purge|drop|destroy|clear (?:all|history|data|cache|browsing data|everything)|wipe|format$|format (?:disk|drive|volume)|factory reset)\b")),
     ("money", re.compile(
         r"^(?:subscribe|tip|start (?:\w+ )?(?:subscription|membership|trial|plan)|donate|upgrade(?: plan| now| to \w+)?$|book(?: now)?$|"
-        r"reserve|place (?:a |your )?bid|bid now|complete (?:order|booking)|confirm (?:order|booking)|add funds|top up|withdraw|"
+        r"reserve|place (?:a |your )?bid|bid now|complete (?:order|booking)|confirm (?!email|code|password)\w+|get (?:premium|pro|plus|unlimited)\b|add funds|top up|withdraw|"
         r"redeem|renew)\b")),
     ("credentials", re.compile(
         r"^(?:continue with \w+|authenticate|(?:link|connect) (?:an? |your )?account|sign up|create (?:an )?account|verify(?: code)?$|(?:create|generate|regenerate|rotate|show|reveal|copy|view) (?:\w+ )?"
         r"(?:key|token|secret|pin)s?|(?:show|view|copy|reveal) (?:recovery|backup|verification|2fa) codes?|(?:re)?generate (?:\w+ )?codes?|unlock)\b")),
     ("send", re.compile(
-        r"^(?:share|comment|add comment|notify|announce|broadcast|go live|upload|invite|call|join now|schedule (?:send|post|message)|repost|retweet)\b")),
+        r"^(?:share|resend|nudge|easy apply|apply now|start (?:a )?huddle|comment|add comment|notify|announce|broadcast|go live|upload|invite|call|join now|schedule (?:send|post|message)|repost|retweet)\b")),
     ("install", re.compile(
         r"^(?:(?:add|get) (?:to (?:chrome|firefox|edge|safari|browser)|extension|add-?on|plug-?in)|get$|reinstall|update (?:now|all|and (?:restart|install))|"
         r"(?:restart|relaunch) (?:to|and) update|upgrade (?:macos|system|homebrew|all|packages?)|"
         r"upgrade (?:now|and restart)|enable (?:extension|plug-?in))\b")),
     ("security", re.compile(
-        r"^(?:allow|always allow|open anyway|run anyway|grant|authori[sz]e|approve|trust|give (?:\w+ )?(?:access|permission)|make (?:\w+ )?(?:public|(?:an )?(?:admin|owner))|"
+        r"^(?:allow|anyone (?:with|on|in)|always allow|open anyway|run anyway|grant|authori[sz]e|approve|trust|give (?:\w+ )?(?:access|permission)|make (?:\w+ )?(?:public|(?:an )?(?:admin|owner))|"
         r"(?:connect|disconnect) (?:\w+ )?(?:app|device|service|account)|unblock|don['’]?t block|"
         r"(?:add|remove) (?:a )?(?:collaborator|member|admin|user|people)|(?:change|edit|manage) permissions?|revoke|"
-        r"(?:turn off|disable) (?:\w+ )?(?:firewall|protection|security|verification|two-factor|encryption|filevault|lock))\b")),
+        r"(?:turn off|disable) (?:\w+ )?(?:firewall|protection|security|verification|(?:two|2)-(?:factor|step)|encryption|filevault|lock))\b")),
 )
-# Short names that install, connect or start paying on a button, and are mostly
-# headings or articles on a link ("Get fit in 30 days"), so not asked for there.
+# Short names that install, connect or start paying on a button. Web pages draw
+# many buttons as links, so a link of up to four words counts too; a longer one
+# is mostly a headline ("Connect your home to solar this year"), and so is a
+# link that starts with "get" ("Get fit").
 # The words after "get" and "add to" that are ordinary are listed: a name not
 # known here ("Get Steam", "Add to Slack") asks.
-_CLICKED = _PRESSED - {"AXLink", "link"}
+_LINKS = frozenset({"AXLink", "link"})
+_CLICKED = _PRESSED - _LINKS
 _CLICKED_CATEGORIES: tuple[tuple[str, re.Pattern], ...] = (
     ("money", re.compile(r"^(?:turn on |enable |start )?auto[\s-]?(?:renew(?:al)?|pay|reload|top[\s-]?up)\b")),
     ("install", re.compile(
@@ -126,7 +129,7 @@ _ALONE: tuple[tuple[str, re.Pattern], ...] = (
 _PRICE = re.compile(r"[$€£₹¥]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|inr)\b")
 # Names that only look at or tidy the view, though a word in them is critical.
 _VIEW_ONLY = re.compile(
-    r"^(?:how to\b.*|send (?:to back|backward)|release notes|call (?:history|log)|publish date|reply count|trade volume|(?:purchase|payment|order|transfer|billing|install(?:ation)?|sign[\s-]?in|log[\s-]?in|deleted?|sent|delete key) "
+    r"^(?:(?:learn )?how to\b.*|learn (?:how|more|about)\b.*|skip (?:forward|back(?:ward)?)\b.*|(?:show|view|see) (?:payment|purchase|order|password) (?:history|rules|hints?|requirements)|send (?:to back|backward)|release notes|call (?:history|log)|publish date|reply count|trade volume|(?:purchase|payment|order|transfer|billing|install(?:ation)?|sign[\s-]?in|log[\s-]?in|deleted?|sent|delete key) "
     r"(?:history|instructions|guide|help|shortcuts)|password (?:tips|help|requirements|rules)|"
     r"(?:remove|clear|delete|reset) (?:all |the )?(?:filters?|highlight(?:ing|s)?|formatting|sort(?:ing)?|search|zoom|selection|format)|"
     r"(?:view|show|see|browse|open|go to|back to|search|find) (?:my |your |all |the )?(?:orders?|purchases?|payments?|sent|posts?|replies|comments|invoices?|"
@@ -229,7 +232,8 @@ def classify(
         for category, rx in _BUTTON_CATEGORIES:
             if any(rx.search(p) for p in parts):
                 return Critical(ASK, category, f"{category}: target is {names[0][:60]!r}")
-    if role in _CLICKED:
+    link = role in _LINKS and len(parts[0].split()) <= 4 and not parts[0].startswith("get ")
+    if role in _CLICKED or link:
         for category, rx in (*_CLICKED_CATEGORIES, *_ALONE):
             if any(rx.search(p) for p in parts):
                 return Critical(ASK, category, f"{category}: target is {names[0][:60]!r}")
@@ -239,6 +243,8 @@ def classify(
             for category, rx in _SENSITIVE:
                 if rx.search(parts[0]):
                     return Critical(ASK, category, f"{category}: target is {names[0][:60]!r}")
+    if parts[0] == "save" and re.search(r"\b(?:passwords?|passkeys?|keychain|card)\b", dlg):
+        return Critical(ASK, "credentials", f"credentials: {parts[0]!r} confirms {dialog[:60]!r}")
     if dlg and role in ("AXButton", "button") and _EXPOSES.search(dlg):
         return Critical(ASK, "security", f"security: {parts[0]!r} confirms {dialog[:60]!r}")
     # Neutral button names inside a dialog that is about something critical
