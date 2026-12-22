@@ -166,6 +166,8 @@ public enum Theme {
         public static let small = base * 0.7, large = base * 1.6
         public static let button = base, field = base, card = large, popover = large, bubble = large, window = large
         public static let segment = small, keycap = small
+        /// The bar under the orb: round ends at its one-line height.
+        public static let pill: CGFloat = 24
         /// Bars in a chart.
         public static let bar: CGFloat = 2
     }

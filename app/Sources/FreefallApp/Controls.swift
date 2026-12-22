@@ -363,3 +363,52 @@ struct StatusTag: View {
     }
 }
 
+
+// MARK: - On the screen
+
+/// The round black Stop beside the orb.
+struct StopButton: View {
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(P.ink)
+                RoundedRectangle(cornerRadius: Theme.Radius.bar).fill(P.surface).frame(width: 8, height: 8)
+            }
+            .frame(width: 24, height: 24)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("Stop (or press Esc twice)")
+        .voiceControl("Stop", hint: "Stop what Freefall is doing")
+    }
+}
+
+/// A round button with only a symbol; its name is said and shown on hover.
+struct IconButton: View {
+    let icon: String
+    let label: String
+    var action: () -> Void
+    @ViewState private var over = false
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon).font(T.icon(14)).foregroundStyle(over ? P.ink : P.ink2)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(over ? P.surfaceSunken : Color.clear))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { over = $0 }
+        .help(label)
+        .voiceControl(label, hint: label)
+    }
+}
+
+extension View {
+    /// White (dark in dark mode), round and lifted: the label and the bar.
+    func floatingPill(_ shape: some Shape = Capsule()) -> some View {
+        background(shape.fill(P.raised))
+            .overlay(shape.stroke(P.hairline, lineWidth: 1))
+            .shadow(color: P.shadow.opacity(0.18), radius: 9, y: 4)
+    }
+}

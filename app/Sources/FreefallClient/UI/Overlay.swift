@@ -92,14 +92,15 @@ struct OverlayRootView: View {
                     .position(local(r.point))
                     .allowsHitTesting(false)
             }
-            if model.visible && onThisScreen {
+            let out = model.home == nil || model.away
+            if model.visible && onThisScreen && out {
                 BuddyView(state: model.state, micLevel: model.micLevel, time: pose.time, breath: pose.breath,
                           burst: model.burstStart.map { pose.time - $0 })
                     .scaleEffect(pose.scale, anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
                     .rotationEffect(.degrees(pose.tilt), anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
                     .position(x: tip.x - 3 + 14 + pose.shake, y: tip.y - 3 + 14)
                     .allowsHitTesting(false)
-                if let b = model.bubble {
+                if let b = model.bubble, model.home == nil {  // with an orb, the words are under it
                     let flip = center.x + 24 + 240 > size.width
                     let w: CGFloat = 264, h: CGFloat = 140
                     // Tail tip sits 16 pt from the body centre (bubble edge 24 pt).
@@ -109,6 +110,9 @@ struct OverlayRootView: View {
                         .position(x: x, y: center.y)
                         .allowsHitTesting(false)
                 }
+            }
+            // A question is always shown, wherever the Drop is and even when it is hidden.
+            if onThisScreen && (model.confirm != nil || (model.visible && model.home == nil)) {
                 // Pill: centred on the body centre, its centre 22 pt + half height below it.
                 PillContent(model: model, time: pose.time)
                     .background(GeometryReader { g in

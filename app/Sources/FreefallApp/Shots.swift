@@ -47,13 +47,6 @@ enum Shots {
             w.isOpaque = false
             w.backgroundColor = .clear
             w.contentView = host
-        case "new-bar":  // the new bar at rest (see docs/mockups/new-bar.html)
-            state.newBar = true
-            let host = NSHostingView(rootView: PopoverView(state: state))
-            w = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless], backing: .buffered, defer: false)
-            w.isOpaque = false
-            w.backgroundColor = .clear
-            w.contentView = host
         case _ where name == "onboarding" || name.hasPrefix("onboarding-"):
             // onboarding (agent), onboarding-share, -permissions, -voice, -practice (old names still work)
             let step = OnboardingRender.step(named: String(name.dropFirst("onboarding".count).drop { $0 == "-" }))
@@ -140,10 +133,29 @@ enum Shots {
 /// microphone, no prompts, and the user's own settings are not touched.
 @MainActor
 enum PageRender {
-    static let names = ["popover", "history"] + SettingsView.Pane.allCases.map { "settings-\($0.rawValue.lowercased())" }
+    /// The orb in each of its states, on a light and a dark desktop.
+    static func orb(_ state: AppState) -> some View {
+        let labels: [(OrbLabel?, Bool)] = [
+            (nil, false), (OrbLabel("Listening", .listening, canStop: true), false),
+            (OrbLabel("Plan the Agra trip", .working, canStop: true), false),
+            (OrbLabel("Waiting for your yes", .waiting, canStop: true), false),
+            (OrbLabel("Done", .done, canStop: false), false), (OrbLabel("Stopped", .stopped, canStop: false), false),
+            (OrbLabel("Could not finish", .problem, canStop: false), false), (nil, true),
+            (OrbLabel("Find every invoice from last year and put them in one folder by month", .working, canStop: true), false),
+        ]
+        return LazyVGrid(columns: [GridItem(.fixed(560)), GridItem(.fixed(560))], spacing: 18) {
+            ForEach(labels.indices, id: \.self) { i in
+                OrbHUD(model: OrbModel(sample: labels[i].0, open: labels[i].1, state: state))
+            }
+        }
+        .padding(24).background(P.surfaceSunken)
+    }
+
+    static let names = ["orb", "popover", "history"] + SettingsView.Pane.allCases.map { "settings-\($0.rawValue.lowercased())" }
 
     static func page(_ name: String, _ state: AppState) -> AnyView {
         switch name {
+        case "orb": return AnyView(orb(state))
         case "history": return AnyView(HistoryView(state: state))
         case "popover": return AnyView(PopoverView(state: state).background(P.surface))
         default:
@@ -165,7 +177,7 @@ enum PageRender {
             for dark in [false, true] {
                 app.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 let host = NSHostingView(rootView: page(name, state))
-                let s = name == "popover" ? host.fittingSize : size ?? (name == "history" ? NSSize(width: 780, height: 520) : NSSize(width: 700, height: 520))
+                let s = name == "popover" || name == "orb" ? host.fittingSize : size ?? (name == "history" ? NSSize(width: 780, height: 520) : NSSize(width: 700, height: 520))
                 let w = NSWindow(contentRect: NSRect(origin: .zero, size: s), styleMask: [.borderless], backing: .buffered, defer: false)
                 w.isReleasedWhenClosed = false
                 w.contentView = host

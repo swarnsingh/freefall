@@ -540,7 +540,7 @@ struct OnboardingView: View {
         .voiceLabel(spoken ?? text)
     }
 
-    /// How to open the command box later, also when the menu-bar icon hides behind the notch.
+    /// How to open the bar later, also when the menu-bar icon hides behind the notch.
     /// Only a shortcut that works on this Mac is offered; a clash is said plainly.
     var openLine: some View {
         let open = state.workingOpenShortcut

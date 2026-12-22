@@ -110,6 +110,12 @@ public final class BuddyModel: ObservableObject {
     }
 
     public var followPointer = true
+    /// Where the orb is (Quartz global). When set, the Drop lives in the orb:
+    /// it is drawn only while it is out doing something, takes off from here,
+    /// and comes back when the work is over. nil: it rests by the pointer.
+    public var home: CGPoint?
+    /// The Drop is out of the orb.
+    @Published public private(set) var away = false
     /// Global frame of the visible pill (for click routing), set by the view.
     public var pillRect: CGRect?
     public var onStop: (() -> Void)?
@@ -281,7 +287,7 @@ public final class BuddyModel: ObservableObject {
         guard previewing else { return }
         previewing = false
         holdUntil = nil
-        let home = CGPoint(x: pointer.x + Theme.Buddy.restOffset.width, y: pointer.y + Theme.Buddy.restOffset.height)
+        let home = home ?? CGPoint(x: pointer.x + Theme.Buddy.restOffset.width, y: pointer.y + Theme.Buddy.restOffset.height)
         var p = pose
         p.trail = []
         p.tilt = 0
@@ -302,6 +308,7 @@ public final class BuddyModel: ObservableObject {
         holdUntil = nil
         previewing = false
         flightRipples = true
+        leaveOrb()
         if Theme.Motion.reduce {
             pose.tip = target
             flight = nil
@@ -310,6 +317,24 @@ public final class BuddyModel: ObservableObject {
         }
         flight = Flight.plan(from: pose.tip, to: target, at: t)
         if let then, let f = flight { landing.append((f.startTime + f.duration + 0.05, then)) }
+    }
+
+    private func leaveOrb() {
+        guard let home, !away else { return }
+        pose.tip = home
+        away = true
+    }
+
+    /// Back into the orb once nothing holds the Drop where it is.
+    private func returnToOrb(_ p: inout Pose, _ home: CGPoint, now t: Double) {
+        guard away else { return }
+        if hypot(p.tip.x - home.x, p.tip.y - home.y) < 2 || Theme.Motion.reduce {
+            p.tip = home
+            away = false
+        } else {
+            flight = Flight.plan(from: p.tip, to: home, at: t)
+            flightRipples = false
+        }
     }
 
     /// Ink: fly to the start of `points`, then move along them for `duration`
@@ -370,6 +395,8 @@ public final class BuddyModel: ObservableObject {
                 p.scale = 1
                 if flightRipples { clickRipple(at: f.end) }
             }
+        } else if let home {
+            if state != .working && state != .waiting && !(holdUntil.map { t < $0 } ?? false) { returnToOrb(&p, home, now: t) }
         } else if followPointer && state != .working && state != .waiting && !(holdUntil.map { t < $0 } ?? false) {
             // Critically-damped-ish spring toward pointer + rest offset.
             let target = CGPoint(x: pointer.x + Theme.Buddy.restOffset.width, y: pointer.y + Theme.Buddy.restOffset.height)

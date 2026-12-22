@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var hotkey: Hotkey?
     var stopHotkey: Hotkey?
     var openHotkey: Hotkey?
+    /// The orb, its label and the bar: Freefall's face on the screen.
+    var orb: OrbController?
     /// The command box as a floating window, when the menu-bar icon cannot hold the popover.
     var commandPanel: NSPanel?
     private var indicatorObserver: AnyCancellable?
@@ -88,8 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.delegate = self
 
         state.overlay.model.visible = state.showBuddy
-        state.overlay.model.followPointer = state.followCursor
         state.overlay.show()
+        orb = OrbController(state: state, openMore: { [weak self] in self?.showCommandPanel() },
+                            openSettings: { [weak self] in self?.show("settings") })
         indicatorObserver = state.$status.combineLatest(state.$live, state.$captureMode, state.$privateApp)
             .combineLatest(state.$label, state.$listening)
             .sink { [weak self] _ in
@@ -133,18 +136,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Opening Freefall again (Dock, Finder, Spotlight) opens the command box,
     /// so it is reachable even when the menu-bar icon hides behind the notch.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !state.onboarded { show("onboarding") } else { openCommandBox() }
+        if !state.onboarded { show("onboarding") } else { orb?.openBar() }
         return false
     }
 
-    /// The command box: the popover under the menu-bar icon when the icon is
-    /// on screen and clear of the notch, else a floating window (CommandBox).
-    func openCommandBox() {
-        NSApp.activate(ignoringOtherApps: true)
-        showCommandBox()
-    }
-
-    /// The menu-bar click and the open shortcut both come here. The popover
+    /// The menu-bar click, and More in the bar: recent work, mode and Live. The popover
     /// is sized for the screen of the icon before it is shown, and checked
     /// once shown: if any of it is outside that screen's visible frame
     /// (under the menu bar, behind the notch, past an edge), the floating
@@ -283,7 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panelWatch = []
     }
 
-    /// Talk (hold), open the command box, and the optional extra stop
+    /// Talk (hold), open the bar, and the optional extra stop
     /// shortcut, from Settings. Esc twice is separate (the input tap) and always on.
     func registerShortcuts() {
         hotkey = nil
@@ -308,7 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                                                          systemHeld: c.open.map(systemHolds) ?? false)
         if let open = c.open, openProblem == nil {
             let o = Hotkey(id: 3, keyCode: UInt32(open.keyCode), modifiers: open.carbonModifiers,
-                           down: { [weak self] in self?.openCommandBox() }, up: {})
+                           down: { [weak self] in MainActor.assumeIsolated { self?.orb?.toggleBar() } }, up: {})
             if o.registered {
                 openHotkey = o
             } else {
@@ -429,7 +425,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     init(state: AppState) { self.state = state }
     func windowWillResize(_ w: NSWindow, to size: NSSize) -> NSSize {
         guard w.inLiveResize else { return size }
-        guard !state.newBar else { return w.frame.size }  // the new bar has its own fixed width
         let width = CommandBox.width(Double(size.width))
         if state.boxWidth != width { state.boxWidth = width }
         return NSSize(width: width, height: w.frame.height)

@@ -212,9 +212,8 @@ final class AppState: ObservableObject {
     /// The new bar (docs/mockups/new-bar.html) instead of the popover's main view. Off until chosen.
     /// The command box's width, as the user last stretched it.
     @Published var boxWidth: CGFloat = CommandBox.defaultWidth { didSet { defaults.set(Double(boxWidth), forKey: "boxWidth") } }
-    @Published var newBar: Bool { didSet { defaults.set(newBar, forKey: "newBar") } }
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
-    @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
+    @Published var orbPlace: OrbPlace { didSet { defaults.set(orbPlace.rawValue, forKey: "orbPlace") } }
     @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
     @Published var letModelSeeFreefall: Bool { didSet { defaults.set(letModelSeeFreefall, forKey: "seeFreefall") } }
     /// Drawings (Settings > General): the model may draw on screen, sees its
@@ -547,10 +546,9 @@ final class AppState: ObservableObject {
         actionSpeed = (d.string(forKey: "actionSpeed")).flatMap(ActionSpeed.init(rawValue:)) ?? .balanced
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
         countdown = min(10, max(1, storedCountdown))
-        newBar = d.bool(forKey: "newBar")
         boxWidth = CommandBox.width(d.object(forKey: "boxWidth") as? Double)
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
-        followCursor = d.object(forKey: "followCursor") as? Bool ?? true
+        orbPlace = OrbPlace(rawValue: d.string(forKey: "orbPlace") ?? "") ?? .center
         speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeFreefall = d.bool(forKey: "seeFreefall")
         drawingOn = d.object(forKey: "drawingOn") as? Bool ?? true
@@ -1084,7 +1082,11 @@ final class AppState: ObservableObject {
             self.liveDetail = l.error ?? l.provider.map { "\($0.split(separator: ":").last ?? "") · \(Int((l.fps ?? 1).rounded())) fps" }
             if !l.on && self.live { self.endLive(notify: false) }
         }
-        s.events.stopped = { [weak self] in self?.retireAnswer() }
+        s.events.stopped = { [weak self] in
+            self?.retireAnswer()
+            self?.abortListening()
+            self?.end(.stopped)
+        }
         s.events.guide = { [weak self] mark in
             // The new answer is a card on the screen: the bar must not keep
             // showing the one before it.
@@ -1107,7 +1109,7 @@ final class AppState: ObservableObject {
             self?.commandDone(c, out)
         }
         s.events.error = { [weak self] e in
-            if e.code == "insert" || e.code == "bad_event" { self?.insertFinished(ok: false, dryRun: false) }
+            if e.code == "insert" || e.code == "bad_event" { self?.insertFinished(ok: false, dryRun: false) } else if e.code != "accessibility" { self?.jobProblem = e.code }
             // The overlay shows the short line (ClientSession); when that
             // line could not say it all, the card has the whole reason.
             let n = CompanionNotice.error(code: e.code, message: e.message)
@@ -1275,7 +1277,18 @@ final class AppState: ObservableObject {
         connect()
     }
 
+    /// The Stop beside the orb, always there while anything runs. It ends the
+    /// job; with Live on and no job, it ends Live.
+    func stopFromOrb() {
+        let onlyLive = live && current == nil && overlay.model.confirm == nil && pendingText.isEmpty
+        stop()
+        if onlyLive { setLive(false) }
+    }
+
     func stop() {
+        abortListening()  // words still being said are not sent
+        overlay.model.answerConfirm(false)  // a question still open is a no, also without a session
+        end(.stopped)
         pendingText.removeAll()  // a request still waiting for the brain is dropped too
         session?.userStop()
         // A record of a session userStop cannot reach is stopped here too,
@@ -1624,7 +1637,36 @@ final class AppState: ObservableObject {
 
     // MARK: - Task bookkeeping
 
+    /// How the last job ended, under the orb for a few seconds.
+    @Published var ending: OrbLabel.Ending?
+    private var stoppedByUser = false
+    /// The error code the brain sent for the job that is running.
+    private var jobProblem: String?
+    private var endingTimer: DispatchWorkItem?
+
+    private func end(_ e: OrbLabel.Ending) {
+        if e == .stopped { stoppedByUser = true }
+        ending = e
+        endingTimer?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.ending = nil }
+        endingTimer = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + OrbLabel.endingSeconds, execute: w)
+    }
+
+    private func newJob() {
+        stoppedByUser = false
+        jobProblem = nil
+        ending = nil
+        endingTimer?.cancel()
+    }
+
     func taskUpdated(_ t: TaskUpdated) {
+        let before = tasks.first { $0.run == TaskBook.run(session: brainSession, task: t.task_id) }?.state
+        if t.state == "active", before != "active" { newJob() }
+        if before == "active" || before == nil || before == "queued",
+           let e = OrbLabel.Ending.of(state: t.state, stoppedByUser: stoppedByUser, problem: jobProblem) {
+            if !(e == .stopped && ending == .stopped) { end(e) }
+        }
         TaskBook.update(t, session: brainSession, mode: effectiveMode.rawValue, in: &tasks)
         // Task ids restart with each brain session; this set is cleared on connect.
         if MemoryPolicy.remembers(t, memoryOn: companion.memoryEnabled, firstRun: forcedMode != nil),

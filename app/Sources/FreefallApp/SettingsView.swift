@@ -89,10 +89,17 @@ struct SettingsView: View {
                     }
                     Text("Careful waits for the screen to settle after every step.").font(T.callout).foregroundStyle(P.ink2)
                 }
-                Toggle("New bar (preview)", isOn: $state.newBar)
-                Text("A single small bar replaces this window's main view. Off keeps the current one.").font(T.callout).foregroundStyle(P.ink2)
-                Toggle("Show the buddy", isOn: $state.showBuddy)
-                Toggle("Follow my cursor when idle", isOn: $state.followCursor)
+                Toggle(isOn: $state.showBuddy) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Keep the orb on screen")
+                        Text("Off: it shows only while Freefall is doing something, with Stop beside it.").font(T.callout).foregroundStyle(P.ink2)
+                    }
+                }
+                HStack {
+                    Text("Where the orb rests")
+                    Spacer()
+                    Segments(label: "Orb place", options: OrbPlace.allCases.map { ($0, $0.title) }, selection: $state.orbPlace).frame(width: 220)
+                }
             }
             Section(header: FormHeader("Drawing on screen")) {
                 Toggle(isOn: $state.drawingOn) {
@@ -352,7 +359,7 @@ struct SettingsView: View {
                         if let s { state.companion.talk = s }
                     }
                 }
-                LabeledContent("Open the command box") {
+                LabeledContent("Open the bar") {
                     ShortcutRecorder(current: state.companion.open, others: [state.companion.talk, state.companion.stop],
                                      clearable: true) { s in
                         state.companion.open = s

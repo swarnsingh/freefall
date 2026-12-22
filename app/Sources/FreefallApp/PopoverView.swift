@@ -25,14 +25,6 @@ struct PopoverView: View {
     }
 
     var body: some View {
-        if state.newBar {
-            NewBarView(state: state).fixedSize(horizontal: false, vertical: true)
-        } else {
-            classic
-        }
-    }
-
-    private var classic: some View {
         VStack(spacing: 0) {
             header.padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
             if let note = state.brainNote, state.status != .connected {
