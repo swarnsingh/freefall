@@ -147,7 +147,7 @@ private func makeAskState(
 
     let (blocked, _) = makeAskState(permissions: .init(screenRecording: false, accessibility: true, microphone: .allowed))
     blocked.answer = "Old answer"
-    blocked.ask("What is the capital of Japan?")
+    blocked.ask("open Help menu")  // a plain question would go: it needs no screen
     #expect(blocked.answer?.contains("Screen Recording is off for Freefall") == true)
     #expect(blocked.answerIsProblem)
 }

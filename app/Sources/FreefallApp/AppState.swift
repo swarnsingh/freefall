@@ -1120,7 +1120,8 @@ final class AppState: ObservableObject {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         // Name a missing permission now, instead of sending a request no frame can follow.
-        if let problem = checkReadiness(for: .typed) {
+        // A plain question still goes: the brain answers it in words, without the screen.
+        if let problem = checkReadiness(for: .typed), replay || !InputReadiness.isPlainQuestion(t) {
             notify(CompanionNotice(short: problem.short, full: problem.full), state: .error)
             return  // the draft stays, so the request can be sent again once it is fixed
         }

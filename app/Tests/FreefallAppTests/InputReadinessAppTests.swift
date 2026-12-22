@@ -107,3 +107,28 @@ private func readinessState(_ p: InputReadiness.Permissions, mic: CountingMic = 
     #expect(s.checkReadiness(for: .typed) == nil)
     #expect(recorded().count == 1)
 }
+
+/// The brain answers a plain question in words without the screen, so it goes
+/// out with both grants off. A request to do something does not, however it is put.
+@MainActor @Test func aPlainQuestionIsSentWithoutTheScreenButARequestToActIsNot() {
+    let (s, _) = readinessState(.init(screenRecording: false, accessibility: false, microphone: .denied))
+    s.draft = "What is the capital of Japan?"
+    s.ask("What is the capital of Japan?")
+    #expect(s.draft.isEmpty, "sent at once")
+    #expect(!s.answerIsProblem)
+
+    s.ask("Can you close this tab?")
+    #expect(s.answerIsProblem)
+
+    let (r, _) = readinessState(.init(screenRecording: false, accessibility: false, microphone: .denied))
+    r.ask("What is the capital of Japan?", replay: true)
+    #expect(r.answerIsProblem, "a replayed title may be the model's own words")
+}
+
+@Test(arguments: ["What is 8 times 8?", "Can you respond? Are you listening to me or not?", "Hey Freefall, can you hear me",
+                  "who\u{2019}s the president of France", "tell me a joke", "How do I make tea"])
+func theseArePlainQuestions(text: String) { #expect(InputReadiness.isPlainQuestion(text)) }
+
+@Test(arguments: ["Can you close the current tab of Google Chrome?", "could you please open Notes", "open the Downloads folder",
+                  "will you send it?", "tell Sam I am late", "search Google for hotels?", "please scroll down", "", "hey"])
+func theseAreNot(text: String) { #expect(!InputReadiness.isPlainQuestion(text)) }
