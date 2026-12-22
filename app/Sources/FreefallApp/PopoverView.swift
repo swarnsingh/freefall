@@ -297,7 +297,7 @@ struct PopoverView: View {
                             }
                             .padding(.horizontal, 7).frame(height: 22)
                             .background(Capsule().fill(P.surface))
-                            .overlay(Capsule().stroke(P.hairlineStrong, lineWidth: 0.5))
+                            .overlay(Capsule(style: .circular).stroke(P.hairlineStrong, lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Stop task")

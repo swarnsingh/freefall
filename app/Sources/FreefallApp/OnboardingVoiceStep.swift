@@ -76,8 +76,8 @@ extension OnboardingView {
                 Rectangle().fill(P.hairlineStrong).frame(height: 1).padding(.leading, 14)
                 cloudRow
             }
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(P.hairlineStrong, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surface))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(P.hairline, lineWidth: 1))
             Text(speechNote).font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
         }
     }

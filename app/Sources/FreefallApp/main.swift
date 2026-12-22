@@ -104,6 +104,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.show("disclosure")
         }
 
+        state.putInBar = { [weak self] text in
+            self?.orb?.model.draft = text
+            self?.orb?.openBar()
+        }
+        state.checkForUpdates = { [weak self] in self?.updates?.menuAction() }
         state.runOnboarding = { [weak self] in self?.rerunOnboarding() }
         state.shortcutsChanged = { [weak self] in self?.registerShortcuts() }
         registerShortcuts()

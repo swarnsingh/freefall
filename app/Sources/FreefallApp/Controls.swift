@@ -114,6 +114,7 @@ private struct ButtonBox: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: small ? Theme.Radius.small : Theme.Radius.button)
         content
             .font(small ? T.label : T.headline)
+            .lineLimit(1)
             .foregroundStyle(text)
             .padding(.horizontal, small ? 10 : 14)
             .frame(minHeight: small ? Theme.Size.controlSmall : Theme.Size.control)
@@ -166,9 +167,9 @@ struct SwitchTrack: View {
 
 struct CanopySwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack {
+        HStack(spacing: 14) {
             configuration.label
-            Spacer()
+            Spacer(minLength: 8)
             Button { configuration.isOn.toggle() } label: { SwitchTrack(isOn: configuration.isOn) }
                 .buttonStyle(.plain)
         }
@@ -179,10 +180,145 @@ struct CanopySwitch: ToggleStyle {
     }
 }
 
-struct FormHeader: View {
+// MARK: - Pages of rows
+
+/// The page behind Settings: a title, then cards, in one readable column that
+/// stays centred when the window is stretched.
+struct CardPage<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(title).font(T.title).foregroundStyle(P.ink).accessibilityAddTraits(.isHeader)
+                content
+            }
+            .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 24)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(SecondaryButton())
+        .background(P.surface)
+    }
+}
+
+/// One rounded card. Every view inside is a row, with a line between rows.
+struct Card<Content: View>: View {
+    var title: String?
+    let content: Content
+    init(_ title: String? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let title {
+                Text(title).font(T.label).foregroundStyle(P.ink2).padding(.leading, 2).accessibilityAddTraits(.isHeader)
+            }
+            _VariadicView.Tree(CardRows()) { content }
+                .frame(maxWidth: .infinity)
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surface))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(P.hairline, lineWidth: 1))
+        }
+    }
+}
+
+private struct CardRows: _VariadicView_MultiViewRoot {
+    func body(children: _VariadicView.Children) -> some View {
+        VStack(spacing: 0) {
+            ForEach(children) { c in
+                c.padding(.horizontal, 16).padding(.vertical, 11).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                if c.id != children.last?.id { Rectangle().fill(P.hairline).frame(height: 1) }
+            }
+        }
+    }
+}
+
+/// The words of a row: a bold label and one small grey line.
+struct RowLabel: View {
+    let title: String
+    var detail: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(T.headline).foregroundStyle(P.ink)
+            if let detail { Text(detail).font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+}
+
+/// Label left, control right.
+struct SettingRow<Control: View>: View {
+    let title: String
+    var detail: String?
+    @ViewBuilder var control: Control
+    var body: some View {
+        HStack(spacing: 14) {
+            RowLabel(title: title, detail: detail)
+            Spacer(minLength: 8)
+            control
+        }
+    }
+}
+
+struct ToggleRow: View {
+    let title: String
+    var detail: String?
+    @Binding var isOn: Bool
+    var body: some View {
+        Toggle(isOn: $isOn) { RowLabel(title: title, detail: detail) }.toggleStyle(CanopySwitch())
+    }
+}
+
+struct NoteRow: View {
     let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(T.caption).foregroundStyle(P.ink3) }
+    var color: Color = P.ink2
+    init(_ text: String, color: Color = P.ink2) { (self.text, self.color) = (text, color) }
+    var body: some View {
+        Text(text).font(T.callout).foregroundStyle(color).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+    }
+}
+
+/// The one drop-down: the current choice in a box, a tick in the list.
+struct DropDown<V: Hashable>: View {
+    let label: String
+    let options: [(value: V, title: String)]
+    @Binding var selection: V
+    var width: CGFloat = 220
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        let now = options.first { $0.value == selection }?.title ?? "Choose"
+        Menu {
+            Picker(label, selection: $selection) {
+                ForEach(options.indices, id: \.self) { i in Text(options[i].title).tag(options[i].value) }
+            }
+            .pickerStyle(.inline).labelsHidden()
+        } label: {
+            HStack(spacing: 8) {
+                Text(now).font(T.body).foregroundStyle(P.ink).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down").font(T.icon(10)).foregroundStyle(P.ink2)
+            }
+            .padding(.horizontal, 12)
+            .frame(width: width, height: Theme.Size.control)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.button).fill(P.raised))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.button).stroke(P.hairlineStrong, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .opacity(enabled ? 1 : 0.45)
+        .voiceControl(label, hint: "Opens the list", value: now)
+    }
+}
+
+/// A text box with the same height and corners as the buttons.
+struct FieldBox: ViewModifier {
+    func body(content: Content) -> some View {
+        content.textFieldStyle(.plain).font(T.body).foregroundStyle(P.ink)
+            .padding(.horizontal, 12).frame(height: Theme.Size.control)
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.field).fill(P.raised))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.field).stroke(P.hairlineStrong, lineWidth: 1))
+    }
 }
 
 func formatDuration(_ s: Double) -> String {
@@ -359,7 +495,7 @@ struct StatusTag: View {
         .foregroundStyle(on ? P.landed : P.ink2)
         .padding(.horizontal, 10).frame(minHeight: 26)
         .background(Capsule().fill(P.surface))
-        .overlay(Capsule().stroke(on ? P.landed : P.hairlineStrong, lineWidth: 1))
+        .overlay(Capsule(style: .circular).stroke(on ? P.landed : P.hairlineStrong, lineWidth: 1))
     }
 }
 

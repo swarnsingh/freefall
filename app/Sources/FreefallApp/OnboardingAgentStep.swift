@@ -138,8 +138,8 @@ extension OnboardingView {
                         accountRow(cli)
                     }
                 }
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(P.hairlineStrong, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surface))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(P.hairline, lineWidth: 1))
             }
             if !checkingAccounts, [.signedOut, .apiKeyOnly].contains(state.agentAccounts[.codex]) || state.chatgptSigningIn != .idle {
                 VStack(alignment: .leading, spacing: 6) {

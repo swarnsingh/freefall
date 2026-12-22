@@ -195,7 +195,7 @@ struct OnboardingView: View {
     }
 
     /// "Freefall" and the three steps, as pills. The step in progress is
-    /// filled; finished ones carry a check (never colour alone).
+    /// raised and bold; finished ones carry a check (never colour alone).
     var topBar: some View {
         HStack(spacing: 12) {
             Text("Freefall").font(T.title).foregroundStyle(P.ink)
@@ -205,8 +205,8 @@ struct OnboardingView: View {
                 ForEach(OnboardingTab.allCases, id: \.self) { tab in tabPill(tab) }
             }
             .padding(3)
-            .background(Capsule().fill(P.surfaceSunken))
-            .overlay(Capsule().stroke(P.hairlineStrong, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.button).fill(P.surfaceSunken))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.button).stroke(P.hairline, lineWidth: 1))
             .accessibilityElement(children: .ignore)
             .voiceLabel(progressLabel)
         }
@@ -223,9 +223,13 @@ struct OnboardingView: View {
             }
             Text(tab.name).font(current ? T.label : T.callout)
         }
-        .foregroundStyle(current ? P.onAction : P.ink2)
+        .foregroundStyle(current ? P.ink : P.ink2)
         .padding(.horizontal, 12).frame(minHeight: 28)
-        .background(Capsule().fill(current ? P.action : Color.clear))
+        .background {
+            if current {
+                RoundedRectangle(cornerRadius: Theme.Radius.segment).fill(P.raised).shadow(color: P.shadow.opacity(0.12), radius: 1.5, y: 1)
+            }
+        }
     }
 
     var progressLabel: String {
@@ -422,8 +426,8 @@ struct OnboardingView: View {
             StatusTag(on: true, onText: "Allowed")
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(P.landed, lineWidth: 1.5))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surface))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(P.hairline, lineWidth: 1))
         .accessibilityElement(children: .ignore)
         .voiceLabel("\(p.name): allowed")
     }
@@ -463,8 +467,8 @@ struct OnboardingView: View {
                        hint: button == "Allow" ? "macOS asks you once" : "Opens Privacy & Security > \(p.name). Turn on Freefall there.")
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(current ? P.tint : P.surfaceSunken))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(current ? P.action : P.hairlineStrong, lineWidth: current ? 2 : 1))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surface))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(current ? P.action : P.hairline, lineWidth: current ? 1.5 : 1))
     }
 
     var micNote: String? {
@@ -524,7 +528,7 @@ struct OnboardingView: View {
                          isOn: $state.companion.memoryEnabled, hint: "Memory of your recent tasks and stated preferences")
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(P.hairline, lineWidth: 1))
             openLine
         }
     }
