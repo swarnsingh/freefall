@@ -1980,6 +1980,7 @@ class Session:
         return out
 
     DIRECT_WAIT_S = 3.0  # for the app a step opened to be in front
+    OTHER_APP_S = 0.8  # closing a panel passes the front through another app for a moment
 
     async def direct_step(self, last, rest, mode, before=None):
         """The next step of a request as an instant command, or None for the
@@ -2004,13 +2005,18 @@ class Session:
                 return name if instant.app_name(name) == instant.app_name(app) else None
             return name if last.kind not in ("open", "links") or instant.is_browser(name) else None
 
+        other, since = None, 0.0
         while front() is None and time.monotonic() < until:
             now = self.front_shared()
-            if now is not None and now != before:
-                break  # a third app came forward: the planner looks
+            if now != other:
+                other, since = now, time.monotonic()
+            elif now is not None and now != before and time.monotonic() - since > self.OTHER_APP_S:
+                break  # a third app came forward and stayed: the planner looks
             await asyncio.sleep(0.05)
-        if (name := front()) is None or not await self.screen_still():
-            return None
+        if (name := front()) is None:
+            return self._not_direct("another app is in front")
+        if not await self.screen_still():
+            return self._not_direct("the screen keeps changing")
         can_type = (
             last.kind == "press" and tuple(last.keys) in instant.FRESH_FIELD_KEYS and rest[:4].lower() == "type"
             and await self.typing_in_a_field()
@@ -2018,14 +2024,20 @@ class Session:
         step = instant.next_step(
             rest, can_type=can_type, platform=self.platform, app=name, windows=None
         )
-        if step is None or front() != name:
-            return None
+        if step is None:
+            return self._not_direct("no trusted report of a text box" if rest[:4].lower() == "type" else "not a plain step here")
+        if front() != name:
+            return self._not_direct("the app in front changed")
         intent, part, left = step
         # An open brings its own app forward; anything else is for this app
         # only, checked again after the gate, just before it is sent.
         return (intent if intent.kind == "open" else replace(intent, expected_app=name)), part, left
 
-    async def typing_in_a_field(self, wait_s=2.0):
+    def _not_direct(self, why):
+        """Why a plain step went to the planner after all (no app or user text)."""
+        log(f"direct step: {why}")
+
+    async def typing_in_a_field(self, wait_s=2.5):
         """The app reported, after the last key that moved focus, that the
         keyboard is in a text box."""
         end = time.monotonic() + wait_s

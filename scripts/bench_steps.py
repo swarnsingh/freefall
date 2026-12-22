@@ -55,6 +55,10 @@ class Mac:
         a = cmd.args
         if cmd.verb == "open":
             await asyncio.sleep(rng.uniform(1.0, 1.8) if self.trouble == "slow" else rng.uniform(0.15, 0.5))
+            if self.front != a["text"]:
+                self.front = "Ollama"  # a closing panel passes the front through another app
+                await changed()
+                await asyncio.sleep(rng.uniform(0.1, 0.5))
             self.front = a["text"]
             await changed()
             if self.trouble == "steal":
@@ -101,6 +105,7 @@ def missing(mac, lines):
     return todo
 
 
+REPORT_AFTER_S = 3.0  # 0: an app from before it kept reporting
 LOCK = contextvars.ContextVar("lock")  # one simulated Mac's own acting lock
 
 
@@ -145,7 +150,7 @@ async def one(name, think_ms, rng):
                     "drive_consent": True, "capabilities": ["draw", "confirm.bind"],
                     "displays": [dict(id=1, width_pt=128, height_pt=96, scale=1, origin=[0, 0])]})
     s.capture_mode = "screen"
-    seq, ran = 0, ""
+    seq, ran, ran_at, args_after = 0, "", 0.0, REPORT_AFTER_S
 
     async def receive(kind, **data):
         await s.receive(json.dumps({"type": kind, "data": data}))
@@ -166,10 +171,16 @@ async def one(name, think_ms, rng):
                               "after_cmd": ran}}
         await receive("client.state", held=[], frontmost_app=mac.front, pointer={"x": 5, "y": 5}, **focus)
 
-    async def heartbeat():  # the app reports twice a second (ClientSession.stateTimer)
+    async def heartbeat():
+        """The app looks twice a second (ClientSession.stateTimer) but reports
+        only a change, or for a while after a command (reportsState)."""
+        last = None
         while True:
             await asyncio.sleep(0.5)
-            await report()
+            now = (mac.front, mac.focused, ran)
+            if now != last or time.monotonic() - ran_at < args_after:
+                last = now
+                await report()
 
     asked = []
     sent, refused, state, last_task = [], [], None, None
@@ -178,7 +189,7 @@ async def one(name, think_ms, rng):
     await receive("input.text.append", text=request)
 
     async def play():
-        nonlocal last_task, ran
+        nonlocal last_task, ran, ran_at
         while True:
             event = await events.get()
             data = event["data"]
@@ -188,7 +199,7 @@ async def one(name, think_ms, rng):
                     cmd = parse_line(c["line"])
                     await receive("computer.command.results",
                                   results=[dict(cmd_id=c["cmd_id"], ok=isinstance(cmd, Command), at=s.clock.now())])
-                    ran = c["cmd_id"]
+                    ran, ran_at = c["cmd_id"], time.monotonic()
                     await mac.apply(cmd, changed, rng)
             elif event["type"] == "confirm.request":
                 asked.append(data.get("line") or data.get("summary") or "?")  # nobody answers: it must not act
@@ -256,9 +267,11 @@ if __name__ == "__main__":
     ap.add_argument("--think-ms", type=float, default=3000, help="simulated time of one model answer")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--at-once", type=int, default=12)
+    ap.add_argument("--report-after", type=float, default=3.0, help="0 for the old app, which reported only changes")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--compare", nargs=2, type=Path)
     args = ap.parse_args()
+    REPORT_AFTER_S = args.report_after
     if args.compare:
         print(compare(*(json.loads(p.read_text()) for p in args.compare)))
     else:

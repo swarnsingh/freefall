@@ -197,7 +197,12 @@ public final class ClientSession {
     var lastState: ClientState?
     var lastFocus: (role: String, title: String, context: String)?
     var lastFocusAfter: String?  // the last command run when `lastFocus` was read
-    var lastRanCmd: String?  // cmd_id of the last command this client finished
+    var lastRanCmd: String? { didSet { lastRanAt = Date() } }  // cmd_id of the last command this client finished
+    var lastRanAt = Date.distantPast
+    static let reportAfterCommand = 3.0  // seconds of steady reports after a command
+    static func reportsState(changed: Bool, sinceCommand: TimeInterval) -> Bool {
+        changed || sinceCommand < reportAfterCommand
+    }
     var seenCmds = SeenCommands()  // each cmd_id runs once per session
     var readingFocus = false
     /// When a command last ran here (clock seconds), for workingPID().
@@ -1058,7 +1063,9 @@ public final class ClientSession {
         // Only on change, and the pointer only coarsely, to keep traffic low.
         var coarse = s
         coarse.pointer = .init(x: (p.x / 50).rounded() * 50, y: (p.y / 50).rounded() * 50)
-        guard coarse != lastState else { return }
+        // After a command, also when nothing changed: the brain trusts a focus
+        // report only once it arrives a moment after the key that moved focus.
+        guard Self.reportsState(changed: coarse != lastState, sinceCommand: Date().timeIntervalSince(lastRanAt)) else { return }
         lastState = coarse
         var data = (try? JSONValue.from(s)) ?? [:]
         if case .object(var o) = data {

@@ -179,6 +179,17 @@ def test_another_app_in_front_stops_the_shortcuts(monkeypatch, front):
     assert "'open TextEdit'" in note and "continue with: 'new document" in note
 
 
+def test_a_front_that_passes_through_another_app_is_waited_for(monkeypatch):
+    async def app(ws, s):
+        await opened(ws, s, "Ollama")  # a panel closed on the way
+        await asyncio.sleep(0.3)
+        await state(ws, s, "TextEdit")
+        await new_document(ws, s, "AXWindow")
+
+    [(_, note)] = drive(monkeypatch, app)
+    assert "'new document'" in note
+
+
 @pytest.mark.parametrize("role", [None, "AXWindow", "AXList"])
 def test_no_text_box_in_focus_means_no_blind_typing(monkeypatch, role):
     async def app(ws, s):
