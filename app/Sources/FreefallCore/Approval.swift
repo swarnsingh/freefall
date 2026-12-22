@@ -3,8 +3,9 @@ import Foundation
 
 /// What a yes covers: the control an action lands on, and everything readable
 /// in the dialog or window around it (recipient, subject, body, attachment
-/// names, amounts), as one digest. The text itself is not kept, and neither
-/// it nor the digest ever leaves this Mac.
+/// names, amounts), as one digest. The few lines the review card shows
+/// (ReviewDetails) stay in memory only while the question or its yes is open.
+/// Neither they nor the digest ever leave this Mac.
 ///
 /// Limits, on purpose stated here: this sees only what the app exposes
 /// through Accessibility, and reading it and acting on it are two steps. The
@@ -80,7 +81,7 @@ public enum ApprovalScope {
     ///   for a last quick look (`unchanged`).
     public static func read<N: ContextNode>(target: N, same: (N, N) -> Bool, expired: () -> Bool = { false },
                                             facts: (N) -> Facts<N> = { ApprovalScope.facts($0) }) throws
-        -> (snapshot: Snapshot, fields: [(node: N, value: String)])
+        -> (snapshot: Snapshot, fields: [(node: N, value: String)], details: ReviewDetails)
     {
         guard let (root, window) = scope(of: target) else { throw Unreadable.noWindow }
         var hash = SHA256()
@@ -94,6 +95,7 @@ public enum ApprovalScope {
         var seen = 0, texts = 0
         var place: Int?
         var fields: [(node: N, value: String)] = []
+        var details = ReviewDetails()
         while let (n, depth) = stack.popLast() {
             if expired() { throw Unreadable.tooSlow }
             seen += 1
@@ -102,19 +104,26 @@ public enum ApprovalScope {
             if ignoredRoles.contains(f.role) { continue }
             guard !ElementContext.isSecure(role: f.role, subrole: f.subrole) else { throw Unreadable.password }
             let isTarget = same(n, target)
-            if isTarget { place = seen }
+            if isTarget {
+                place = seen
+                details.target = f.title.isEmpty ? f.label : f.title
+            }
             let value = f.value ?? ""
             let own = [f.title, f.label, value]
             add(String(depth)); add(f.role); add(f.subrole)
             own.forEach(add)
             if !isTarget, own.contains(where: { !$0.isEmpty }) { texts += 1 }
-            if editableRoles.contains(f.role) { fields.append((n, value)) }
+            own.forEach { details.scan($0) }
+            if editableRoles.contains(f.role) {
+                fields.append((n, value))
+                details.add(role: f.role, name: f.title.isEmpty ? f.label : f.title, value: value)
+            }
             for c in f.children.reversed() { stack.append((c, depth + 1)) }
         }
         guard let place else { throw Unreadable.targetMissing }
         guard texts > 0 || !window.isEmpty else { throw Unreadable.nothingToCheck }
         let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
-        return (Snapshot(digest: digest, place: place), fields)
+        return (Snapshot(digest: digest, place: place), fields, details)
     }
 
     /// The text fields read first may have changed while the rest was read:

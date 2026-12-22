@@ -39,7 +39,7 @@ struct ApprovalBindingTests {
         let s = ClientSession(config: cfg)
         let sent = Box<[Envelope]>([])
         s.connection.sentTap = { sent.value.append($0) }
-        s.approvalReader = { _, _, _ in { _ in screen.value } }
+        s.approvalReader = { _, _, _ in { _ in screen.value.map { ApprovalSeen(key: $0) } } }
         return (s, sent)
     }
 

@@ -200,12 +200,12 @@ final class AppState: ObservableObject {
     @Published var actionSpeed: ActionSpeed { didSet { defaults.set(actionSpeed.rawValue, forKey: "actionSpeed"); captureChanged(oldValue != actionSpeed) } }
     @Published var countdown: Int {
         didSet {
-            let clamped = min(10, max(1, countdown))
+            let clamped = min(50, max(10, countdown))
             if clamped != countdown {
                 countdown = clamped
                 return
             }
-            defaults.set(countdown, forKey: "countdown")
+            defaults.set(countdown, forKey: "reviewSeconds")
             session?.confirmCountdown = Double(countdown)
         }
     }
@@ -544,8 +544,8 @@ final class AppState: ObservableObject {
         }
         driveConsent = d.bool(forKey: "driveConsent")
         actionSpeed = (d.string(forKey: "actionSpeed")).flatMap(ActionSpeed.init(rawValue:)) ?? .balanced
-        let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
-        countdown = min(10, max(1, storedCountdown))
+        let storedCountdown = d.object(forKey: "reviewSeconds") as? Int ?? 40
+        countdown = min(50, max(10, storedCountdown))
         boxWidth = CommandBox.width(d.object(forKey: "boxWidth") as? Double)
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
         orbPlace = OrbPlace(rawValue: d.string(forKey: "orbPlace") ?? "") ?? .center
@@ -1115,6 +1115,10 @@ final class AppState: ObservableObject {
             let n = CompanionNotice.error(code: e.code, message: e.message)
             if n.full != n.short { self?.showProblem(n.full) }
         }
+        s.events.reviewRefused = { [weak self] why, _ in
+            self?.changedReview = why
+            Announcer.shared.announce("Freefall: \(why)", high: true)
+        }
         s.events.clock = { [weak self] c in self?.clock(c) }
         s.events.log = { NSLog("Freefall: %@", $0) }
     }
@@ -1134,6 +1138,7 @@ final class AppState: ObservableObject {
         // A completed answer belongs to the previous request. Remove it only
         // after this request passes readiness and is actually accepted.
         retireAnswer()
+        lastRequest = replay ? nil : t
         // Opening the command box activates Freefall; yield focus back before
         // Drive-mode HID input runs (the transient popover closes and the
         // floating panel stays visible with `hidesOnDeactivate = false`).
@@ -1495,6 +1500,7 @@ final class AppState: ObservableObject {
         listening = false
         session?.endAudio()
         retireAnswer()  // a spoken request is a new one too
+        lastRequest = nil
         overlay.model.set(state: .thinking)
     }
 
@@ -1521,6 +1527,8 @@ final class AppState: ObservableObject {
     /// The answer on screen belongs to an earlier request: take it away
     /// everywhere (the card in the bar, the bubble, the cards drawn on screen).
     func retireAnswer() {
+        changedReview = nil
+        failure = nil
         answer = nil
         answerNote = nil
         answerIsProblem = false
@@ -1644,7 +1652,33 @@ final class AppState: ObservableObject {
     private var jobProblem: String?
     private var endingTimer: DispatchWorkItem?
 
+    /// What was different after a yes, so the yes was not used.
+    @Published var changedReview: String?
+    /// The last job did not work out; the card offers what to do next.
+    @Published var failure: OrbLabel.Ending?
+    /// The user's own words for the last job; nil when it was spoken or made
+    /// by the model, so nothing else is ever sent again in the user's name.
+    private(set) var lastRequest: String?
+    var canRetry: Bool { lastRequest != nil }
+
+    func tryAgain() {
+        guard let r = lastRequest else { return }
+        ask(r + Self.carryOn)
+        lastRequest = r
+    }
+
+    /// The step the changed window stopped, from the window as it is now. The
+    /// question before it is asked anew.
+    func reviewAgain() {
+        let r = lastRequest
+        ask((r ?? "Finish the last step in the window in front.") + Self.carryOn)
+        lastRequest = r
+    }
+
+    static let carryOn = "\n\nPart of this may already be done. Look at the screen first, and do only what is still missing."
+
     private func end(_ e: OrbLabel.Ending) {
+        failure = e == .failed || e == .unconfirmed ? e : nil
         if e == .stopped { stoppedByUser = true }
         ending = e
         endingTimer?.cancel()
@@ -1654,9 +1688,12 @@ final class AppState: ObservableObject {
     }
 
     private func newJob() {
+        overlay.model.saidNo = false
         stoppedByUser = false
         jobProblem = nil
         ending = nil
+        failure = nil
+        changedReview = nil
         endingTimer?.cancel()
     }
 
@@ -1664,7 +1701,7 @@ final class AppState: ObservableObject {
         let before = tasks.first { $0.run == TaskBook.run(session: brainSession, task: t.task_id) }?.state
         if t.state == "active", before != "active" { newJob() }
         if before == "active" || before == nil || before == "queued",
-           let e = OrbLabel.Ending.of(state: t.state, stoppedByUser: stoppedByUser, problem: jobProblem) {
+           let e = OrbLabel.Ending.of(state: t.state, stoppedByUser: stoppedByUser || overlay.model.saidNo, problem: jobProblem) {
             if !(e == .stopped && ending == .stopped) { end(e) }
         }
         TaskBook.update(t, session: brainSession, mode: effectiveMode.rawValue, in: &tasks)

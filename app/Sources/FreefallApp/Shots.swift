@@ -151,11 +151,32 @@ enum PageRender {
         .padding(24).background(P.surfaceSunken)
     }
 
-    static let names = ["orb", "popover", "history"] + SettingsView.Pane.allCases.map { "settings-\($0.rawValue.lowercased())" }
+    static func cards(_ state: AppState) -> some View {
+        func row(_ k: ReviewDetails.Kind, _ n: String, _ v: String) -> ReviewDetails.Row { .init(kind: k, name: n, value: v) }
+        let mail = ReviewCard(title: "Send this email?", rows: [
+            row(.to, "To", "Sam Rao <sam@example.com>"), row(.subject, "Subject", "Trip to Agra"),
+            row(.message, "Message", "Hi Sam, the train leaves at 8:10 on Saturday. I booked two seats and put the tickets in our folder."),
+        ], approve: "Send to Sam Rao", never: "sends")
+        let blind = ReviewCard(title: "Send this?", rows: [row(.message, "Message", "See you at eight")],
+                               warning: "I can't read who this goes to. Check it in the window first.", approve: "Send", never: "sends")
+        let all: [OrbCard] = [
+            .review(id: "1", card: mail, ends: 40), .review(id: "2", card: blind, ends: 40),
+            .changed("The recipient is now Ana Ruiz, not who you approved. Nothing was done."), .failed(.failed, why: nil), .failed(.unconfirmed, why: nil),
+            .answer("The next train to Agra is at 8:10 from platform 4.", choices: []),
+            .answer("Which seat do you want?", choices: ["Window", "Aisle", "Any seat"]),
+        ]
+        return LazyVGrid(columns: [GridItem(.fixed(430)), GridItem(.fixed(430))], spacing: 4) {
+            ForEach(all.indices, id: \.self) { i in OrbCardView(model: CardModel(sample: all[i], state: state), now: 0) }
+        }
+        .padding(12).background(P.surfaceSunken)
+    }
+
+    static let names = ["orb", "cards", "popover", "history"] + SettingsView.Pane.allCases.map { "settings-\($0.rawValue.lowercased())" }
 
     static func page(_ name: String, _ state: AppState) -> AnyView {
         switch name {
         case "orb": return AnyView(orb(state))
+        case "cards": return AnyView(cards(state))
         case "history": return AnyView(HistoryView(state: state))
         case "popover": return AnyView(PopoverView(state: state).background(P.surface))
         default:
@@ -177,7 +198,7 @@ enum PageRender {
             for dark in [false, true] {
                 app.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 let host = NSHostingView(rootView: page(name, state))
-                let s = name == "popover" || name == "orb" ? host.fittingSize : size ?? (name == "history" ? NSSize(width: 780, height: 520) : NSSize(width: 700, height: 520))
+                let s = ["popover", "orb", "cards"].contains(name) ? host.fittingSize : size ?? (name == "history" ? NSSize(width: 780, height: 520) : NSSize(width: 700, height: 520))
                 let w = NSWindow(contentRect: NSRect(origin: .zero, size: s), styleMask: [.borderless], backing: .buffered, defer: false)
                 w.isReleasedWhenClosed = false
                 w.contentView = host

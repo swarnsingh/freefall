@@ -24,6 +24,9 @@ public final class OrbPanel: NSPanel {
         OwnWindows.set(windowNumber, ignoresMouseEvents: false)
     }
 
+    /// Hears every key first; true = used up.
+    public var onKey: ((NSEvent) -> Bool)?
+
     public override var canBecomeKey: Bool { true }
     public override var canBecomeMain: Bool { false }
 
@@ -31,6 +34,7 @@ public final class OrbPanel: NSPanel {
     /// or answer a question here.
     public override func sendEvent(_ event: NSEvent) {
         if OverlayPanel.dropsInjected(event.type, event.cgEvent) { return }
+        if event.type == .keyDown, onKey?(event) == true { return }
         super.sendEvent(event)
     }
 }
@@ -95,5 +99,17 @@ public struct LevelBars: View {
         }
         .frame(height: 16)
         .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Freefall's words on the screen: dark with white text, the same in light
+    /// and dark mode, so they stand apart from the app they are about.
+    public func darkCard() -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+        return background(shape.fill(Theme.Palette.pill))
+            .overlay(shape.stroke(Theme.Palette.onPill.opacity(0.16), lineWidth: 1))
+            .shadow(color: Theme.Palette.shadow.opacity(0.28), radius: 14, y: 8)
+            .environment(\.colorScheme, .dark)
     }
 }

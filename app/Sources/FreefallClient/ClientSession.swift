@@ -102,6 +102,9 @@ public struct SessionEvents {
     public var clock: (ClockReport) -> Void = { _ in }
     public var say: (String) -> Void = { _ in }
     public var error: (ErrorEvent) -> Void = { _ in }
+    /// A yes was not used because the window is no longer what the user
+    /// approved: what is different, in plain words, and the line.
+    public var reviewRefused: (String, String) -> Void = { _, _ in }
     public var commandDone: (WireCommand, ExecOutcome) -> Void = { _, _ in }
     public var safety: (SafetyEvent, Bool) -> Void = { _, _ in }  // (event, finished)
     public var frame: (CapturedFrame) -> Void = { _ in }
@@ -138,6 +141,8 @@ public final class ClientSession {
     private(set) var takeoverPending = false
     /// The newest yes (or question), tied to what was on screen then. Main thread.
     var approval: ApprovalBinding?
+    /// Why the last yes was not used, in plain words, until its step ends.
+    var reviewChange: String?
     /// How to read what a yes to a line covers. Replaceable in tests.
     lazy var approvalReader: (Command, AXNode?, CGPoint?) -> ApprovalBinding.Reader? = { [unowned self] command, node, point in
         ApprovalBinding.reader(for: command, node: node, point: point, executor: self.executor)
@@ -1202,13 +1207,15 @@ public final class ClientSession {
     }
 
     /// Show the question. `confirm` (ApprovalBinding.swift) comes first.
-    func ask(_ r: ConfirmRequest) {
+    /// `seen`: what the window held then; `near`: where the step lands.
+    func ask(_ r: ConfirmRequest, seen: ReviewDetails? = nil, near: CGRect? = nil) {
         if let o = overlay {
             // Live: the question is said out loud first, then answered by
             // voice, so give it at least 20 s.
             let limit = microphoneCapturing ? max(confirmCountdown, 20) : confirmCountdown
             o.model.requestConfirm(id: r.confirm_id, summary: r.summary,
-                                   countdown: Self.confirmWait(requested: r.countdown_s, limit: limit))
+                                   countdown: Self.confirmWait(requested: r.countdown_s, limit: limit),
+                                   card: ReviewCard.make(line: r.action?.line, summary: r.summary, details: seen), near: near)
         } else {
             let ok = config.autoConfirm ?? false
             events.log("confirmation \(ok ? "approved" : "denied") by --confirm policy")
@@ -1549,6 +1556,17 @@ public final class ClientSession {
         if let note = out.localNote {
             events.log("cmd \(cmd.cmd_id): \(config.captureMode == .app ? "Blocked by another app" : note)")
             if let o = overlay { o.model.showError(o.visibleToCapture || config.captureMode == .app ? "Blocked by another app" : note) }
+        }
+        if out.error == Executor.approvalChanged {
+            // Only when nothing went out may it say so.
+            let end = out.effect == .cancelled ? " Nothing was done." : " Check the window: part of it may have run."
+            let line = cmd.line
+            DispatchQueue.main.async { [weak self] in  // after `reviewChange`, which was queued first
+                guard let self else { return }
+                let why = self.reviewChange ?? "Something changed after you approved it."
+                self.reviewChange = nil
+                self.events.reviewRefused(why + end, line)
+            }
         }
         events.commandDone(cmd, out)
         if !queue.isEmpty {

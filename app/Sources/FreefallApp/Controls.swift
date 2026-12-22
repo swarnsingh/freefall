@@ -384,6 +384,22 @@ struct StopButton: View {
     }
 }
 
+/// A button on a dark card: white when it is the main one. The ring shows
+/// where the keyboard is.
+struct CardButtonStyle: ButtonStyle {
+    var strong = false
+    var focused = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(T.label).foregroundStyle(strong ? P.pill : P.onPill).lineLimit(1)
+            .padding(.horizontal, 14).frame(height: Theme.Size.control)
+            .background(Capsule().fill(strong ? P.onPill : P.onPill.opacity(0.16)))
+            .padding(4)
+            .overlay(Capsule(style: .circular).strokeBorder(P.canopyHi, lineWidth: 2.5).opacity(focused ? 1 : 0))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(Capsule())
+    }
+}
+
 /// A round button with only a symbol; its name is said and shown on hover.
 struct IconButton: View {
     let icon: String

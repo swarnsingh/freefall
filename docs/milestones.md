@@ -1,11 +1,11 @@
 # Freefall milestones
 
-Updated 22 December 2026. **10 of 19 done, 2 in progress, 7 pending.**
+Updated 22 December 2026. **11 of 19 done, 2 in progress, 6 pending.**
 
 | Stage | Done | In progress | Pending |
 |---|---|---|---|
 | 1. Reliability, safety and privacy | 8 | 1 | 0 |
-| 2. New look | 2 | 1 | 2 |
+| 2. New look | 3 | 1 | 1 |
 | 3. Speed and final install | 0 | 0 | 5 |
 
 ## Stage 1: reliability, safety and privacy (approved)
@@ -30,7 +30,7 @@ This is where the ideas from the Skydive and Hover report go in.
 |---|---|---|---|
 | 10 | One common design system | ✅ Done | One file sets every font, colour, size and corner. A test fails if any page sets its own |
 | 11 | The orb, its label and the bar | ✅ Done | The orb replaces the main window. The label names the job, with Stop beside it. Tested with a pretend brain, not yet live |
-| 12 | Answers, questions and arrows on the screen | 🟡 In progress | Change the recipient during a review, and nothing is sent |
+| 12 | Answers, questions and arrows on the screen | ✅ Done | Change the recipient during a review, and nothing is sent |
 | 13 | Settings, History and setup pages | ⬜ Pending | Every page stretches, in light and dark |
 | 14 | Pass the 2 Stage 2 gates | ⬜ Pending | Keyboard and VoiceOver; finding the orb |
 

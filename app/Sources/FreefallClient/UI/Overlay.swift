@@ -111,8 +111,8 @@ struct OverlayRootView: View {
                         .allowsHitTesting(false)
                 }
             }
-            // A question is always shown, wherever the Drop is and even when it is hidden.
-            if onThisScreen && (model.confirm != nil || (model.visible && model.home == nil)) {
+            // With an orb, the label and the review card are windows of their own.
+            if onThisScreen && model.visible && model.home == nil {
                 // Pill: centred on the body centre, its centre 22 pt + half height below it.
                 PillContent(model: model, time: pose.time)
                     .background(GeometryReader { g in

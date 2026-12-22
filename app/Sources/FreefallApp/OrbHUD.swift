@@ -196,6 +196,7 @@ final class OrbController {
     private let state: AppState
     private var watch: [AnyCancellable] = []
     private var screen: NSScreen?
+    private(set) var cards: CardController!
 
     init(state: AppState, openMore: @escaping () -> Void, openSettings: @escaping () -> Void) {
         self.state = state
@@ -215,6 +216,7 @@ final class OrbController {
                 .receive(on: DispatchQueue.main).sink { [weak self] in MainActor.assumeIsolated { self?.update() } },
         ]
         update()
+        cards = CardController(state: state, orbFrame: { [panel] in panel.frame }, openBar: { [weak self] in self?.openBar() })
     }
 
     /// The orb stays while it is wanted, and comes by itself while anything
@@ -251,6 +253,6 @@ final class OrbController {
     }
 
     func toggleBar() {
-        if model.barOpen { model.close() } else { openBar() }
+        if model.barOpen { model.close() } else if !cards.takeKeyboard() { openBar() }
     }
 }

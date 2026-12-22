@@ -64,6 +64,9 @@ public final class BuddyModel: ObservableObject {
         public var start: Double
         public var pausedFor: Double = 0
         public var hoverStart: Double?
+        public var card = ReviewCard.make(line: nil, summary: "")
+        /// Where the step lands (Quartz global), for placing the card.
+        public var near: CGRect?
         public func remaining(at time: Double) -> Double {
             let paused = pausedFor + (hoverStart.map { time - $0 } ?? 0)
             return max(0, total - (time - start - paused))
@@ -209,10 +212,14 @@ public final class BuddyModel: ObservableObject {
         return injected
     }
 
-    public func requestConfirm(id: String, summary: String, countdown: Double) {
-        confirm = Confirm(id: id, summary: summary, total: max(1, countdown), start: clock())
+    /// The last question of this job was answered no, or not at all.
+    public var saidNo = false
+
+    public func requestConfirm(id: String, summary: String, countdown: Double, card: ReviewCard? = nil, near: CGRect? = nil) {
+        let card = card ?? ReviewCard.make(line: nil, summary: summary)
+        confirm = Confirm(id: id, summary: summary, total: max(1, countdown), start: clock(), card: card, near: near)
         set(state: .waiting, text: "Waiting for you")
-        Announcer.shared.announce("Freefall wants to \(summary.lowercased()) in \(Int(countdown)) seconds", high: true)
+        Announcer.shared.announce("\(card.spoken) Cancel is chosen. It cancels itself in \(Int(countdown)) seconds.", high: true)
     }
 
     /// A "no" always counts. A "yes" counts only from the user: never in the
@@ -227,6 +234,7 @@ public final class BuddyModel: ObservableObject {
             onLog?("confirmation \(c.id) approved (\(source.rawValue))")
         }
         confirm = nil
+        saidNo = !approved
         if !approved { cancelPreview() }  // declined or timed out: the previewed line will not run
         onConfirm?(c.id, approved)
         set(state: approved ? .working : .idle)

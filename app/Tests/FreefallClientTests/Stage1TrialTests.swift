@@ -100,7 +100,7 @@ struct Stage1TrialTests {
             let s = ClientSession(config: cfg)
             let sent = Box<[Envelope]>([])
             s.connection.sentTap = { sent.value.append($0) }
-            s.approvalReader = { _, _, _ in { _ in gone.value ? nil : mail.read() } }
+            s.approvalReader = { _, _, _ in { _ in gone.value ? nil : mail.read().map { ApprovalSeen(key: $0) } } }
             let line = "press return", id = "q\(i)"
             s.confirm(ConfirmRequest(confirmID: id, cmdID: "c", summary: line, countdown: 60, action: .init(line: line, mode: "drive")))
             let end = Date().addingTimeInterval(2)

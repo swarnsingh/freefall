@@ -139,10 +139,10 @@ struct SettingsView: View {
                 Text("Always asks before sending, deleting, paying or entering a password")
                 Text("This cannot be turned off. A yes covers that one step only, and only while the window stays the same.").font(T.callout).foregroundStyle(P.ink2)
             }
-            Stepper(value: $state.countdown, in: 1...10) {
+            Stepper(value: $state.countdown, in: 10...50, step: 5) {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack { Text("Countdown"); Spacer(); Text("\(state.countdown) s").font(T.mono.monospacedDigit()).foregroundStyle(P.ink2) }
-                    Text("How long a confirmation waits. If you don't choose Now, Freefall does not do it.").font(T.callout).foregroundStyle(P.ink2)
+                    HStack { Text("Time to answer"); Spacer(); Text("\(state.countdown) s").font(T.mono.monospacedDigit()).foregroundStyle(P.ink2) }
+                    Text("How long a question waits for you. No answer always means no.").font(T.callout).foregroundStyle(P.ink2)
                 }
             }
             Toggle(isOn: $state.driveConsent) {

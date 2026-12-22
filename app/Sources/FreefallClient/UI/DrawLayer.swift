@@ -287,18 +287,19 @@ enum DrawRenderer {
         let shape = Path(roundedRect: r, cornerRadius: r.height / 2)
         c.drawLayer { l in
             l.addFilter(.shadow(color: Theme.Palette.shadow.opacity(0.25), radius: 4, y: 2))
-            l.fill(shape, with: .color(color))
+            l.fill(shape, with: .color(Theme.Palette.pill))
         }
-        c.stroke(shape, with: .color(Theme.Palette.onMark.opacity(0.85)), lineWidth: 1)
+        c.stroke(shape, with: .color(Theme.Palette.onPill.opacity(0.18)), lineWidth: 1)
         var x = r.minX + 8
-        mark(at: CGPoint(x: x + DrawMetrics.mark / 2, y: r.midY), disc: Theme.Palette.onMark, ink: color, in: &c)
+        mark(at: CGPoint(x: x + DrawMetrics.mark / 2, y: r.midY), disc: color, ink: Theme.Palette.onMark, in: &c)
         x += DrawMetrics.markSpan + 2
         if let icon {
-            let img = c.resolve(Image(systemName: icon))
+            var img = c.resolve(Image(systemName: icon))
+            img.shading = .color(Theme.Palette.onPill)
             c.draw(img, in: CGRect(x: x, y: r.midY - 7, width: 14, height: 14))
             x += 18
         }
-        let t = c.resolve(Text(text).font(Font(DrawMetrics.labelFont)).foregroundColor(Theme.Palette.onMark))
+        let t = c.resolve(Text(text).font(Font(DrawMetrics.labelFont)).foregroundColor(Theme.Palette.onPill))
         c.draw(t, at: CGPoint(x: x, y: r.midY), anchor: .leading)
     }
 
@@ -423,7 +424,7 @@ struct NoteCard: View {
         .overlay(alignment: .leading) {
             RoundedRectangle(cornerRadius: Theme.Radius.bar).fill(accent).frame(width: 3).padding(.vertical, 8).padding(.leading, 4)
         }
-        .floatingSurface(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+        .darkCard()
     }
 }
 
@@ -460,7 +461,7 @@ struct AnswerCard: View {
             .frame(maxHeight: DrawMetrics.answerMaxHeight - 40)
         }
         .frame(width: DrawMetrics.answerWidth, alignment: .leading)
-        .floatingSurface(RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+        .darkCard()
         .contentShape(Rectangle())
         .onTapGesture(perform: onClose)
         // Belt and braces with attributed(): no URL ever opens from the card.

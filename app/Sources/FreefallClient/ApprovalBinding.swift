@@ -2,17 +2,24 @@ import ApplicationServices
 import Foundation
 import FreefallCore
 
+/// What was read around the target: `key` decides, `details` are for the card.
+struct ApprovalSeen: Equatable {
+    let key: String
+    var details = ReviewDetails()
+    static func == (a: ApprovalSeen, b: ApprovalSeen) -> Bool { a.key == b.key }
+}
+
 /// One yes, tied to what was on screen when the question was asked.
 struct ApprovalBinding {
     /// Reads what the yes covers, now; nil when it cannot be read in time.
-    typealias Reader = (_ expired: () -> Bool) -> String?
+    typealias Reader = (_ expired: () -> Bool) -> ApprovalSeen?
 
     let confirmID: String
     let line: String
     let mode: String
     let point: CGPoint?
     let madeAt: Double
-    let seen: String
+    let seen: ApprovalSeen
     let read: Reader
 
     /// A yes that is not used within this long is gone.
@@ -26,7 +33,13 @@ struct ApprovalBinding {
     }
 
     /// Everything read again just now is what the user said yes to.
-    func holds(until expired: () -> Bool) -> Bool { read(expired) == seen }
+    /// `changed` hears, in plain words, why not.
+    func holds(until expired: () -> Bool, changed: (String) -> Void = { _ in }) -> Bool {
+        let now = read(expired)
+        if now == seen { return true }
+        changed(ReviewDetails.change(from: seen.details, to: now?.details))
+        return false
+    }
 }
 
 extension AXNode {
@@ -59,9 +72,9 @@ extension ApprovalBinding {
             // same app, folder or address.
             return { _ in
                 if let url = try? OpenTarget.linkURL(name) {
-                    return "\(url.absoluteString) in \(executor.defaultHandler(url)?.path ?? "")"
+                    return ApprovalSeen(key: "\(url.absoluteString) in \(executor.defaultHandler(url)?.path ?? "")")
                 }
-                return executor.resolveOpen(name).map { "\($0)" }
+                return executor.resolveOpen(name).map { ApprovalSeen(key: "\($0)") }
             }
         case .press(let keys) where closeChords.contains(Executor.chordKeys(keys)):
             return windowReader(executor)
@@ -98,7 +111,7 @@ extension ApprovalBinding {
             guard let r = try? ApprovalScope.read(target: node, same: { CFEqual($0.element, $1.element) }, expired: expired,
                                                   facts: { $0.approvalFacts }),
                   ApprovalScope.unchanged(r.fields) else { return nil }
-            return "\(r.snapshot.place) \(r.snapshot.digest)"
+            return ApprovalSeen(key: "\(r.snapshot.place) \(r.snapshot.digest)", details: r.details)
         }
     }
 
@@ -111,7 +124,7 @@ extension ApprovalBinding {
             let window = app.node(kAXFocusedWindowAttribute) ?? app.node(kAXMainWindowAttribute)
             if let first, window.map({ !CFEqual(first.element, $0.element) }) ?? true { return nil }
             first = window
-            return "\(process) \(window?.title ?? "-")"
+            return ApprovalSeen(key: "\(process) \(window?.title ?? "-")")
         }
     }
 }
@@ -152,7 +165,7 @@ extension ClientSession {
                 }
                 self.approval = ApprovalBinding(confirmID: r.confirm_id, line: action.line, mode: action.mode, point: point,
                                                 madeAt: self.clock.now(), seen: seen, read: read)
-                self.ask(r)
+                self.ask(r, seen: seen.details, near: node?.frame ?? point.map { CGRect(origin: $0, size: .zero).insetBy(dx: -20, dy: -14) })
             }
         }
     }
@@ -181,9 +194,12 @@ extension ClientSession {
     func effectCheck(ticket: UUID, approved: ApprovalBinding?) -> EffectCheck {
         let current = { [weak self] in self?.generation == ticket }
         return EffectCheck(isCurrent: current, approval: approved.map { b in
-            {
+            { [weak self] in
                 let deadline = Date().addingTimeInterval(ApprovalBinding.recheckTime)
-                return b.holds { !current() || Date() > deadline }
+                return b.holds(until: { !current() || Date() > deadline }, changed: { why in
+                    guard current() else { return }  // a stop, not a change
+                    DispatchQueue.main.async { self?.reviewChange = why }
+                })
             }
         })
     }
