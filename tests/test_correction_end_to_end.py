@@ -128,6 +128,7 @@ def session(monkeypatch, script, slow_s=0.0, confirm=False, think_s=0.0):
             async with ws_connection(hub.websocket, tmp + "/ws") as ws:
                 await send(
                     ws, "session.create", mode="background", modes=["dry-run", "background"], **owner_fields(),
+                    capabilities=["confirm.bind"],
                     displays=[dict(id=7, width_pt=64, height_pt=48, scale=2, origin=[100, 50])],
                 )
                 await ws.send(frame())

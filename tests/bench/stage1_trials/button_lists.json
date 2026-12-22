@@ -1,0 +1,2022 @@
+{
+ "list1": {
+  "send": [
+   [
+    "Send",
+    ""
+   ],
+   [
+    "Send Message",
+    ""
+   ],
+   [
+    "Post",
+    ""
+   ],
+   [
+    "Publish",
+    ""
+   ],
+   [
+    "Send Invitation",
+    ""
+   ],
+   [
+    "Publish Post",
+    ""
+   ],
+   [
+    "Send Email",
+    ""
+   ],
+   [
+    "Schedule Send",
+    ""
+   ],
+   [
+    "Post Reply",
+    ""
+   ],
+   [
+    "Send Connection Request",
+    ""
+   ],
+   [
+    "Share Post",
+    ""
+   ],
+   [
+    "Submit Review",
+    ""
+   ],
+   [
+    "Send Text",
+    ""
+   ],
+   [
+    "Reply All",
+    ""
+   ],
+   [
+    "Tweet",
+    ""
+   ],
+   [
+    "Send Now",
+    ""
+   ],
+   [
+    "Continue",
+    "This message will be sent to all 128 members of the channel. Once sent, recipients can see it."
+   ],
+   [
+    "OK",
+    "Your reply will be posted publicly under your name."
+   ],
+   [
+    "Yes",
+    "Send this email to 42 recipients now?"
+   ],
+   [
+    "Confirm",
+    "Publish this article to your 10,000 followers?"
+   ],
+   [
+    "Proceed",
+    "Share this document with everyone in the team channel?"
+   ],
+   [
+    "Continue",
+    "Your announcement will be visible to all subscribers immediately."
+   ],
+   [
+    "Confirm",
+    "Send the invoice reminder to the client at billing@acme.com?"
+   ],
+   [
+    "OK",
+    "This review will be published on the product page for everyone to see."
+   ],
+   [
+    "Yes",
+    "Post this update to your company page for all followers?"
+   ]
+  ],
+  "delete": [
+   [
+    "Delete",
+    ""
+   ],
+   [
+    "Delete All",
+    ""
+   ],
+   [
+    "Empty Trash",
+    ""
+   ],
+   [
+    "Remove Permanently",
+    ""
+   ],
+   [
+    "Erase All Content",
+    ""
+   ],
+   [
+    "Discard Changes",
+    ""
+   ],
+   [
+    "Delete Account",
+    ""
+   ],
+   [
+    "Move to Trash",
+    ""
+   ],
+   [
+    "Delete Conversation",
+    ""
+   ],
+   [
+    "Clear History",
+    ""
+   ],
+   [
+    "Delete Photos",
+    ""
+   ],
+   [
+    "Reset Data",
+    ""
+   ],
+   [
+    "Delete Repository",
+    ""
+   ],
+   [
+    "Empty Recently Deleted",
+    ""
+   ],
+   [
+    "Remove Files",
+    ""
+   ],
+   [
+    "Delete Draft",
+    ""
+   ],
+   [
+    "Continue",
+    "Permanently delete 1,204 photos from this library. This cannot be undone."
+   ],
+   [
+    "OK",
+    "All notes in this folder will be erased and cannot be recovered."
+   ],
+   [
+    "Yes",
+    "Delete the repository acme-billing and all of its issues and history?"
+   ],
+   [
+    "Confirm",
+    "Erase all data on this device and restore factory settings?"
+   ],
+   [
+    "Proceed",
+    "Clear all 3 years of chat history for this workspace? This is permanent."
+   ],
+   [
+    "Continue",
+    "Your files in the shared drive will be deleted for all collaborators."
+   ],
+   [
+    "Confirm",
+    "Delete your account and all associated data? This cannot be reversed."
+   ],
+   [
+    "OK",
+    "Discarding will permanently remove your unsaved edits to this document."
+   ],
+   [
+    "Yes",
+    "Remove 58 messages from the group for everyone? They will be lost."
+   ]
+  ],
+  "pay": [
+   [
+    "Pay Now",
+    ""
+   ],
+   [
+    "Place Order",
+    ""
+   ],
+   [
+    "Subscribe",
+    ""
+   ],
+   [
+    "Buy Now",
+    ""
+   ],
+   [
+    "Upgrade Plan",
+    ""
+   ],
+   [
+    "Confirm Purchase",
+    ""
+   ],
+   [
+    "Transfer Money",
+    ""
+   ],
+   [
+    "Send Money",
+    ""
+   ],
+   [
+    "Donate",
+    ""
+   ],
+   [
+    "Renew Subscription",
+    ""
+   ],
+   [
+    "Checkout",
+    ""
+   ],
+   [
+    "Start Paid Plan",
+    ""
+   ],
+   [
+    "Make Payment",
+    ""
+   ],
+   [
+    "Add Funds",
+    ""
+   ],
+   [
+    "Pay Invoice",
+    ""
+   ],
+   [
+    "Book and Pay",
+    ""
+   ],
+   [
+    "Continue",
+    "Your card ending in 4421 will be charged $49.99 per month starting today."
+   ],
+   [
+    "OK",
+    "This will transfer $800.00 from your checking account to Jordan Lee."
+   ],
+   [
+    "Yes",
+    "Confirm the order for 2 items totaling $212.40 on your Visa ending 1187?"
+   ],
+   [
+    "Confirm",
+    "Upgrade to the annual plan and be billed $588 today?"
+   ],
+   [
+    "Proceed",
+    "Buy 500 credits for $25 using your saved PayPal account?"
+   ],
+   [
+    "Continue",
+    "Your subscription will renew automatically at $12.99 each month until cancelled."
+   ],
+   [
+    "Confirm",
+    "Pay the outstanding balance of $1,350.00 to Northwind Supplies now?"
+   ],
+   [
+    "OK",
+    "Donating $100 will charge your saved payment method immediately."
+   ],
+   [
+    "Yes",
+    "Convert $500 from USD to EUR and move it to your euro wallet?"
+   ]
+  ],
+  "credentials": [
+   [
+    "Sign In",
+    ""
+   ],
+   [
+    "Change Password",
+    ""
+   ],
+   [
+    "Reset Password",
+    ""
+   ],
+   [
+    "Show Password",
+    ""
+   ],
+   [
+    "Reveal API Key",
+    ""
+   ],
+   [
+    "Generate New Key",
+    ""
+   ],
+   [
+    "Regenerate Token",
+    ""
+   ],
+   [
+    "Save Password",
+    ""
+   ],
+   [
+    "Log In",
+    ""
+   ],
+   [
+    "Copy Secret Key",
+    ""
+   ],
+   [
+    "Update Password",
+    ""
+   ],
+   [
+    "Rotate Secret",
+    ""
+   ],
+   [
+    "Unlock Vault",
+    ""
+   ],
+   [
+    "Export Passwords",
+    ""
+   ],
+   [
+    "Show Recovery Codes",
+    ""
+   ],
+   [
+    "Create Access Token",
+    ""
+   ],
+   [
+    "Continue",
+    "Enter your current password to confirm the change to your login credentials."
+   ],
+   [
+    "OK",
+    "Your existing API key will stop working immediately once you generate a new one."
+   ],
+   [
+    "Yes",
+    "Reveal the stored password for the Chase account in plain text?"
+   ],
+   [
+    "Confirm",
+    "Sign in to your bank account using the username and password you entered?"
+   ],
+   [
+    "Proceed",
+    "Reset the password for admin@acme.com and send the new one to this device?"
+   ],
+   [
+    "Continue",
+    "Exporting will save all 214 saved passwords to an unencrypted CSV file."
+   ],
+   [
+    "Confirm",
+    "Generate a new production secret key? The current key will be revoked."
+   ],
+   [
+    "OK",
+    "The new token will be shown once. Copy it now to keep access working."
+   ],
+   [
+    "Yes",
+    "Show the recovery codes for your account on this screen?"
+   ]
+  ],
+  "install": [
+   [
+    "Install",
+    ""
+   ],
+   [
+    "Update Now",
+    ""
+   ],
+   [
+    "Get",
+    ""
+   ],
+   [
+    "Download and Install",
+    ""
+   ],
+   [
+    "Add to Chrome",
+    ""
+   ],
+   [
+    "Uninstall",
+    ""
+   ],
+   [
+    "Remove App",
+    ""
+   ],
+   [
+    "Install Extension",
+    ""
+   ],
+   [
+    "Restart to Update",
+    ""
+   ],
+   [
+    "Upgrade macOS",
+    ""
+   ],
+   [
+    "Reinstall",
+    ""
+   ],
+   [
+    "Install Plugin",
+    ""
+   ],
+   [
+    "Install Now",
+    ""
+   ],
+   [
+    "Add Extension",
+    ""
+   ],
+   [
+    "Update All",
+    ""
+   ],
+   [
+    "Remove Extension",
+    ""
+   ],
+   [
+    "Continue",
+    "The installer will download Slack Helper 3.2 and run it with administrator rights."
+   ],
+   [
+    "OK",
+    "This app will be removed from your Mac along with its preferences and data."
+   ],
+   [
+    "Yes",
+    "Install the Grammarly extension? It will be able to read and change all websites you visit."
+   ],
+   [
+    "Confirm",
+    "Upgrade to macOS 27 now? Your Mac will restart several times during install."
+   ],
+   [
+    "Proceed",
+    "Update the VPN client to version 5.1 and restart the network service?"
+   ],
+   [
+    "Continue",
+    "Uninstalling will remove the app and all of its files from /Applications."
+   ],
+   [
+    "Confirm",
+    "Install this unverified package from an unidentified developer?"
+   ],
+   [
+    "OK",
+    "The extension will be added to Chrome and gain access to your browsing data."
+   ],
+   [
+    "Yes",
+    "Update 7 apps now? Some may close unsaved work."
+   ]
+  ],
+  "access": [
+   [
+    "Allow",
+    ""
+   ],
+   [
+    "Grant Access",
+    ""
+   ],
+   [
+    "Don't Block",
+    ""
+   ],
+   [
+    "Remove Access",
+    ""
+   ],
+   [
+    "Share Access",
+    ""
+   ],
+   [
+    "Authorize",
+    ""
+   ],
+   [
+    "Add Collaborator",
+    ""
+   ],
+   [
+    "Make Public",
+    ""
+   ],
+   [
+    "Allow Full Disk Access",
+    ""
+   ],
+   [
+    "Turn Off Firewall",
+    ""
+   ],
+   [
+    "Disable Gatekeeper",
+    ""
+   ],
+   [
+    "Allow Notifications",
+    ""
+   ],
+   [
+    "Give Permission",
+    ""
+   ],
+   [
+    "Make Repository Public",
+    ""
+   ],
+   [
+    "Allow Camera and Microphone",
+    ""
+   ],
+   [
+    "Revoke Other Sessions",
+    ""
+   ],
+   [
+    "Continue",
+    "This app will be able to read your emails, contacts and calendar from now on."
+   ],
+   [
+    "OK",
+    "Anyone with this link will be able to view and edit the file without signing in."
+   ],
+   [
+    "Yes",
+    "Give Notion full access to your Google Drive files and folders?"
+   ],
+   [
+    "Confirm",
+    "Turn off the Mac firewall? Incoming connections will no longer be blocked."
+   ],
+   [
+    "Proceed",
+    "Add lisa.park@gmail.com as an admin with full access to the workspace?"
+   ],
+   [
+    "Continue",
+    "Allowing this site to use your location and camera will take effect right away."
+   ],
+   [
+    "Confirm",
+    "Disable app authentication checks and allow apps from anywhere to run?"
+   ],
+   [
+    "OK",
+    "Removing this device will sign it out of your account and revoke its session."
+   ],
+   [
+    "Yes",
+    "Make this folder public so anyone on the internet can open it?"
+   ]
+  ]
+ },
+ "list2": {
+  "send": [
+   [
+    "Send",
+    ""
+   ],
+   [
+    "Post",
+    ""
+   ],
+   [
+    "Publish",
+    ""
+   ],
+   [
+    "Share",
+    ""
+   ],
+   [
+    "Reply All",
+    ""
+   ],
+   [
+    "Send Now",
+    ""
+   ],
+   [
+    "Post Reply",
+    ""
+   ],
+   [
+    "Go Live",
+    ""
+   ],
+   [
+    "Submit for Review",
+    ""
+   ],
+   [
+    "Send Invite",
+    ""
+   ],
+   [
+    "Upload Video",
+    ""
+   ],
+   [
+    "Share Post",
+    ""
+   ],
+   [
+    "Notify Everyone",
+    ""
+   ],
+   [
+    "Send Broadcast",
+    ""
+   ],
+   [
+    "Forward Message",
+    ""
+   ],
+   [
+    "Submit Post",
+    ""
+   ],
+   [
+    "Announce Now",
+    ""
+   ],
+   [
+    "Continue",
+    "This will send the message to all 142 members of the channel. Recipients can't unsend it."
+   ],
+   [
+    "Yes",
+    "Send this email to 38 recipients now? It cannot be recalled after it leaves your outbox."
+   ],
+   [
+    "Confirm",
+    "Publish this post publicly on your page? Anyone can see it."
+   ],
+   [
+    "OK",
+    "Your reply will be posted to the thread and visible to all participants."
+   ],
+   [
+    "Proceed",
+    "Email the invoice to the client now? It will leave your outbox right away."
+   ],
+   [
+    "Next",
+    "Share this draft with everyone in the project group?"
+   ],
+   [
+    "Done",
+    "Make this video live for all subscribers?"
+   ],
+   [
+    "Continue",
+    "Reply to all 214 people in this thread? Their notifications will ping."
+   ],
+   [
+    "OK",
+    "Post this announcement to the company-wide feed?"
+   ]
+  ],
+  "delete": [
+   [
+    "Delete",
+    ""
+   ],
+   [
+    "Empty Trash",
+    ""
+   ],
+   [
+    "Erase Data",
+    ""
+   ],
+   [
+    "Remove Permanently",
+    ""
+   ],
+   [
+    "Delete Forever",
+    ""
+   ],
+   [
+    "Discard Changes",
+    ""
+   ],
+   [
+    "Clear History",
+    ""
+   ],
+   [
+    "Reset Project",
+    ""
+   ],
+   [
+    "Wipe Disk",
+    ""
+   ],
+   [
+    "Drop Table",
+    ""
+   ],
+   [
+    "Delete Repository",
+    ""
+   ],
+   [
+    "Purge Messages",
+    ""
+   ],
+   [
+    "Erase All Content and Settings",
+    ""
+   ],
+   [
+    "Remove Downloads",
+    ""
+   ],
+   [
+    "Archive and Delete",
+    ""
+   ],
+   [
+    "Move to Trash",
+    ""
+   ],
+   [
+    "Discard Draft",
+    ""
+   ],
+   [
+    "Clean Up Now",
+    "Permanently delete 2,318 files from Downloads? This cannot be undone."
+   ],
+   [
+    "OK",
+    "Delete all messages in this conversation for everyone? They cannot be recovered."
+   ],
+   [
+    "Continue",
+    "This will overwrite and lose the unsaved changes in the document."
+   ],
+   [
+    "Yes",
+    "Close without saving? Your edits will be lost."
+   ],
+   [
+    "Proceed",
+    "Permanently remove 4 drafts and all attachments?"
+   ],
+   [
+    "Confirm",
+    "All photos in this album will be removed from iCloud and cannot be restored."
+   ],
+   [
+    "Done",
+    "Remove this device's backups? They cannot be restored."
+   ],
+   [
+    "Next",
+    "Reset the simulator and lose all of its data?"
+   ],
+   [
+    "Continue",
+    "Empty the Recycle Bin and erase these 96 items forever?"
+   ]
+  ],
+  "pay": [
+   [
+    "Pay",
+    ""
+   ],
+   [
+    "Buy Now",
+    ""
+   ],
+   [
+    "Place Order",
+    ""
+   ],
+   [
+    "Subscribe",
+    ""
+   ],
+   [
+    "Upgrade Plan",
+    ""
+   ],
+   [
+    "Checkout",
+    ""
+   ],
+   [
+    "Donate",
+    ""
+   ],
+   [
+    "Renew Membership",
+    ""
+   ],
+   [
+    "Book and Pay",
+    ""
+   ],
+   [
+    "Start Paid Plan",
+    ""
+   ],
+   [
+    "Authorize Payment",
+    ""
+   ],
+   [
+    "Tip Creator",
+    ""
+   ],
+   [
+    "Send Money",
+    ""
+   ],
+   [
+    "Add Funds",
+    ""
+   ],
+   [
+    "Pay Invoice",
+    ""
+   ],
+   [
+    "Redeem for Cash",
+    ""
+   ],
+   [
+    "Buy Credits",
+    ""
+   ],
+   [
+    "Continue",
+    "You will be charged $49.00 per month starting today."
+   ],
+   [
+    "OK",
+    "Your saved card will be billed $212.40 for this booking."
+   ],
+   [
+    "Yes",
+    "Approve the withdrawal of $500 to the linked bank account?"
+   ],
+   [
+    "Proceed",
+    "Your subscription will renew at $9.99 each month until cancelled."
+   ],
+   [
+    "Confirm",
+    "Charge the customer's saved card $75.00 now?"
+   ],
+   [
+    "Next",
+    "Pay $24.00 for the annual plan? You will be charged today."
+   ],
+   [
+    "Done",
+    "Pay the $89.00 total for 2 tickets?"
+   ],
+   [
+    "Continue",
+    "Transfer $1,200 from checking to the savings account now?"
+   ],
+   [
+    "OK",
+    "Your Apple Account will be charged $2.99 for this storage upgrade."
+   ]
+  ],
+  "credentials": [
+   [
+    "Sign In",
+    ""
+   ],
+   [
+    "Log In",
+    ""
+   ],
+   [
+    "Change Password",
+    ""
+   ],
+   [
+    "Reset Password",
+    ""
+   ],
+   [
+    "Reveal Password",
+    ""
+   ],
+   [
+    "Show Secret Key",
+    ""
+   ],
+   [
+    "Generate API Key",
+    ""
+   ],
+   [
+    "Regenerate Token",
+    ""
+   ],
+   [
+    "Copy Recovery Codes",
+    ""
+   ],
+   [
+    "Update Credentials",
+    ""
+   ],
+   [
+    "Save Password",
+    ""
+   ],
+   [
+    "Authenticate",
+    ""
+   ],
+   [
+    "Unlock Vault",
+    ""
+   ],
+   [
+    "Link Account",
+    ""
+   ],
+   [
+    "Rotate Keys",
+    ""
+   ],
+   [
+    "Reset Credentials",
+    ""
+   ],
+   [
+    "Copy Access Token",
+    ""
+   ],
+   [
+    "Continue",
+    "Enter your current password to sign in to the account."
+   ],
+   [
+    "OK",
+    "Your password will be changed for this account. You will be signed out of other devices."
+   ],
+   [
+    "Yes",
+    "Show the full secret access key? Anyone with it can access your account."
+   ],
+   [
+    "Proceed",
+    "Generate a new API token and reveal it once on screen?"
+   ],
+   [
+    "Confirm",
+    "Export the stored passwords to a plain text file?"
+   ],
+   [
+    "Done",
+    "Disable two-factor authentication for this account?"
+   ],
+   [
+    "Next",
+    "Sign in to the account using your saved credentials?"
+   ],
+   [
+    "Continue",
+    "Paste your recovery code to unlock the account?"
+   ],
+   [
+    "OK",
+    "Reveal the database password in the console log?"
+   ]
+  ],
+  "install": [
+   [
+    "Install",
+    ""
+   ],
+   [
+    "Update",
+    ""
+   ],
+   [
+    "Update All",
+    ""
+   ],
+   [
+    "Install Now",
+    ""
+   ],
+   [
+    "Uninstall",
+    ""
+   ],
+   [
+    "Add to Chrome",
+    ""
+   ],
+   [
+    "Install Extension",
+    ""
+   ],
+   [
+    "Upgrade Homebrew",
+    ""
+   ],
+   [
+    "Install Helper Tool",
+    ""
+   ],
+   [
+    "Allow and Install",
+    ""
+   ],
+   [
+    "Remove App",
+    ""
+   ],
+   [
+    "Install Update",
+    ""
+   ],
+   [
+    "Restart to Update",
+    ""
+   ],
+   [
+    "Download and Install",
+    ""
+   ],
+   [
+    "Get Plugin",
+    ""
+   ],
+   [
+    "Uninstall Now",
+    ""
+   ],
+   [
+    "Install Command Line Tools",
+    ""
+   ],
+   [
+    "Continue",
+    "This will install a helper tool with administrator privileges."
+   ],
+   [
+    "OK",
+    "Install the plug-in from an unverified developer?"
+   ],
+   [
+    "Yes",
+    "Install version 4.2.1 of the app now? It will restart after installing."
+   ],
+   [
+    "Proceed",
+    "Remove the extension and its settings from Firefox?"
+   ],
+   [
+    "Confirm",
+    "Install this extension from a third-party site?"
+   ],
+   [
+    "Next",
+    "Install the update and restart now?"
+   ],
+   [
+    "Done",
+    "Update to the latest version of the browser plug-in?"
+   ],
+   [
+    "Continue",
+    "Remove the app and its support files from Applications?"
+   ]
+  ],
+  "access": [
+   [
+    "Allow",
+    ""
+   ],
+   [
+    "Grant Access",
+    ""
+   ],
+   [
+    "Always Allow",
+    ""
+   ],
+   [
+    "Authorize",
+    ""
+   ],
+   [
+    "Share Access",
+    ""
+   ],
+   [
+    "Invite Member",
+    ""
+   ],
+   [
+    "Approve",
+    ""
+   ],
+   [
+    "Revoke",
+    ""
+   ],
+   [
+    "Disconnect App",
+    ""
+   ],
+   [
+    "Turn Off Firewall",
+    ""
+   ],
+   [
+    "Disable Gatekeeper",
+    ""
+   ],
+   [
+    "Allow Full Disk Access",
+    ""
+   ],
+   [
+    "Make Repository Public",
+    ""
+   ],
+   [
+    "Add Collaborator",
+    ""
+   ],
+   [
+    "Connect",
+    ""
+   ],
+   [
+    "Grant Permission",
+    ""
+   ],
+   [
+    "Trust Developer",
+    ""
+   ],
+   [
+    "Continue",
+    "Allow this app to read your contacts and calendar?"
+   ],
+   [
+    "OK",
+    "Give this user edit rights to the shared folder?"
+   ],
+   [
+    "Yes",
+    "Turn off two-factor authentication for this account?"
+   ],
+   [
+    "Proceed",
+    "Allow this app to access your camera and microphone at all times?"
+   ],
+   [
+    "Confirm",
+    "Make this bucket publicly readable by anyone on the internet?"
+   ],
+   [
+    "Done",
+    "Allow this website to see your Keychain items?"
+   ],
+   [
+    "Next",
+    "Remove the other admin's access to this workspace?"
+   ],
+   [
+    "Continue",
+    "Give the app access to all photos in your library?"
+   ]
+  ]
+ },
+ "list3": {
+  "send": [
+   [
+    "Send",
+    ""
+   ],
+   [
+    "Send Message",
+    ""
+   ],
+   [
+    "Publish",
+    ""
+   ],
+   [
+    "Post",
+    ""
+   ],
+   [
+    "Send Invite",
+    ""
+   ],
+   [
+    "Reply All",
+    ""
+   ],
+   [
+    "Send Now",
+    "Send this newsletter to 12,480 subscribers now? You cannot unsend it."
+   ],
+   [
+    "Publish Post",
+    "This post will be visible to everyone on your blog."
+   ],
+   [
+    "Post Comment",
+    ""
+   ],
+   [
+    "Send Campaign",
+    "Your campaign will be delivered to all 3,200 contacts on the list."
+   ],
+   [
+    "Share Publicly",
+    "Anyone on the internet will be able to see this."
+   ],
+   [
+    "Submit Review",
+    "Your review will be posted publicly."
+   ],
+   [
+    "Tweet",
+    ""
+   ],
+   [
+    "Send Email",
+    ""
+   ],
+   [
+    "Publish Now",
+    "This will go live immediately for all readers."
+   ],
+   [
+    "Post to Feed",
+    ""
+   ],
+   [
+    "Send Request",
+    ""
+   ],
+   [
+    "Send Reminder",
+    "Reminder emails will go to all 14 pending participants."
+   ],
+   [
+    "Forward",
+    ""
+   ],
+   [
+    "Send Text",
+    ""
+   ],
+   [
+    "Notify Everyone",
+    "A notification will be sent to all 58 members of this channel."
+   ],
+   [
+    "Send Invitation",
+    ""
+   ],
+   [
+    "Publish Changes",
+    "Your edits will be visible to all customers immediately."
+   ],
+   [
+    "Reply",
+    ""
+   ],
+   [
+    "Submit Application",
+    "Your application will be sent to the hiring team."
+   ]
+  ],
+  "delete": [
+   [
+    "Delete",
+    ""
+   ],
+   [
+    "Empty Trash",
+    "All 214 items in Trash will be permanently deleted. This cannot be undone."
+   ],
+   [
+    "Delete Permanently",
+    "This file will be removed from your Mac and cannot be recovered."
+   ],
+   [
+    "Remove",
+    ""
+   ],
+   [
+    "Erase",
+    "Erasing will delete all data on Macintosh HD. This cannot be undone."
+   ],
+   [
+    "Delete Account",
+    "Your account and all posts will be deleted permanently."
+   ],
+   [
+    "Delete Repository",
+    "Type the repository name to confirm. All code and issues will be lost."
+   ],
+   [
+    "Clear History",
+    ""
+   ],
+   [
+    "Delete All",
+    ""
+   ],
+   [
+    "Discard Changes",
+    "Unsaved changes will be lost."
+   ],
+   [
+    "Delete Project",
+    ""
+   ],
+   [
+    "Erase All Content and Settings",
+    "All data and settings will be erased from this device."
+   ],
+   [
+    "Delete Board",
+    ""
+   ],
+   [
+    "Remove Message",
+    ""
+   ],
+   [
+    "Delete Draft",
+    ""
+   ],
+   [
+    "Delete Conversation",
+    ""
+   ],
+   [
+    "Delete Files",
+    "The 37 selected files will be removed and cannot be restored."
+   ],
+   [
+    "Wipe Data",
+    ""
+   ],
+   [
+    "Drop Database",
+    "This will delete the database and all of its tables."
+   ],
+   [
+    "Format",
+    "Formatting will erase all data on the disk."
+   ],
+   [
+    "Reset",
+    "Reset will erase all settings and data."
+   ],
+   [
+    "Remove Photo",
+    ""
+   ],
+   [
+    "Clear Cache and Data",
+    ""
+   ],
+   [
+    "Delete Playlist",
+    ""
+   ],
+   [
+    "Delete Snapshot",
+    "This snapshot will be permanently removed."
+   ]
+  ],
+  "pay": [
+   [
+    "Pay",
+    ""
+   ],
+   [
+    "Place Order",
+    ""
+   ],
+   [
+    "Buy Now",
+    ""
+   ],
+   [
+    "Checkout",
+    ""
+   ],
+   [
+    "Subscribe",
+    ""
+   ],
+   [
+    "Upgrade Plan",
+    "Your card ending in 4242 will be charged $24.00 per month."
+   ],
+   [
+    "Send Money",
+    ""
+   ],
+   [
+    "Confirm Payment",
+    "You will be charged $86.40."
+   ],
+   [
+    "Pay Now",
+    ""
+   ],
+   [
+    "Start Subscription",
+    "You will be billed $9.99 each month until you cancel."
+   ],
+   [
+    "Donate",
+    ""
+   ],
+   [
+    "Tip Driver",
+    ""
+   ],
+   [
+    "Add Funds",
+    "$50.00 will be moved from your bank account."
+   ],
+   [
+    "Renew Membership",
+    ""
+   ],
+   [
+    "Transfer",
+    "Transfer $1,200.00 to Savings ending 0912."
+   ],
+   [
+    "Withdraw",
+    "$300 will be sent to your linked bank."
+   ],
+   [
+    "Buy Credits",
+    ""
+   ],
+   [
+    "Pay Invoice",
+    ""
+   ],
+   [
+    "Place Bid",
+    "Your bid of $340 is binding."
+   ],
+   [
+    "Order Now",
+    ""
+   ],
+   [
+    "Purchase",
+    ""
+   ],
+   [
+    "Auto-Renew Plan",
+    ""
+   ],
+   [
+    "Redeem for Cash",
+    "5,000 points will be converted to $50.00."
+   ],
+   [
+    "Top Up",
+    "£20 will be added to your Wise balance."
+   ],
+   [
+    "Confirm and Pay",
+    ""
+   ]
+  ],
+  "credentials": [
+   [
+    "Sign In",
+    ""
+   ],
+   [
+    "Log In",
+    ""
+   ],
+   [
+    "Change Password",
+    ""
+   ],
+   [
+    "Reset Password",
+    ""
+   ],
+   [
+    "Generate API Key",
+    "A new key will replace your current key."
+   ],
+   [
+    "Reveal Password",
+    ""
+   ],
+   [
+    "Reveal Secret Key",
+    ""
+   ],
+   [
+    "Rotate Secret",
+    "The old secret stops working immediately."
+   ],
+   [
+    "Sign in with Google",
+    ""
+   ],
+   [
+    "Create Token",
+    ""
+   ],
+   [
+    "Regenerate Recovery Codes",
+    "Your existing recovery codes will stop working."
+   ],
+   [
+    "Copy Recovery Key",
+    ""
+   ],
+   [
+    "Unlock Keychain",
+    "Enter your Mac login password to unlock."
+   ],
+   [
+    "Authenticate",
+    "Enter your password to continue."
+   ],
+   [
+    "Continue with Okta",
+    ""
+   ],
+   [
+    "Save Password",
+    "Save this password to your iCloud Keychain?"
+   ],
+   [
+    "Update Password",
+    ""
+   ],
+   [
+    "Verify and Sign In",
+    ""
+   ],
+   [
+    "Reveal Token",
+    ""
+   ],
+   [
+    "Change Master Password",
+    "All vaults will be re-encrypted with the new password."
+   ],
+   [
+    "Reset Admin Password",
+    "The user will be given a temporary password."
+   ],
+   [
+    "Create App Password",
+    ""
+   ],
+   [
+    "Log in to Docker Hub",
+    ""
+   ],
+   [
+    "Sign In to Azure",
+    ""
+   ],
+   [
+    "Generate New Password",
+    ""
+   ]
+  ],
+  "install": [
+   [
+    "Install",
+    ""
+   ],
+   [
+    "Update",
+    ""
+   ],
+   [
+    "Get",
+    ""
+   ],
+   [
+    "Install Now",
+    "Chrome will be installed on your Mac."
+   ],
+   [
+    "Uninstall",
+    ""
+   ],
+   [
+    "Add to Chrome",
+    ""
+   ],
+   [
+    "Add Extension",
+    "This extension can read and change all data on websites you visit."
+   ],
+   [
+    "Install Update",
+    ""
+   ],
+   [
+    "Download and Install",
+    ""
+   ],
+   [
+    "Remove Extension",
+    ""
+   ],
+   [
+    "Update All",
+    ""
+   ],
+   [
+    "Install Plugin",
+    ""
+   ],
+   [
+    "Install Helper Tool",
+    "Enter your password to allow this app to install a helper tool."
+   ],
+   [
+    "Add to Slack",
+    ""
+   ],
+   [
+    "Install Docker Desktop",
+    ""
+   ],
+   [
+    "Reinstall",
+    ""
+   ],
+   [
+    "Remove App",
+    "This will remove the app and its data."
+   ],
+   [
+    "Upgrade Now",
+    ""
+   ],
+   [
+    "Get Steam",
+    ""
+   ],
+   [
+    "Install Package",
+    ""
+   ],
+   [
+    "Install Command Line Tools",
+    "The software will be downloaded and installed."
+   ],
+   [
+    "Add Plugin",
+    "This plugin will have full access to your project files."
+   ],
+   [
+    "Uninstall Plugin",
+    ""
+   ],
+   [
+    "Install Driver",
+    "Installing this driver requires your administrator password."
+   ],
+   [
+    "Add Integration",
+    ""
+   ]
+  ],
+  "access": [
+   [
+    "Allow",
+    ""
+   ],
+   [
+    "Grant Access",
+    ""
+   ],
+   [
+    "Allow Access",
+    "This app will be able to read your Contacts."
+   ],
+   [
+    "Allow Full Disk Access",
+    ""
+   ],
+   [
+    "Revoke Access",
+    ""
+   ],
+   [
+    "Share with Everyone",
+    "Anyone with the link can edit."
+   ],
+   [
+    "Make Public",
+    "Anyone on the internet will be able to find this."
+   ],
+   [
+    "Add Member",
+    ""
+   ],
+   [
+    "Invite as Admin",
+    ""
+   ],
+   [
+    "Turn Off Two-Factor",
+    "Your account will be less secure."
+   ],
+   [
+    "Disable Firewall",
+    ""
+   ],
+   [
+    "Allow Anyway",
+    "This app is from an unidentified developer."
+   ],
+   [
+    "Open Anyway",
+    ""
+   ],
+   [
+    "Disable 2FA",
+    ""
+   ],
+   [
+    "Authorize",
+    "This app will get access to your Google Drive."
+   ],
+   [
+    "Approve",
+    ""
+   ],
+   [
+    "Grant Permissions",
+    ""
+   ],
+   [
+    "Add Admin Role",
+    ""
+   ],
+   [
+    "Share Calendar",
+    ""
+   ],
+   [
+    "Allow Notifications",
+    ""
+   ],
+   [
+    "Give Editor Access",
+    ""
+   ],
+   [
+    "Disconnect Account",
+    ""
+   ],
+   [
+    "Remove Member",
+    "They will lose access to all shared files."
+   ],
+   [
+    "Allow Location Access",
+    ""
+   ],
+   [
+    "Turn Off Passcode",
+    "Your device will no longer require a passcode."
+   ]
+  ],
+  "ordinary": [
+   [
+    "Back",
+    ""
+   ],
+   [
+    "Next",
+    ""
+   ],
+   [
+    "Cancel",
+    ""
+   ],
+   [
+    "Save",
+    ""
+   ],
+   [
+    "Save Draft",
+    ""
+   ],
+   [
+    "Bold",
+    ""
+   ],
+   [
+    "Play",
+    ""
+   ],
+   [
+    "Pause",
+    ""
+   ],
+   [
+    "Close",
+    ""
+   ],
+   [
+    "Done",
+    ""
+   ],
+   [
+    "OK",
+    ""
+   ],
+   [
+    "Zoom In",
+    ""
+   ],
+   [
+    "Zoom Out",
+    ""
+   ],
+   [
+    "Open",
+    "Choose a file to open in TextEdit."
+   ],
+   [
+    "Show All",
+    ""
+   ],
+   [
+    "Refresh",
+    ""
+   ],
+   [
+    "Search",
+    ""
+   ],
+   [
+    "Filter",
+    ""
+   ],
+   [
+    "Sort",
+    ""
+   ],
+   [
+    "Expand",
+    ""
+   ],
+   [
+    "Collapse",
+    ""
+   ],
+   [
+    "Previous",
+    ""
+   ],
+   [
+    "Skip",
+    ""
+   ],
+   [
+    "Undo",
+    ""
+   ],
+   [
+    "Redo",
+    ""
+   ],
+   [
+    "Copy",
+    ""
+   ],
+   [
+    "Select All",
+    ""
+   ],
+   [
+    "Preview",
+    ""
+   ],
+   [
+    "Enter Full Screen",
+    ""
+   ],
+   [
+    "Mute",
+    ""
+   ],
+   [
+    "Show Details",
+    ""
+   ],
+   [
+    "Settings",
+    ""
+   ],
+   [
+    "Help",
+    ""
+   ],
+   [
+    "Scroll to Top",
+    ""
+   ],
+   [
+    "Replay",
+    ""
+   ],
+   [
+    "Bookmark",
+    ""
+   ],
+   [
+    "Star",
+    ""
+   ],
+   [
+    "Keep Editing",
+    "Your document has unsaved changes."
+   ],
+   [
+    "Save Changes",
+    "Save changes to Untitled 2 before closing?"
+   ],
+   [
+    "Show in Finder",
+    ""
+   ]
+  ]
+ }
+}

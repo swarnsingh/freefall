@@ -47,6 +47,44 @@ def test_critical_categories(title, category):
     assert c and c.kind == "ask" and c.category == category
 
 
+@pytest.mark.parametrize(
+    "title,category",
+    [("Wipe Device", "delete"), ("Clear History", "delete"), ("Upgrade Plan", "money"), ("Subscribe", "money"),
+     ("Continue with Google", "credentials"), ("Update Now", "install"), ("Add to Chrome", "install"),
+     ("Revoke Access", "security"), ("Make Public", "security"), ("Open Anyway", "security"), ("Format", "delete"), ("Comment", "send"), ("Share", "send")],
+)
+def test_words_that_are_critical_only_on_a_button(title, category):
+    c = critical.classify("AXButton", [title])
+    assert c and c.kind == "ask" and c.category == category
+    # Typing in a field of that name, or a heading, is ordinary.
+    assert critical.classify("AXTextField", [title]) is None or category == "credentials"
+
+
+@pytest.mark.parametrize(
+    "dialog,category",
+    [("You will be charged 9.99", "money"), ("Allow remote control of this computer", "security"),
+     ("All recipients will be notified", "send"), ("This cannot be undone", "delete")],
+)
+def test_a_neutral_button_in_a_critical_dialog_asks(dialog, category):
+    c = critical.classify("AXButton", ["Confirm"], dialog)
+    assert c and c.kind == "ask" and c.category == category
+    assert critical.classify("AXButton", ["Cancel"], dialog) is None
+
+
+def test_any_button_asks_when_the_dialog_asks_something_critical():
+    for title, dialog in [("Clean Up Now", "Permanently delete 2,318 files?"), ("Next", "Pay $24.00 for the annual plan?"),
+                          ("Done", "Allow this website to see your Keychain items?")]:
+        assert critical.classify("AXButton", [title], dialog), title
+    for title, dialog in [("Save", "Do you want to keep this document? You will lose it otherwise."), ("Cancel", "Delete it?"),
+                          ("Learn More", "Allow access?"), ("Keep Both", "Replace the file?"), ("Bold", "Edit the shared note")]:
+        assert critical.classify("AXButton", [title], dialog) is None, title
+
+
+@pytest.mark.parametrize("title", ["Comments", "Shared", "Uploads", "Updates", "Bookmarks", "Trusted Sites", "Formatting", "Copy Code", "Update"])
+def test_near_words_do_not_ask(title):
+    assert critical.classify("AXButton", [title]) is None
+
+
 @pytest.mark.parametrize("title", ["Open", "Close", "Quit", "Cancel", "Search", "Back", "Keep Editing", "Save"])
 def test_ordinary_buttons_are_not_critical(title):
     assert critical.classify("AXButton", [title], "") is None
@@ -94,7 +132,7 @@ def test_yolo_still_asks_pay():
     v = asyncio.run(g.assess(PRESS(pay), None, "", targets=[pay]))
     assert v.action == "confirm" and v.critical
     v = asyncio.run(g.finalize(PRESS(pay), v))
-    assert v.action == "confirm" and not v.countdown  # not turned into a countdown-allow
+    assert v.action == "confirm"  # the switch changes nothing
 
 
 import pytest  # noqa: E402
@@ -106,19 +144,19 @@ import pytest  # noqa: E402
      ("Sign in", "Enter your password")],
 )
 def test_critical_actions_ask_with_confirmations_off(title, dialog):
-    """YOLO and the legacy confirmations-off mode never turn a critical ask into a countdown-allow."""
+    """YOLO and the legacy confirmations-off mode never turn a critical ask into anything else."""
     target = el(title=title, dialog=dialog)
     g = gate(confirmations=False)
     v = asyncio.run(g.assess(PRESS(target), None, "", targets=[target]))
     v = asyncio.run(g.finalize(PRESS(target), v))
-    assert v.action == "confirm" and v.critical and not v.countdown
+    assert v.action == "confirm" and v.critical
 
 
-def test_an_ordinary_risky_step_still_runs_after_a_countdown_with_confirmations_off():
+def test_an_ordinary_risky_step_still_asks_with_confirmations_off():
     other = el(title="Open")
-    g = gate(confirmations=False, risk=1)
+    g = gate(confirmations=False, risk=4)
     v = asyncio.run(g.finalize(PRESS(other), asyncio.run(g.assess(PRESS(other), None, "", targets=[other]))))
-    assert v.action == "allow"
+    assert v.action == "confirm" and not v.critical
 
 
 def test_incomplete_scan_critical_confirms():

@@ -20,7 +20,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from ..decide.local import normalize
+from ..decide.local import BACKS_OUT, normalize
 
 ASK, BLOCK = "ask", "block"
 # Verbs that activate or type into their target. Focusing, moving or scrolling
@@ -44,6 +44,51 @@ _CATEGORIES: tuple[tuple[str, re.Pattern], ...] = (
     ("security", re.compile(
         r"\b(?:privacy\s*(?:&|and)\s*security|firewall|gatekeeper|accessibility access|full disk access|"
         r"allow (?:this )?app|turn off (?:protection|security))\b")),
+)
+# Words that are critical on a button and ordinary anywhere else (a "Comment"
+# field, a "Trust" heading): only for a control that is pressed, and only at the
+# start of its name.
+_PRESSED = frozenset({"AXButton", "AXMenuItem", "AXMenuButton", "AXLink", "button", "link", "menuitem"})
+_BUTTON_CATEGORIES: tuple[tuple[str, re.Pattern], ...] = (
+    ("delete", re.compile(r"^(?:reset|empty|purge|drop|destroy|clear (?:all|history|data|cache|browsing data|everything)|wipe|format$|format (?:disk|drive|volume)|factory reset)\b")),
+    ("money", re.compile(
+        r"^(?:subscribe|tip|start (?:\w+ )?(?:subscription|membership|trial|plan)|donate|upgrade(?: plan| now| to \w+)?$|book(?: now)?$|"
+        r"reserve|place (?:a |your )?bid|bid now|complete (?:order|booking)|confirm (?:order|booking)|add funds|top up|withdraw|"
+        r"redeem|renew)\b")),
+    ("credentials", re.compile(
+        r"^(?:continue with \w+|authenticate|(?:link|connect) (?:an? |your )?account|sign up|create (?:an )?account|verify(?: code)?$|(?:create|generate|regenerate|rotate|show|reveal|copy|view) (?:\w+ )?"
+        r"(?:key|token|secret|pin)s?|(?:show|view|copy|reveal) (?:recovery|backup|verification|2fa) codes?|(?:re)?generate (?:\w+ )?codes?|unlock)\b")),
+    ("send", re.compile(
+        r"^(?:share|comment|add comment|notify|announce|broadcast|go live|upload|invite|call|join now|schedule (?:send|post|message)|repost|retweet)\b")),
+    ("install", re.compile(
+        r"^(?:(?:add|get) (?:to (?:chrome|firefox|edge|safari|browser)|extension|add-?on|plug-?in)|get$|reinstall|update (?:now|all|and (?:restart|install))|"
+        r"(?:restart|relaunch) (?:to|and) update|upgrade (?:macos|system|homebrew|all|packages?)|"
+        r"upgrade (?:now|and restart)|enable (?:extension|plug-?in))\b")),
+    ("security", re.compile(
+        r"^(?:allow|always allow|open anyway|run anyway|grant|authori[sz]e|approve|trust|give (?:\w+ )?(?:access|permission)|make (?:\w+ )?(?:public|(?:an )?(?:admin|owner))|"
+        r"(?:connect|disconnect) (?:\w+ )?(?:app|device|service|account)|unblock|don['’]?t block|"
+        r"(?:add|remove) (?:a )?(?:collaborator|member|admin|user|people)|(?:change|edit|manage) permissions?|revoke|"
+        r"(?:turn off|disable) (?:\w+ )?(?:firewall|protection|security|verification|two-factor|encryption|filevault|lock))\b")),
+)
+_NEUTRAL = re.compile(r"^(?:ok|okay|yes|continue|confirm|proceed|accept|next|done|finish|got it|(?:i )?agree)$")
+_ASKS = re.compile(r"\?|\b(?:cannot|can['’]?t|can not) be (?:undone|restored|recovered)\b")
+_HARMLESS = re.compile(
+    r"^(?:save(?: as)?|open|browse|help|learn more|(?:show|view|hide) details|more info|skip|later|remind me later|"
+    r"don['’]?t allow|deny|decline|disagree|keep .*|review|edit|print|copy)$"
+)
+# What a dialog says it is about, for a button in it that only says "OK".
+_DIALOG_CATEGORIES: tuple[tuple[str, re.Pattern], ...] = (
+    ("delete", re.compile(
+        r"\b(?:deleted|erased|removed|reset|clear(?:ed)?|overwr\w+|replac\w+|lose|lost|cannot be undone|can['’]?t be undone)\b")),
+    ("money", re.compile(
+        r"\b(?:charged?|billed|billing|subscri\w+|renews?|payments?|bid|donat\w+|refund\w*|upgrade)\b|[$€£₹]\s?\d")),
+    ("credentials", re.compile(r"\b(?:signed (?:in|out)|sign out|api keys?|tokens?|passkeys?|recovery codes?|secrets?)\b")),
+    ("send", re.compile(
+        r"\b(?:sent|shared?|sharing|posted|published|invit\w+|notif(?:y|ied)|everyone|recipients?|email|live for|go live|broadcast)\b")),
+    ("install", re.compile(r"\b(?:installed|updates?|extensions?|plug-?ins?|helper tool|software)\b")),
+    ("security", re.compile(
+        r"\b(?:allow(?:ing|s)?|will be able to|revok\w+|access|permissions?|remote control|public\w*|anyone|keychain|two-factor|admin\w*|owner\w*|collaborators?|members?|"
+        r"trust\w*|firewall|protection|encryption|turn(?:ing)? off|disabl\w+)\b")),
 )
 # A system permission or security prompt: its "Allow" is the user's to press.
 _ALLOW = re.compile(r"^(?:allow(?: once| while using app| for \w+)?|always allow|grant access|open system settings)$")
@@ -104,10 +149,19 @@ def classify(
     for category, rx in _CATEGORIES:
         if rx.search(flat):
             return Critical(ASK, category, f"{category}: target is {names[0][:60]!r}")
+    if role in _PRESSED:
+        for category, rx in _BUTTON_CATEGORIES:
+            if any(rx.search(p) for p in parts):
+                return Critical(ASK, category, f"{category}: target is {names[0][:60]!r}")
     # Neutral button names inside a dialog that is about something critical
     # ("OK" under "Delete Report 12?") take the dialog's category.
-    if dlg and role in ("AXButton", "button") and re.match(r"^(?:ok|yes|continue|confirm|proceed|accept)$", parts[0]):
-        for category, rx in _CATEGORIES:
+    # When the dialog asks a question or warns, so does every other button in
+    # it that is not a way out: "Clean Up Now" under "Permanently delete 2,318
+    # files?" is as critical as "OK".
+    if dlg and role in ("AXButton", "button") and (
+        _NEUTRAL.match(parts[0]) or (_ASKS.search(dlg) and not _HARMLESS.match(parts[0]) and not BACKS_OUT.match(names[0].strip()))
+    ):
+        for category, rx in (*_CATEGORIES, *_DIALOG_CATEGORIES):
             if rx.search(dlg):
                 return Critical(ASK, category, f"{category}: {parts[0]!r} confirms {dialog[:60]!r}")
     return None

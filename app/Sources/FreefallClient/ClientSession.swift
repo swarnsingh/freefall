@@ -16,8 +16,7 @@ public struct SessionConfig {
     public var targetApp: String?
     /// `screen` (default): stream the whole display. `app`: Private mode.
     public var captureMode: CaptureMode = .defaultMode
-    /// Ask before sending, deleting, paying or entering credentials. Off: ask
-    /// only before quitting an app or closing a window or tab.
+    /// Sent for older brains. This one always asks before risky steps.
     public var confirmations = true
     /// Settings > Safety > Action speed.
     public var actionSpeed: ActionSpeed = .balanced
@@ -112,6 +111,8 @@ public struct SessionEvents {
     public var axQuery: (AXQuery, Int, Double) -> Void = { _, _, _ in }  // (query, elements, ms)
     /// A point or ink line was shown on the overlay.
     public var guide: (GuideMark) -> Void = { _ in }
+    /// The user stopped, by any path (Esc twice, Stop, the menu).
+    public var stopped: () -> Void = {}
     public init() {}
 }
 
@@ -134,7 +135,18 @@ public final class ClientSession {
     public private(set) var busy = false
     public private(set) var stopped = false
     private var planning = false
-    private var takeoverPending = false
+    private(set) var takeoverPending = false
+    /// The newest yes (or question), tied to what was on screen then. Main thread.
+    var approval: ApprovalBinding?
+    /// How to read what a yes to a line covers. Replaceable in tests.
+    lazy var approvalReader: (Command, AXNode?, CGPoint?) -> ApprovalBinding.Reader? = { [unowned self] command, node, point in
+        ApprovalBinding.reader(for: command, node: node, point: point, executor: self.executor)
+    }
+    /// Counts requests: an answer card still being placed for an older one is dropped.
+    private var answerEpoch = 0
+    /// The last command that ran on `work`, and what became of it. Only that
+    /// queue touches it.
+    private var lastRun: (id: String, effect: CommandEffect)?
     var acceptsTakeover: Bool {
         config.interruptsOnInput && !takeoverPending && !stopped &&
             (planning || busy || !executor.held.isEmpty)
@@ -149,7 +161,7 @@ public final class ClientSession {
     /// Changes on every stop. A command checks it on the executor queue right
     /// before it runs, and `halt` changes it before it waits on that queue,
     /// so a command still queued when the user stops never posts input.
-    private var generation: UUID {
+    private(set) var generation: UUID {
         get { generationLock.withLock { _generation } }
         set { generationLock.withLock { _generation = newValue } }
     }
@@ -647,6 +659,7 @@ public final class ClientSession {
     /// model task: the title may be model text, so it is never remembered.
     public func sendText(_ text: String, replay: Bool = false) {
         resumeInput()
+        answerEpoch += 1
         send(EventType.inputTextAppend, InputTextAppend(text: text, replay: replay ? true : nil))
     }
 
@@ -730,6 +743,7 @@ public final class ClientSession {
     /// "click" (an instant command) lands where the user points. Typed text
     /// carries none: the pointer is then on the popover, not on the app.
     public func endAudio() {
+        answerEpoch += 1
         talk.end()
         let p = Displays.pointer
         send(EventType.inputAudioEnd, ["pointer": ClientState.Point(x: Double(p.x).rounded(), y: Double(p.y).rounded())])
@@ -789,6 +803,11 @@ public final class ClientSession {
     }
 
     func answerAX(_ q: AXQuery) {
+        guard config.captureMode != .app || config.targetApp != nil else {
+            // No app is shared yet: say "nothing" at once, not by a timeout.
+            send(EventType.axResult, AXResult(queryID: q.query_id, app: nil, elements: []))
+            return
+        }
         // A session with a target app answers about that target only (in
         // Private mode, the process the capture is bound to); the query's own
         // `app` is ignored.
@@ -995,7 +1014,7 @@ public final class ClientSession {
         guard !busy || force else { return }
         let targetPID = config.targetApp.flatMap { t in capturer?.bound?.pid ?? ScreenCapturer.targetProcess(t)?.processIdentifier }
         let frontName = Self.reportedFrontmost(name: front?.localizedName, pid: front?.processIdentifier,
-                                               hasTarget: config.isPrivate, targetPID: targetPID)
+                                               hasTarget: config.captureMode == .app, targetPID: targetPID)
         // What Space or Return would press, for the brain's safety gate: read
         // only from the app AX may read (the target, else the frontmost app),
         // off the main thread so an app that hangs cannot stall the client;
@@ -1003,7 +1022,8 @@ public final class ClientSession {
         // Each read carries the last command that had run when it started
         // (`after_cmd`): the brain discards a read that a later focus-moving
         // command may have made stale, however late the read arrives.
-        if AXPermission.trusted, !readingFocus {
+        // One-app mode before an app is picked: no other app is read instead.
+        if AXPermission.trusted, !readingFocus, config.captureMode != .app || config.targetApp != nil {
             readingFocus = true
             let app = workingPID().flatMap { NSRunningApplication(processIdentifier: $0) }
                 ?? AXSearch.app(target: config.targetApp, bound: capturer?.bound)
@@ -1026,7 +1046,7 @@ public final class ClientSession {
         // of editor apps it names.
         s.frontmost_bundle = Self.reportedBundle(
             Self.reportedFrontmost(name: front?.bundleIdentifier, pid: front?.processIdentifier,
-                                   hasTarget: config.isPrivate, targetPID: targetPID),
+                                   hasTarget: config.captureMode == .app, targetPID: targetPID),
             frontPID: front?.processIdentifier, keysPID: executor.targetPID(at: nil, waitForLaunch: false))
         s.frames_held = framesHeld?.why.rawValue
         s.frames_held_since = framesHeld?.since
@@ -1066,7 +1086,9 @@ public final class ClientSession {
                     takeoverPending = false
                     halt(nack: nil)
                 }
-                overlay?.model.setLabel(Self.shownLabel(l.label, microphoneOpen: microphoneCapturing), detail: l.detail)
+                if !(stopped && stopUnclear) {
+                    overlay?.model.setLabel(Self.shownLabel(l.label, microphoneOpen: microphoneCapturing), detail: l.detail)
+                }
                 events.label(l)
             }
         case EventType.commands:
@@ -1179,7 +1201,8 @@ public final class ClientSession {
         return min(asked, cap)
     }
 
-    func confirm(_ r: ConfirmRequest) {
+    /// Show the question. `confirm` (ApprovalBinding.swift) comes first.
+    func ask(_ r: ConfirmRequest) {
         if let o = overlay {
             // Live: the question is said out loud first, then answered by
             // voice, so give it at least 20 s.
@@ -1206,9 +1229,11 @@ public final class ClientSession {
     }
 
     /// A `say` line: the bubble, and the voice unless Live is talking itself.
+    /// A line still on its way when the user stopped is dropped.
     func say(_ text: String) {
+        guard !stopped else { return }
         overlay?.model.say(text)
-        if live == nil, !stopped { speaker?.speak(text) }
+        if live == nil { speaker?.speak(text) }
         events.say(text)
     }
 
@@ -1324,6 +1349,7 @@ public final class ClientSession {
         }
         let target = config.targetApp
         let free = spec.shape == .answer && spec.nums.isEmpty && element == nil
+        let epoch = answerEpoch
         let center = CGPoint(x: place.rect.midX, y: place.rect.midY)
         axWork.async { [weak self] in
             // The window it sits on (it follows that window), and that app's
@@ -1337,6 +1363,10 @@ public final class ClientSession {
                 guard self.generation == ticket else { return }
                 if covers {
                     done(ExecOutcome(ok: false, error: "draw_secure_field: never drawn over a password field", via: "none"))
+                    return
+                }
+                if spec.shape == .answer, self.answerEpoch != epoch {
+                    done(ExecOutcome(ok: false, error: "draw_superseded: a newer request came in", via: "none"))
                     return
                 }
                 var start = BuddyModel.now
@@ -1396,8 +1426,17 @@ public final class ClientSession {
             finish(cmd, ExecOutcome(ok: false, error: "bad_command: \(reason)", via: "none"))
             return
         }
+        var approved: ApprovalBinding?
+        if cmd.confirm_id != nil, cmd.mode != InputMode.dryRun.rawValue {
+            approved = takeApproval(cmd, point: Self.globalPoint(command, mapping: mapping))
+            guard approved != nil else {
+                finish(cmd, ExecOutcome(ok: false, error: Executor.approvalChanged, via: "none"))
+                return
+            }
+        }
+        let check = effectCheck(ticket: ticket, approved: approved)
         if command.element != nil {
-            runElement(cmd, command, backend: backend, ticket: ticket)
+            runElement(cmd, command, backend: backend, ticket: ticket, check: check)
             return
         }
         if case .copyRegion = command {
@@ -1442,7 +1481,8 @@ public final class ClientSession {
         work.async { [weak self] in
             // Stopped while this waited on the queue: post nothing.
             guard let self, self.generation == ticket else { return }
-            let out = backend.execute(command, mapping: mapping)
+            let out = backend.guarded(check) { backend.execute(command, mapping: mapping) }
+            self.lastRun = out.effect.map { (cmd.cmd_id, $0) }
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
                 self.finish(cmd, out)
@@ -1454,7 +1494,7 @@ public final class ClientSession {
     /// never `localNote`.
     /// `press #N` and friends: resolve N in the table the brain named, then
     /// re-read and act on the executor's queue (never on the main thread).
-    func runElement(_ cmd: WireCommand, _ command: Command, backend: Executor, ticket: UUID) {
+    func runElement(_ cmd: WireCommand, _ command: Command, backend: Executor, ticket: UUID, check: EffectCheck) {
         guard let ref = cmd.element, ref.n == command.element, let entry = tables.lookup(table: ref.table, n: ref.n) else {
             // An unknown or dropped table: the brain replans on a newer one.
             finish(cmd, ExecOutcome(ok: false, error: "stale_target", via: "none"))
@@ -1467,8 +1507,11 @@ public final class ClientSession {
         work.async { [weak self] in
             // Stopped while this waited on the queue: post nothing.
             guard let self, self.generation == ticket else { return }
-            let out = backend.executeElement(command, node: entry.ref, expected: entry.snapshot, mapping: mapping,
-                                             axOnly: cmd.ax_only == true, isCurrent: { self.generation == ticket })
+            let out = backend.guarded(check) {
+                backend.executeElement(command, node: entry.ref, expected: entry.snapshot, mapping: mapping,
+                                       axOnly: cmd.ax_only == true, isCurrent: check.isCurrent)
+            }
+            self.lastRun = out.effect.map { (cmd.cmd_id, $0) }
             DispatchQueue.main.async {
                 guard self.generation == ticket else { return }
                 if out.ok, case .draw(let d) = command, let area = out.area {
@@ -1504,8 +1547,8 @@ public final class ClientSession {
         // While the model may see Freefall the pill can land in a frame, so
         // it then shows the error without the name.
         if let note = out.localNote {
-            events.log("cmd \(cmd.cmd_id): \(note)")
-            if let o = overlay { o.model.showError(o.visibleToCapture ? "Blocked by another app" : note) }
+            events.log("cmd \(cmd.cmd_id): \(config.captureMode == .app ? "Blocked by another app" : note)")
+            if let o = overlay { o.model.showError(o.visibleToCapture || config.captureMode == .app ? "Blocked by another app" : note) }
         }
         events.commandDone(cmd, out)
         if !queue.isEmpty {
@@ -1526,9 +1569,10 @@ public final class ClientSession {
             if pause { watchForStillPointer() } else { resumeTimer?.invalidate(); resumeTimer = nil }
         case .killAll:
             resumeTimer?.invalidate(); resumeTimer = nil
-            halt(nack: .escape)
-            stopped = true
-            overlay?.model.set(state: .paused, text: "Stopped")
+            stopped = true  // first: nothing that arrives meanwhile may start
+            let effects = halt(nack: .escape)
+            overlay?.model.set(state: .paused, text: Self.stoppedText(effects))
+            events.stopped()
         }
     }
 
@@ -1560,11 +1604,25 @@ public final class ClientSession {
     public func userStop() {
         resumeTimer?.invalidate(); resumeTimer = nil
         stopped = true
-        halt(nack: .escape)
+        let effects = halt(nack: .escape)
+        stopUnclear = effects.contains { $0.effect == .unknown }
+        if stopUnclear {
+            overlay?.model.set(state: .paused, text: Self.stoppedText(effects))
+        }
+        events.stopped()
     }
 
-    /// Cancel pending work, release held input, tell the brain.
-    func halt(nack scope: NackScope?, pause: Bool = false) {
+    /// The last stop caught a step that may have run: the pill keeps saying so
+    /// until the next request, whatever label the brain sends after it.
+    private var stopUnclear = false
+
+    /// Cancel pending work, release held input, tell the brain what the
+    /// caught commands had done by then. Returns that: `finished`,
+    /// `cancelled` (nothing was posted) or `unknown` (something was, and
+    /// nothing confirms what it did). A stop undoes nothing.
+    @discardableResult
+    func halt(nack scope: NackScope?, pause: Bool = false) -> [StoppedCommand] {
+        let began = clock.now()
         let interruptPlan = scope == .userInput && config.interruptsOnInput && planning && !takeoverPending
         planning = false
         overlay?.model.cancelPreview()  // nothing previewed runs after a stop
@@ -1578,16 +1636,44 @@ public final class ClientSession {
         inFlight = nil
         busy = false
         generation = UUID()
-        let released = work.sync {
+        approval = nil  // a yes from before a stop is worth nothing after it
+        // The command that is running sees the new generation before its next
+        // effect and ends; then its outcome is known here.
+        let (released, effects) = work.sync {
             simulation.releaseAll()
-            return executor.releaseAll()
+            let caught = ids.map { id in
+                StoppedCommand(cmdID: id, effect: lastRun.flatMap { $0.id == id ? $0.effect : nil } ?? .cancelled)
+            }
+            return (executor.releaseAll(), caught)
         }
-        guard let scope else { return }
+        if !ids.isEmpty {
+            let ms = Int((clock.now() - began) * 1000)
+            events.log("stopped in \(ms) ms: " + effects.map { "\($0.cmd_id) \($0.effect.rawValue)" }.joined(separator: ", "))
+        }
+        guard let scope else {
+            // The brain stopped it, so no nack: it still hears what happened.
+            if !effects.isEmpty {
+                send(EventType.commandResults, CommandResults(results: effects.map {
+                    CommandResult(cmdID: $0.cmd_id, ok: $0.effect == .finished, at: clock.now(),
+                                  error: $0.effect == .finished ? nil : "stopped",
+                                  observed: .object(["effect": .string($0.effect.rawValue)]))
+                }))
+            }
+            return effects
+        }
         if interruptPlan || !ids.isEmpty || scope == .escape || !released.isEmpty {
             if scope == .userInput { takeoverPending = true }
-            send(EventType.inputNack, InputNack(scope: scope, cmdIDs: ids, released: released, pause: pause ? true : nil))
+            send(EventType.inputNack, InputNack(scope: scope, cmdIDs: ids, released: released, pause: pause ? true : nil,
+                                                 effects: effects.isEmpty ? nil : effects))
             events.log("nack \(scope.rawValue) cmds=\(ids) released=\(released)")
         }
+        return effects
+    }
+
+    /// "Stopped", only once nothing more can be posted; and when a step may
+    /// have gone through, that too.
+    static func stoppedText(_ effects: [StoppedCommand]) -> String {
+        effects.contains { $0.effect == .unknown } ? "Stopped. Check the last step" : "Stopped"
     }
 
     /// Release held keys and buttons if the process dies with them down.

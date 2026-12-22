@@ -1,16 +1,14 @@
-"""With confirmations off, a risky line (send, delete, pay) is not asked
-about but waits a short countdown the user can cancel; with confirmations on
-nothing changes: the user is asked."""
+"""With confirmations off, a risky line (send, delete, pay) is still asked
+about: there is no countdown that lets it run. With nobody to answer it is
+refused, and a stop while the question is open means it never runs."""
 
 import asyncio
-import time
 
 import pytest
 
 from freefall.commands import parse_line
 from freefall.config import Config
 from freefall.safety.gate import SafetyGate, Verdict
-from freefall.server import dispatch
 from freefall.server.session import Session
 from test_safety_tasks_capture import FakeDecider
 
@@ -19,20 +17,21 @@ def run(coro):
     return asyncio.run(coro)
 
 
-def test_confirmations_off_marks_risky_lines_for_a_countdown():
+def test_confirmations_off_still_asks_about_risky_lines():
     off = SafetyGate(FakeDecider({"risk": 4}), live=True, confirmations=False, platform="macos")
+    off.confirm = None  # nobody answers: "no"
     v = run(off.check(parse_line("press cmd+delete")))
-    assert v.action == "allow" and v.countdown
+    assert v.action == "deny"
     on = SafetyGate(FakeDecider({"risk": 4}), live=True, confirmations=True, platform="macos")
-    on.confirm = None  # nobody answers: "no"
+    on.confirm = None
     v = run(on.check(parse_line("press cmd+delete")))
-    assert v.action == "deny" and not v.countdown
+    assert v.action == "deny"
 
 
-def test_a_safe_line_has_no_countdown():
+def test_a_safe_line_is_not_asked_about():
     off = SafetyGate(FakeDecider({"risk": 0}), live=True, confirmations=False, platform="macos")
     v = run(off.check(parse_line("click 10 10")))
-    assert v.action == "allow" and not v.countdown
+    assert v.action == "allow"
 
 
 def _gate(monkeypatch, mode="drive"):
@@ -43,8 +42,7 @@ def _gate(monkeypatch, mode="drive"):
     said = []
 
     async def emit(kind, **data):
-        if kind == "say":
-            said.append(data["text"])
+        said.append((kind, data))
 
     monkeypatch.setattr(s, "emit", emit)
     gate = s.brain().gate
@@ -52,37 +50,42 @@ def _gate(monkeypatch, mode="drive"):
     return gate, said
 
 
-def test_the_risky_line_runs_after_the_countdown(monkeypatch):
-    monkeypatch.setattr(dispatch, "RISKY_COUNTDOWN_S", 0.2)
+def test_the_risky_line_waits_for_an_answer_and_a_no_stops_it(monkeypatch):
     gate, said = _gate(monkeypatch)
+    asked = []
 
-    async def go():
-        t0 = time.monotonic()
-        v = await gate.finalize(parse_line("press cmd+return"), Verdict("confirm", "sends: cmd+return"))
-        return v, time.monotonic() - t0
+    async def no(cmd, verdict):
+        asked.append(cmd.raw)
+        return False
 
-    v, waited = run(go())
-    assert v.action == "allow" and waited >= 0.2
-    assert said and "Say stop" in said[0]
+    gate.confirm = no
+    v = run(gate.finalize(parse_line("press cmd+return"), Verdict("confirm", "sends: cmd+return")))
+    assert v.action == "deny" and asked == ["press cmd+return"]
 
 
-def test_a_stop_during_the_countdown_means_it_never_runs(monkeypatch):
-    monkeypatch.setattr(dispatch, "RISKY_COUNTDOWN_S", 5)
+def test_a_stop_while_the_question_is_open_means_it_never_runs(monkeypatch):
     gate, said = _gate(monkeypatch)
+    waiting = []
+
+    async def silent(cmd, verdict):
+        waiting.append(cmd.raw)
+        await asyncio.Event().wait()
+
+    gate.confirm = silent
 
     async def go():
         task = asyncio.create_task(gate.finalize(parse_line("press cmd+return"), Verdict("confirm", "sends")))
         await asyncio.sleep(0.05)
+        assert not task.done()  # no time limit of the gate's own lets it through
         task.cancel()  # what a stop does to the running task
         with pytest.raises(asyncio.CancelledError):
             await task
 
     run(go())
-    assert said  # the user was told what was about to happen
+    assert waiting == ["press cmd+return"]
 
 
-def test_dry_run_has_no_countdown(monkeypatch):
-    monkeypatch.setattr(dispatch, "RISKY_COUNTDOWN_S", 5)
+def test_dry_run_neither_asks_nor_waits(monkeypatch):
     gate, said = _gate(monkeypatch, mode="dry-run")
 
     async def go():
@@ -90,4 +93,4 @@ def test_dry_run_has_no_countdown(monkeypatch):
             return await gate.finalize(parse_line("press cmd+return"), Verdict("confirm", "sends"))
 
     run(go())
-    assert said == []
+    assert not [kind for kind, _ in said if kind in ("say", "confirm.request")]

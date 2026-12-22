@@ -7,7 +7,7 @@ import asyncio
 import pytest
 
 from brain_host import as_brain_host
-from test_instant import NoNetwork, ack, client, send, until
+from test_instant import NoNetwork, ack, client, page_moved, send, until
 
 from freefall import instant
 from freefall.commands import parse_line
@@ -126,6 +126,7 @@ def test_spoken_find_runs_with_no_model_and_through_the_gate(monkeypatch):
             c = (await until(ws, "computer.commands"))["cmds"][0]
             assert c["line"] == "press cmd+f" and c["mode"] == "background"
             await ack(ws, c)
+            await page_moved(ws, s, "gray")  # done only when the screen changed
             assert (await until(ws, "task.updated", state="done"))["title"] == "Open the find bar."
             await asyncio.wait_for(s.job, 1)
 

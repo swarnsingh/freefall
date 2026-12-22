@@ -30,7 +30,9 @@ def test_permanent_delete_confirms_before_the_decider(combo):
     decider = FakeDecider({"risk": 0})
     assert asyncio.run(gate.SafetyGate(decider).check(cmd)).action == "confirm"
     assert asyncio.run(gate.SafetyGate(mode="off", live=True).check(cmd)).action == "deny"
-    assert asyncio.run(gate.SafetyGate(mode="off", confirmations=False).check(cmd)).action == "allow"
+    # Confirmations off still asks, and with nobody to answer it is a no.
+    assert asyncio.run(gate.SafetyGate(mode="off", confirmations=False).check(cmd)).action == "confirm"
+    assert asyncio.run(gate.SafetyGate(mode="off", confirmations=False, live=True).check(cmd)).action == "deny"
     assert not decider.calls
 
 

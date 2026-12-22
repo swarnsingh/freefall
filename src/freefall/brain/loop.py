@@ -48,6 +48,7 @@ from ..commands import (
 from ..decide import base as dq
 from ..decide.base import Decider
 from ..elements import BrowserPage
+from ..instant import is_browser
 from ..open_links import SCHEME
 from ..providers.base import ClaudePlanLimit, Message, Provider, ProviderError, blip_delay, is_plan_limit, next_step, unreadable_reply
 from ..redact import error_text
@@ -76,7 +77,7 @@ from .stream_guard import StreamGuard
 
 _EXPLICIT_DESKTOP_ACTION = re.compile(
     r"^(?:(?:please|in\s+[\w ]{1,30},?)\s+)*"
-    r"(?:open|close|create|search|look\s+up|navigate|switch|scroll|click|type|press|launch|research)\b",
+    r"(?:open|close|create|search|google|look\s+up|navigate|switch|scroll|click|type|press|launch|research)\b",
     re.I,
 )
 
@@ -117,6 +118,12 @@ def requires_desktop_action(task: str) -> bool:
 # After a command ran, a planner that goes quiet ends the reply: the command is
 # never replayed; the turn reports what ran and the next screenshot is read.
 POST_COMMAND_IDLE_S = 30.0
+
+
+APPROVED_UNSEEN = (
+    "I did the step you approved once, but nothing I could see changed, so I can't tell if it worked. "
+    "Please check before trying again"
+)
 
 
 class PlannerStalled(RuntimeError):
@@ -646,6 +653,13 @@ class Brain:
         self._hold: asyncio.Event | None = None  # set = the next turn's commands may run
         self._turn_mutated = False
         self._ever_mutated = False
+        # The last click or Return that was checked changed nothing on screen,
+        # and no later action has: nothing seen backs a "done".
+        self._unseen = False
+        # The last such step the user said yes to; and whether it was the one
+        # that changed nothing. It is never tried again: it may have worked.
+        self._approved_cmd: Command | None = None
+        self._approved_unseen = False
         # The browser page before this run acted, for claim_problem; the
         # request may be an update to a running task (Session.steer).
         self._page_before: BrowserPage | None = None
@@ -1695,6 +1709,7 @@ class Brain:
             if res.error is None:
                 self._ever_mutated = True
                 self._last_mutating_cmd, self._changes_at_mutation = cmd, changes0
+                self._approved_cmd = cmd if verdict.approved else None
                 self._seq_at_mutation = seq0
                 self._last_posted_client_t = res.posted_client_t
         status = "ok" if res.error is None else f"error: {res.error}"
@@ -2625,6 +2640,11 @@ class Brain:
                         "Check whether it already succeeded. Do not repeat a potentially effective click. "
                         "Use a matching element ID, inspect the area or choose a different control."
                     )
+            if no_change:
+                self._unseen = True
+                self._approved_unseen = self._last_mutating_cmd is self._approved_cmd
+            elif changed is not None or moved or (self._last_mutating_cmd and self._last_mutating_cmd.verb == "open"):
+                self._unseen = False  # the app itself reports whether an open worked
             cmd = self._last_mutating_cmd
             if (
                 self.cfg.settle_quiet_s > 0
@@ -2811,6 +2831,32 @@ class Brain:
             return None
         return f'"{self._opened}" is not in front (the frontmost app is "{front}")'
 
+    # Asks the user before the task goes to another provider:
+    # (plan that ran out, next provider) -> yes. None: nobody to ask, so no.
+    ask_provider = None
+
+    async def _may_switch(self, ran_out: str, nxt: str) -> bool:
+        """Only a yes from the user moves the task to another provider. No
+        answer, a stop, a failure, or an unnamed destination is a no."""
+        if self.ask_provider is None or not nxt:
+            return False
+        try:
+            yes = await self.ask_provider(ran_out, nxt)
+        except Exception:
+            return False
+        return yes is True and not self._stopping()
+
+    def _needs_results_page(self) -> bool:
+        """The task is one web search, so only a new results page proves it.
+        "Search for X" inside an app known not to be a browser (Notes, Finder)
+        has no such page: the usual look at the screen decides there. An
+        unknown app, a named engine or a new tab counts as the web."""
+        search = one_search(self.update_request or self.task)
+        if search is None:
+            return False
+        app = self.notes_app()
+        return bool(search[1] or search[2] or not app or self._page_before is not None or is_browser(app))
+
     async def _search_proved(self) -> str | None:
         """After a turn that acted: a summary when the task is one search and
         the browser shows its results, so no model has to look again."""
@@ -2856,7 +2902,9 @@ class Brain:
         frame = self.ring.newest()
         if frame is None:
             return None
-        if self._app_check() or await self._page_problem():
+        # A web search is proved by its results page (_search_proved), never by a
+        # look at the screen: older results can still be on it.
+        if self._app_check() or await self._page_problem() or self._needs_results_page():
             return 0.0
         answers = await self._decide(
             [dq.step_done()],
@@ -2884,9 +2932,11 @@ class Brain:
         frame = self.ring.newest()
         if frame is None:
             return None
+        # Not the planner's own summary: the check must not be told what to see.
         answers = await self._decide(
             [dq.step_done()],
-            text=f"Task: {self.task}\nExpected effect: {summary}" + await self._app_state(frame),
+            text=f"Task: {self.task}\nExpected effect: everything the task asks for is complete."
+            + await self._app_state(frame),
             images=[frame],
         )
         if not answers or answers[0].probability is None:
@@ -2994,6 +3044,7 @@ class Brain:
             if (
                 self._turn_mutated
                 and not self._refused_turn  # let the planner act on the refusal before judging completion
+                and not self._unseen  # a checker that looks at one picture cannot tell that nothing changed
                 and not self._stroke_capped  # a drawing cut at the stroke limit is not finished
                 and self.cfg.early_done_threshold is not None
                 and self.decider is not None
@@ -3063,18 +3114,23 @@ class Brain:
                     and self._turn_commands == 0 and not self._stopping() and not self.gate.held
                 ):
                     # Claude -> Terra (Codex) -> local Ollama: each step only
-                    # before the turn's first command, so nothing is replayed.
+                    # before the turn's first command, so nothing is replayed,
+                    # and only when the user says yes. The next provider is
+                    # not even built before that: it gets nothing until then.
                     was = self.provider.name
-                    self.provider = fallback()
                     # The first plan that ran out, in words the user sees.
                     low = was.lower()
                     label = "Claude" if "claude" in low else "ChatGPT" if low.startswith(("chatgpt", "codex", "openai")) else was
-                    result.fell_back_from = result.fell_back_from or label
-                    self._log("planner_fallback", turn=turn, provider=self.provider.name, reason="plan limit")
-                    self.feedback = feedback_before + list(self.feedback)
-                    self.extra_images = images_before + self.extra_images
-                    turn -= 1
-                    continue
+                    if await self._may_switch(label, getattr(self.provider, "plan_limit_next", "")):
+                        self.provider = fallback()
+                        result.fell_back_from = result.fell_back_from or label
+                        self._log("planner_fallback", turn=turn, provider=self.provider.name, reason="plan limit")
+                        self.feedback = feedback_before + list(self.feedback)
+                        self.extra_images = images_before + self.extra_images
+                        turn -= 1
+                        continue
+                    self._log("planner_fallback_declined", turn=turn, reason="no yes from the user")
+                    blip_retried = True  # the limit is not a blip: end here, and do not ask twice
                 unreadable = self._model_failed and unreadable_reply(exc)
                 retried = reread or blip_retried  # one retry per turn across both flavours (#1789)
                 if unreadable and not retried and self._turn_commands == 0 and not self.killswitch.stopped:
@@ -3177,9 +3233,12 @@ class Brain:
                     # (public #624): that is not done, whatever the summary says.
                     self.print("done refused: the last action changed nothing on screen")
                     self._log("done_check", ok=False, reason="no visible change after the last action")
+                    if self._approved_unseen:
+                        result.status, result.summary, result.error = "unverified", summary, APPROVED_UNSEEN
+                        break
                     self.feedback.append(
                         "You wrote done, but your last action changed nothing on screen, so it did not take "
-                        "effect. If the task was already complete before it, reply with done alone; "
+                        "effect. If the task was already complete before it, use say to tell the user that; "
                         "otherwise try another way."
                     )
                     if self._after_repeat(changes0, result):
@@ -3204,6 +3263,29 @@ class Brain:
                         continue
                     result.status, result.summary = "unverified", summary
                     result.error = f"model said done but {why}"
+                    break
+                if (
+                    self.cfg.verify_done
+                    and not self.cfg.dry_run
+                    and not self.cfg.guide
+                    and self._needs_results_page()
+                    and not await self._search_proved()
+                ):
+                    # A results page for exactly this search, new since the
+                    # request, is the evidence. Results that were already on
+                    # screen look the same to a model.
+                    self._log("done_check", ok=False, reason="no new results page for this search")
+                    result.status, result.summary = "unverified", summary
+                    result.error = "I could not confirm that the browser shows new results for this search"
+                    break
+                if self._unseen and not self.cfg.dry_run and not self.cfg.guide:
+                    if self._after_repeat(changes0, result):
+                        break
+                    # Perhaps it was complete before; perhaps the step never
+                    # landed. The two look the same, so neither is claimed.
+                    self._log("done_check", ok=False, reason="the last action changed nothing that could be seen")
+                    result.status, result.summary = "unverified", summary
+                    result.error = "my last step changed nothing I could see, so I could not confirm it worked"
                     break
                 p = await self._verify_done(summary) if self.cfg.verify_done else None
                 result.verified_p = p
@@ -3241,6 +3323,10 @@ class Brain:
                 break
             # Let the screen react before the next observation.
             await self._settle()
+            if self._approved_unseen:
+                self._log("done_check", ok=False, reason="no visible change after an approved action")
+                result.status, result.error = "unverified", APPROVED_UNSEEN
+                break
             if self._after_repeat(changes0, result):
                 break
         result.turns = turn

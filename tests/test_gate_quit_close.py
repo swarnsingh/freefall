@@ -159,18 +159,30 @@ def test_a_reported_close_still_asks_with_confirmations_off(monkeypatch, platfor
 )
 def test_a_close_named_after_another_rule_still_asks_with_confirmations_off(monkeypatch, platform, lines):
     """Another rule (multiline text, a delete combo) reads the line first;
-    the close inside it must still ask with confirmations off. Nobody answers
-    here, so asking ends in a refusal."""
+    the close inside it must still ask with confirmations off. Earlier lines
+    that ask are answered yes; nobody approves the last one, so asking ends in
+    a refusal. The reason is the first rule's that named the line."""
     as_brain_host(monkeypatch, platform)
-    verdicts = asyncio.run(in_order(gate(platform, confirmations=False), lines))
+    g = gate(platform, confirmations=False)
+    asked = []
+
+    async def yes_until_last(cmd, verdict):
+        asked.append(cmd.raw)
+        return cmd.raw != lines[-1]
+
+    g.confirm = yes_until_last
+    verdicts = asyncio.run(in_order(g, lines))
     *before, last = verdicts
     assert all(v.action == "allow" for v in before), [(v.action, v.reason) for v in before]
-    assert last.action == "deny" and last.reason.startswith("quits or closes:"), (lines, last)
+    assert last.action == "deny" and "not confirmed" in last.reason, (lines, last)
+    assert asked and asked[-1] == lines[-1], asked
+    assert g.closes(parse_line(lines[-1])), lines
 
 
 @pytest.mark.parametrize("platform", ["windows", "linux"])
-def test_a_reported_ctrl_send_does_not_ask_with_confirmations_off(monkeypatch, platform):
-    # Only quit and close override the switch; a send shortcut follows it.
+def test_a_reported_ctrl_send_still_asks_with_confirmations_off(monkeypatch, platform):
+    # The switch no longer lets a send through; the no holds.
     as_brain_host(monkeypatch, platform)
     verdicts, asked = wire_check(["ctrl"], ["press enter"], confirmations=False, platform=platform)
-    assert verdicts[0].action == "allow" and verdicts[0].reason.startswith("sends:") and asked == []
+    assert verdicts[0].action == "deny" and verdicts[0].reason.startswith("sends:")
+    assert asked and asked[0][0] == "press enter"

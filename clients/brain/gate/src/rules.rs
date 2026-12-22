@@ -1,8 +1,8 @@
 //! The gate's rule layer: hard deny and always-confirm rules (`rule_check`)
 //! and which commands get a risk check (`needs_risk_check`). Port of
-//! `SafetyGate.rule_check`, `needs_risk_check`, `closes`, the
-//! confirmations-off step of `ordered_verdict` and the key-combination
-//! tables in `freefall/safety/gate.py`, plus `WireGate.reported_held`
+//! `SafetyGate.rule_check`, `needs_risk_check`, `closes` and the
+//! key-combination tables in `freefall/safety/gate.py`, plus
+//! `WireGate.reported_held`
 //! in `server/dispatch.py`, verdict for verdict and reason for reason
 //! (`tests/parity.rs`).
 //!
@@ -103,8 +103,8 @@ const CONFIRM_COMBOS: &[&[&str]] = &[
 // Windows: Shift+Delete deletes files without the Recycle Bin.
 const WINDOWS_CONFIRM_COMBOS: &[&[&str]] = &[&["shift", "forwarddelete"]];
 // Quitting an app and closing a window or tab can lose unsaved work the
-// model cannot see: these ask at any risk score, and also with
-// confirmations off. A chord that contains one asks too (cmd+shift+q).
+// model cannot see: these ask at any risk score. A chord that contains
+// one asks too (cmd+shift+q).
 const CLOSE_COMBOS: &[&[&str]] = &[&["cmd", "q"], &["cmd", "w"]];
 // Windows and Linux: Alt+F4 closes the window or app, Ctrl+F4 and Ctrl+W
 // close a tab or document, Ctrl+Q quits.
@@ -430,20 +430,6 @@ impl Rules {
         None
     }
 
-    /// The confirmations-off step of `ordered_verdict`: with confirmations
-    /// off a `confirm` runs, except a quit or close shortcut, which still
-    /// asks (the switch is not meant to allow losing unsaved work). Deny
-    /// and allow pass through.
-    pub fn without_confirmations(&self, cmd: &Command, v: Verdict, held: &[String]) -> Verdict {
-        if v.action != Action::Confirm {
-            return v;
-        }
-        match self.closes(cmd, held) {
-            Some(reason) => Verdict::new(Action::Confirm, reason),
-            None => Verdict::new(Action::Allow, format!("{} (confirmations off)", v.reason)),
-        }
-    }
-
     /// Whether the command gets a risk score (rule 3).
     pub fn needs_risk_check(&self, cmd: &Command, held: &[String]) -> bool {
         let on = self.mode != "off";
@@ -611,29 +597,13 @@ mod tests {
     }
 
     #[test]
-    fn confirmations_off_still_asks_before_closing() {
+    fn closes_names_quit_shortcuts_only() {
         let mac = Rules::new(Platform::Macos);
-        let ask = Verdict::new(Action::Confirm, "risk 0.90 >= 0.5");
-        let v = mac.without_confirmations(&press(&["cmd", "q"]), ask.clone(), &[]);
         assert_eq!(
-            (v.action, v.reason.as_str()),
-            (Action::Confirm, "quits or closes: cmd+q")
+            mac.closes(&press(&["cmd", "q"]), &[]).as_deref(),
+            Some("quits or closes: cmd+q")
         );
-        let v = mac.without_confirmations(&press(&["cmd", "delete"]), ask.clone(), &[]);
-        assert_eq!(
-            (v.action, v.reason.as_str()),
-            (Action::Allow, "risk 0.90 >= 0.5 (confirmations off)")
-        );
-        let deny = Verdict::new(Action::Deny, "dangerous shell text");
-        assert_eq!(
-            mac.without_confirmations(&press(&["cmd", "q"]), deny.clone(), &[]),
-            deny
-        );
-        let allow = Verdict::new(Action::Allow, "");
-        assert_eq!(
-            mac.without_confirmations(&press(&["cmd", "q"]), allow.clone(), &[]),
-            allow
-        );
+        assert_eq!(mac.closes(&press(&["cmd", "delete"]), &[]), None);
     }
 
     #[test]
@@ -705,26 +675,20 @@ mod tests {
         // Dangerous shell text wins over an agent that only asks.
         assert_eq!(check("freefall run --live --text hi; rm -rf ~"), shell);
 
-        // Checks off: refused, also with confirmations off.
+        // Checks off: refused.
         let off = typed("freefall run --live --yes-live --text hi");
         let v = mac.rule_check(&off, &[]).unwrap();
         assert_eq!(
             (v.action, v.reason.as_str()),
             (Action::Deny, "starts another Freefall agent with its checks off")
         );
-        assert_eq!(mac.without_confirmations(&off, v.clone(), &[]), v);
 
-        // Any other agent command asks, and runs with confirmations off.
+        // Any other agent command asks.
         let ask = typed("freefall run --text hi");
         let v = mac.rule_check(&ask, &[]).unwrap();
         assert_eq!(
             (v.action, v.reason.as_str()),
             (Action::Confirm, "starts another Freefall agent")
-        );
-        let v = mac.without_confirmations(&ask, v, &[]);
-        assert_eq!(
-            (v.action, v.reason.as_str()),
-            (Action::Allow, "starts another Freefall agent (confirmations off)")
         );
     }
 

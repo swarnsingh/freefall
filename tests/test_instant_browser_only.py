@@ -10,7 +10,7 @@ import asyncio
 import pytest
 
 from brain_host import as_brain_host
-from test_instant import NoNetwork, ack, client, send, until
+from test_instant import NoNetwork, ack, client, page_moved, send, until
 
 from freefall import instant
 
@@ -128,6 +128,7 @@ def test_reload_with_a_browser_in_front_runs_locally(monkeypatch):
             c = (await until(ws, "computer.commands"))["cmds"][0]
             assert c["line"] == "press cmd+r"
             await ack(ws, c)
+            await page_moved(ws, s, "gray")  # done only when the screen changed
             await until(ws, "task.updated", state="done")
             await asyncio.wait_for(s.job, 1)
 

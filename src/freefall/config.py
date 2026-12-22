@@ -232,11 +232,10 @@ class Config:
     # skips the decider call; pixel lines never do (docs/safety.md layer 4).
     # False: every mutating command waits for the decider.
     risk_fast_path: bool = True
-    # Ask before irreversible, high-risk actions (send, delete, pay,
-    # credentials). False: ask only before quit and close shortcuts; deny
-    # rules still apply. Only the app
-    # that started this brain can turn it off per session (session.create
-    # `confirmations: false`); other clients can only turn it on.
+    # Kept so older config files and clients still load. It no longer turns any
+    # question off: sending, deleting, paying, credentials, installs, access
+    # changes and anything the gate is unsure about always ask. False only
+    # makes the on-screen-instructions rule refuse instead of ask.
     confirmations: bool = True
     # Providers and deciders an MCP caller (freefall_run_task) or the client's
     # live.start may choose besides `provider`, `decider` and `live_provider`

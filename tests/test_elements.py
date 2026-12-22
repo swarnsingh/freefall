@@ -289,6 +289,8 @@ async def client(
                 create["platform"] = platform
             if capture:
                 create["capture"] = capture
+            # The fake client can tie a yes to what is on screen, so it may be asked.
+            create["capabilities"] = ["confirm.bind"]
             await send(ws, "session.create", **create)
             await until(ws, "session.created")
             await ws.send(frame())
@@ -488,6 +490,7 @@ def test_stale_element_result_replans_on_a_newer_frame(monkeypatch):
             )
             c = (await until(ws, "computer.commands"))["cmds"][0]
             assert c["line"] == "press #2" and c["seq"] == 18
+            await ws.send(frame(19, "blue"))  # the press showed on screen
             await send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
             c = (await until(ws, "computer.commands"))["cmds"][0]
             assert c["line"] == 'done "new"'

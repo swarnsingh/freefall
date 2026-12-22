@@ -137,7 +137,7 @@ struct NewBarView: View {
     private var chips: some View {
         HStack(spacing: 6) {
             chip(state.model.isEmpty ? "Model" : state.model, dot: nil)
-            chip(state.confirmRisky ? "Safety" : "YOLO", dot: state.confirmRisky ? P.landed : P.hold)
+            chip("Safety", dot: P.landed)
             Spacer(minLength: 0)
         }
     }

@@ -24,6 +24,7 @@ from ..audio.early import EarlyTranscriber, early_enabled
 from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff, make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
 from ..brain import BrainConfig
+from ..brain.browser_check import opened_address
 from ..brain.loop import NO_SCREEN, REFUSED_STUCK, is_question
 from ..brain.prompt import BACKGROUND_HINT
 from ..commands import PIXELS
@@ -37,8 +38,10 @@ from ..providers import get_provider
 from ..redact import error_text, redact
 from ..safety.acting import AgentActing, LockUnavailable
 from ..safety import egress
+from ..safety.approval import UNBOUND
 from ..safety.gate import TypedLine
 from ..tasks import TaskStore
+from .effects import EffectLog
 from ..tasks.routines import Recording
 from ..elements import ElementStore
 from ..types import Frame
@@ -397,6 +400,12 @@ class Session:
         self._last_note_id = 0
         self.serial = 0
         self.sent_cmd_id = None  # the last cmd_id sent in computer.commands (dispatch.py)
+        # What each line sent to the client did: finished, cancelled or unknown.
+        self.effects = EffectLog(self._log_effect)
+        # The question asked about the line being dispatched, and the frame it
+        # was planned on (WireGate.ask, WireSink.execute).
+        self.review = None
+        self.dispatch_frame_seq = None
         self.pending = {}
         self.audio = bytearray()
         # Push to talk ran past MAX_TALK_S: the rest is dropped and input.audio.end says so.
@@ -522,6 +531,12 @@ class Session:
             from ..telemetry import Telemetry
 
             self.telemetry = Telemetry(cfg.runs_dir, self.clock, session_id=self.id)
+
+    def _log_effect(self, e) -> None:
+        if e.state != "finished":
+            log(f"{e.cmd_id} {e.verb}: {e.state}" + (f" ({e.how})" if e.how else ""))
+        if getattr(self, "telemetry", None):
+            self.telemetry.event("effect", cmd_id=e.cmd_id, verb=e.verb, effect=e.state, how=e.how)
 
     async def emit(self, kind, **data):
         if self.ws is not None:
@@ -1129,6 +1144,9 @@ class Session:
                         self.mode = "dry-run"
             case "computer.command.results":
                 for r in d["results"]:
+                    # Also one that arrives after a stop, when no line waits
+                    # for it any more: it says what the stopped line did.
+                    self.effects.report(r)
                     # A result without a command id answers nothing this
                     # session sent: skip it, keep the others (public #1226).
                     current = getattr(self, "cmd_id", None)
@@ -1136,10 +1154,14 @@ class Session:
                         self.resolve(current, r)
             case "confirm.reply":
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
-                    self.resolve(d["confirm_id"], d["approved"] is True)
+                    refused = d["approved"] is not True and d.get("reason") == UNBOUND
+                    self.resolve(d["confirm_id"], UNBOUND if refused else d["approved"] is True)
             case "computer.input.nack":
                 paused = self.current if d.get("scope") == "user-input" and d.get("pause") is True else None
                 progress = self.progress_note() if paused is not None else None
+                effects = d.get("effects")
+                for e in effects if isinstance(effects, list) else ():
+                    self.effects.report(e)
                 await self.stop()  # also forgets any earlier pause
                 if paused is not None and self.tasks.get(paused):
                     self.paused_by_move = PausedTask(paused, self.clock.now(), progress)
@@ -1252,10 +1274,12 @@ class Session:
         not read the task as done. "completed", "stopped", and None while it
         is active or queued. state, notes and task_id are unchanged."""
         d = self.describe(t)
-        if d["state"] == "stopped":
+        if t.id in self.asked and t.status == "done":
+            d["outcome"] = "needs_input"
+        elif d["state"] == "stopped":
             d["outcome"] = "stopped"
         elif d["state"] == "done":
-            d["outcome"] = "needs_input" if t.id in self.asked else "completed"
+            d["outcome"] = "completed"
         else:
             d["outcome"] = None
         return d
@@ -1272,11 +1296,16 @@ class Session:
                     self._published_tasks.pop(key, None)
                 self._last_note_id = note_id
             for t in self.tasks.list():
-                version = (t.status, t.id in self.stopped, t.id in self.user_tasks)
+                # `task done` from the planner marks its own running task done
+                # before any check: the app hears "done" only once the run ended.
+                early = t.id == self.current and t.status == "done"
+                version = ("active" if early else t.status, t.id in self.stopped, t.id in self.user_tasks)
                 routine = t.id == completed and candidate is not None
                 if not routine and self._published_tasks.get(t.id) == version:
                     continue
                 data = self.describe(t)
+                if early and data["state"] == "done":
+                    data["state"] = "active"
                 if routine and data["state"] == "done":
                     # Always sent, even when "done" already went out without it.
                     data["routine"] = candidate.payload()
@@ -1289,6 +1318,17 @@ class Session:
     def private_capture(self):
         """Frames show only the target app's windows (Private mode)."""
         return bool(self.target_app) and self.capture_mode == "app" and not self.local
+
+    def front_shared(self):
+        """The app reported in front, or None when Private mode shares another
+        one. The app leaves other apps' names out already; this holds if it
+        does not, since the name goes into requests to the model."""
+        name = self.state.get("frontmost_app")
+        if not isinstance(name, str):
+            return None
+        if self.private_capture and instant.app_name(name) != instant.app_name(self.target_app):
+            return None
+        return name
 
     def pointer(self):
         """The pointer lane, only for a remote client capturing one target app
@@ -1360,10 +1400,15 @@ class Session:
         # ax_focus (app text: a name and dialog text) is for the safety gate
         # only; the planner sees the app through the screenshot and the
         # element table. drive_consent is not the planner's business either.
-        state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "drive_consent")}
+        # In one-app mode the pointer's place on the whole screen stays out too.
+        private = ("pointer",) if self.private_capture else ()
+        if self.front_shared() is None:
+            private += ("frontmost_app", "frontmost_bundle")
+        state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "drive_consent", *private)}
         if state_hint:
             b.hints.append("Client state (untrusted): " + json.dumps(state_hint)[:1024])
-        if planning and self.memory:
+        # Memory can hold what was asked in other apps: never in one-app mode.
+        if planning and self.memory and not self.private_capture:
             hint = memory_hint(self.memory)
             b.hints.append(hint)
             b.private_hints.append(hint)  # in the prompt, never in the run log
@@ -1750,6 +1795,9 @@ class Session:
                     await self.emit("say", text=result.summary)
                 if result.status == "asked":
                     self.asked.add(t.id)
+                    # The model only talked: that is not a finished task, and
+                    # the app shows "done" as Done.
+                    self.stopped.add(t.id)
                 if getattr(b, "recording", None) is not None:
                     candidate = b.recording.candidate(result.status)
                 if result.status == "done" and self.offers.record_success(t.title, user=t.id in self.user_tasks):
@@ -1812,6 +1860,12 @@ class Session:
         "no_change": "scrolled, but nothing on screen moved. Point at what should scroll and say it again.",
         "unchecked": "scroll sent, but no new screen frame came to check that anything moved.",
     }
+    # The same for a key, a click or typed text. A shortcut that shows nothing
+    # (copy) also ends here: sent, and not claimed as done.
+    ACT_NOT_SEEN = {
+        "no_change": "sent, but nothing on screen changed, so I can't confirm it did anything.",
+        "unchecked": "sent, but no new screen frame came to check what it did.",
+    }
     # A sent address (browser_check.opened_address) that is not shown to have opened.
     OPEN_NOT_SEEN = {
         "no_change": "the address was sent, but the screen did not change; I cannot confirm the page opened.",
@@ -1824,19 +1878,19 @@ class Session:
     }
     OPEN_LOAD_S = 6.0  # a page the client can read may take this long to load
 
-    async def watch_opened(self, b, url, page_before) -> str:
+    async def watch_opened(self, b, url, page_before, was="") -> str:
         """"" when the browser shows the requested page, else a key of
         OPEN_NOT_SEEN. A new document at the requested address is proof on its
-        own; an address alone also needs a screen change."""
-        from ..brain.browser_check import opened_address
-
+        own. An address alone also needs a screen change and `was` ==
+        "mismatch": the browser was read before, at another address. Without
+        that the page may have been open all along."""
         moved = await b.screen_moved()
         after = b._seq_at_mutation + 1 if b._seq_at_mutation is not None else 0
         started = time.monotonic()
         while True:
             table = self.elements.latest
             seen = opened_address(url, table, after, page_before)
-            if seen == "new" or (seen == "ok" and moved is True):
+            if seen == "new" or (seen == "ok" and moved is True and was == "mismatch"):
                 return ""
             # Waiting helps only while a client that reports pages is loading one.
             reports_pages = page_before is not None or (table is not None and table.page is not None)
@@ -1849,7 +1903,9 @@ class Session:
                 moved = True
         if moved is not True and not reports_pages:
             return "no_change" if moved is False else "unchecked"
-        return "no_change" if seen == "ok" else seen
+        # The right address, but no sign that this request loaded it: the page
+        # may have been open before, and any pixel can have moved meanwhile.
+        return "unchanged" if seen == "ok" else seen
 
     _chain_token = 0
     chain: asyncio.Task | None = None
@@ -1992,6 +2048,7 @@ class Session:
                     await b.raw(lines)
                 failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
                 ran = not failed and len(b.timings) >= len(lines)
+                outcome = ""
                 if ran and not b.cfg.dry_run and (intent.user_close or followup):
                     closing = intent.expected_app or followup or "The app"
                     outcome = await self.watch_close_sheet(closing, before)
@@ -2012,16 +2069,20 @@ class Session:
                 # ignores the event): it is done only when the screen shows it.
                 moved = True
                 verify_open = intent.kind == "open" and intent.text.lower().startswith(("https://", "http://"))
-                if ran and intent.kind in ("scroll", "repeat") and not b.cfg.dry_run:
+                acts = intent.kind in ("press", "click", "type", "element") and not (intent.user_close or followup)
+                if ran and (acts or intent.kind in ("scroll", "repeat")) and not b.cfg.dry_run:
                     moved = await b.screen_moved()
                 not_opened = ""
                 if ran and verify_open and not b.cfg.dry_run:
-                    not_opened = await self.watch_opened(b, intent.text, before.page if before is not None else None)
+                    not_opened = await self.watch_opened(
+                        b, intent.text, before.page if before is not None else None, opened_address(intent.text, before, 0)
+                    )
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
             if ran and (moved is not True or not_opened):
                 self.stopped.add(t.id)
                 status = "no_change" if moved is False else "unchecked"
-                why = self.OPEN_NOT_SEEN[not_opened] if not_opened else self.SCROLL_NOT_SEEN[status]
+                not_seen = self.ACT_NOT_SEEN if acts else self.SCROLL_NOT_SEEN
+                why = self.OPEN_NOT_SEEN[not_opened] if not_opened else not_seen[status]
                 self.tasks.note(why, t.id)
                 await self.emit("error", code="instant", message=f"“{t.title[:80]}”: {why}"[:300])
             elif not ran:
@@ -2039,6 +2100,10 @@ class Session:
                 )
                 why = self.INSTANT_ERRORS.get(why.split(":")[0], why)
                 await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])
+            elif outcome == "asked":
+                # The app put a question up (Save changes?): not closed yet.
+                self.stopped.add(t.id)
+                status = "asked"
             else:
                 status = "done"
         except AgentActing as exc:
@@ -2088,7 +2153,9 @@ class Session:
             elif not new:
                 return "stopped"
             elif not b.cfg.dry_run:
-                key = await self.watch_opened(b, link, before.page if before is not None else None)
+                key = await self.watch_opened(
+                    b, link, before.page if before is not None else None, opened_address(link, before, 0)
+                )
                 why = self.OPEN_NOT_SEEN[key] if key else ""
             if why:
                 raise instant.InstantError(f"Opened {i} of {len(links)} pages. Page {i + 1}: {why}"[:300])
@@ -2381,6 +2448,10 @@ class Session:
                 # hold that send for tens of seconds: stop waits for it only briefly.
                 waits.append(asyncio.wait(tools, timeout=LIVE_TOOL_STOP_WAIT_S))
             await asyncio.gather(*waits)
+            # Nothing of the stopped work can send any more. A line that went
+            # out without an answer may have run: unknown, never "not sent".
+            self.review = None
+            self.effects.stop()
             if self.current:
                 self.stopped.add(self.current)
                 self.tasks.done(self.current)
@@ -2467,7 +2538,8 @@ class Session:
                 return dict(mode=self.mode)
             case "stop":
                 await self.stop()
-                return dict(stopped=True)
+                # As far as known now: the client may still settle an "unknown".
+                return dict(stopped=True, effects=self.effects.recent(5))
             case "run_task":
                 args.pop("user", None)
                 # The caller names where frames go only within what the user

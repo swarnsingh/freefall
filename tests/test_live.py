@@ -987,6 +987,7 @@ def live_confirm_session(monkeypatch):
     s, _ = local_session()
     s.local, s.target_app, s.capture_mode = False, "FixtureApp", "app"
     s.modes, s.mode = {"dry-run", "background"}, "background"
+    s.capabilities.add("confirm.bind")
     sent = asyncio.Queue()
 
     async def emit(kind, **data):

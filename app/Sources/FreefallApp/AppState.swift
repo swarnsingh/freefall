@@ -197,11 +197,7 @@ final class AppState: ObservableObject {
     }
     var pickingFirstModel = false
     @Published var driveConsent: Bool { didSet { defaults.set(driveConsent, forKey: "driveConsent"); if !driveConsent && mode == .drive { mode = .background } } }
-    /// Ask before sending, deleting, paying or entering credentials (default
-    /// on). Off: Freefall asks only before quitting an app or closing a window
-    /// or tab. Sent to the brain in session.create.
     @Published var actionSpeed: ActionSpeed { didSet { defaults.set(actionSpeed.rawValue, forKey: "actionSpeed"); captureChanged(oldValue != actionSpeed) } }
-    @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
     @Published var countdown: Int {
         didSet {
             let clamped = min(10, max(1, countdown))
@@ -548,7 +544,6 @@ final class AppState: ObservableObject {
             d.set(true, forKey: "providerPickedForMe")
         }
         driveConsent = d.bool(forKey: "driveConsent")
-        confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
         actionSpeed = (d.string(forKey: "actionSpeed")).flatMap(ActionSpeed.init(rawValue:)) ?? .balanced
         let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
         countdown = min(10, max(1, storedCountdown))
@@ -988,7 +983,7 @@ final class AppState: ObservableObject {
         cfg.driveConsent = driveConsent
         cfg.captureMode = captureMode
         cfg.targetApp = captureMode == .app ? sharedApp : nil  // Private mode: input and capture stay in that app
-        cfg.confirmations = confirmRisky
+        cfg.confirmations = true  // risky steps always ask; there is no switch
         cfg.actionSpeed = actionSpeed
         cfg.confirmCountdown = Double(countdown)
         cfg.captureEnabled = disclosureAccepted
@@ -1089,6 +1084,15 @@ final class AppState: ObservableObject {
             self.liveDetail = l.error ?? l.provider.map { "\($0.split(separator: ":").last ?? "") · \(Int((l.fps ?? 1).rounded())) fps" }
             if !l.on && self.live { self.endLive(notify: false) }
         }
+        s.events.stopped = { [weak self] in self?.retireAnswer() }
+        s.events.guide = { [weak self] mark in
+            // The new answer is a card on the screen: the bar must not keep
+            // showing the one before it.
+            guard let self, mark.kind == DrawShape.answer.rawValue else { return }
+            self.answer = nil
+            self.answerNote = nil
+            self.answerIsProblem = false
+        }
         s.events.say = { [weak self] text in
             self?.demoSaid = text
             self?.showAnswer(text)
@@ -1127,11 +1131,7 @@ final class AppState: ObservableObject {
         }
         // A completed answer belongs to the previous request. Remove it only
         // after this request passes readiness and is actually accepted.
-        answer = nil
-        answerNote = nil
-        answerIsProblem = false
-        overlay.drawing.store.removeAnswers()
-        overlay.model.bubble = nil
+        retireAnswer()
         // Opening the command box activates Freefall; yield focus back before
         // Drive-mode HID input runs (the transient popover closes and the
         // floating panel stays visible with `hidesOnDeactivate = false`).
@@ -1481,6 +1481,7 @@ final class AppState: ObservableObject {
         endAudioCapture()
         listening = false
         session?.endAudio()
+        retireAnswer()  // a spoken request is a new one too
         overlay.model.set(state: .thinking)
     }
 
@@ -1502,6 +1503,16 @@ final class AppState: ObservableObject {
     var chosenMicrophone: UInt32? {
         guard companion.microphoneUID != nil else { return nil }
         return MicrophoneChoice.resolve(uid: companion.microphoneUID, in: microphones.inputDevices())?.id
+    }
+
+    /// The answer on screen belongs to an earlier request: take it away
+    /// everywhere (the card in the bar, the bubble, the cards drawn on screen).
+    func retireAnswer() {
+        answer = nil
+        answerNote = nil
+        answerIsProblem = false
+        overlay.drawing.store.removeAnswers()
+        overlay.model.bubble = nil
     }
 
     func showAnswer(_ text: String) {

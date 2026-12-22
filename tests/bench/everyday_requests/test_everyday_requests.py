@@ -101,6 +101,7 @@ async def run_case(case: Case, monkeypatch, timeout: float = 20.0) -> tuple[Fake
                 mode="background",
                 modes=["dry-run", "background", "drive"],
                 **owner_fields(),
+                capabilities=["confirm.bind"],
                 displays=[dict(id=7, width_pt=64, height_pt=48, scale=2, origin=[0, 0])],
             )
             async with asyncio.timeout(3):

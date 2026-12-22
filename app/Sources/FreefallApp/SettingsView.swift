@@ -127,11 +127,9 @@ struct SettingsView: View {
 
     var safetySection: some View {
         Section(header: FormHeader("Before Freefall acts")) {
-            Toggle(isOn: $state.confirmRisky) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Ask before sending, deleting, paying or entering a password")
-                    Text("Off: Freefall asks only before quitting an app or closing a window or tab.").font(T.callout).foregroundStyle(P.ink2)
-                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Always asks before sending, deleting, paying or entering a password")
+                Text("This cannot be turned off. A yes covers that one step only, and only while the window stays the same.").font(T.callout).foregroundStyle(P.ink2)
             }
             Stepper(value: $state.countdown, in: 1...10) {
                 VStack(alignment: .leading, spacing: 2) {

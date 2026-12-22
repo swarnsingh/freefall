@@ -38,9 +38,9 @@ word, a credential, payment, identity or recovery stem in any language of
 the lists, digits, or a script it does not cover). The name floor must be
 empty too. Everything else takes the normal path.
 
-`confirmations=False` (the user turned confirmations off) turns every
-`confirm` into `allow`, except quit and close shortcuts (CLOSE_COMBOS),
-which still ask; deny rules still apply.
+A `confirm` always asks, in every mode and with every setting. The old
+`confirmations=False` switch no longer lets anything run without a yes; it is
+still accepted, and only makes the on-screen-instructions rule stricter.
 
 `platform` is the client's OS (session.create; None: the brain's own OS).
 On Windows and Linux, Shift+Delete confirms and ctrl navigation combos skip
@@ -829,8 +829,7 @@ WINDOWS_SYSTEM_COMBOS = [{"cmd", "r"}, {"cmd", "l"}]
 SYSTEM_REASON = "opens Run or locks the PC"
 # Quitting an app and closing a window or tab can lose unsaved work and
 # whatever the window held, and the model cannot see what that is: these ask
-# at any risk score, like deleting, and also with confirmations off (the
-# switch is not meant to allow losing unsaved work). A chord that contains
+# at any risk score, like deleting. A chord that contains
 # one asks too (cmd+shift+q logs out, cmd+option+w closes every window).
 CLOSE_COMBOS = [{"cmd", "q"}, {"cmd", "w"}]
 # Windows and Linux: Alt+F4 closes the window or app, Ctrl+F4 and Ctrl+W close
@@ -1838,17 +1837,14 @@ class Verdict:
     decision_ms: float | None = None
     backend: str = ""
     fast: bool = False  # allowed by the fast path, without a decider call
-    # Allowed only because confirmations are off: a live client runs it after
-    # a short countdown the user can cancel (stop, Esc twice), not at once.
-    countdown: bool = False
     # The clipboard text the paste check read, when this verdict waits on the
     # user: the paste only runs if it is still what is on the clipboard then.
     checked: str | None = None
     # This assessment saw only ordinary editor text areas and no held keys.
     editor_multiline: bool = False
-    # A critical action (safety/critical.py): it always asks, even with
-    # confirmations off (YOLO and the legacy `--confirmations off`).
+    # A critical action (safety/critical.py), named by what it lands on.
     critical: bool = False
+    approved: bool = False  # the user said yes to this one action
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -2388,8 +2384,7 @@ class SafetyGate:
         # assessed before earlier holds ran is checked again against the keys
         # held now, so `hold cmd` then `press delete` asks like `press
         # cmd+delete` even when both were assessed at once (public #332).
-        # Holding a key does not ask by itself. With confirmations off,
-        # only quit and close shortcuts ask; deny rules still hold.
+        # Holding a key does not ask by itself.
         if v.action == "allow":
             again = self.rule_check(cmd)
             # The same newline rule was already checked against editor focus
@@ -2410,14 +2405,9 @@ class SafetyGate:
             v = Verdict(
                 "confirm", "a key or mouse button is held (fast path withdrawn)", None, v.decision_ms, v.backend
             )
-        if v.action == "confirm" and not self.confirmations and not v.critical:
-            closes = self.closes(cmd)
-            if closes:
-                # Quit and close shortcuts ask even with confirmations off.
-                return Verdict("confirm", closes, v.risk, v.decision_ms, v.backend)
-            return Verdict(
-                "allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend, countdown=True
-            )
+        # A confirm stays a confirm in every mode and with every setting: it is
+        # a send, a delete, a payment, a password, an install or an access
+        # change, or the gate cannot tell that it is not one.
         return v
 
     def line_check(self, cmd: Command) -> Verdict | None:
@@ -2498,6 +2488,7 @@ class SafetyGate:
                     ok = False
             if ok:
                 v.action, v.reason = "allow", v.reason + " (confirmed by user)"
+                v.approved = True
             else:
                 v.action, v.reason = "deny", v.reason + " (not confirmed)"
         if v.action != "deny":

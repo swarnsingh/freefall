@@ -24,6 +24,9 @@ public struct ExecOutcome: Sendable {
     /// `point #N`: the element's frame now (global points), for the overlay.
     /// Local only, never sent.
     public var area: CGRect?
+    /// What became of it, as far as this Mac can tell. Sent with a failure
+    /// and with a stop.
+    public var effect: CommandEffect?
 
     public init(ok: Bool, error: String? = nil, via: String, postedAt: Double? = nil, observed: [String: String] = [:],
                 planned: [OSEvent] = [], cursor: CGPoint? = nil)
@@ -40,9 +43,22 @@ public struct ExecOutcome: Sendable {
     public var observedJSON: JSONValue {
         var o: [String: JSONValue] = ["via": .string(via)]
         for (k, v) in observed { o[k] = .string(v) }
+        if !ok, let effect { o["effect"] = .string(effect.rawValue) }
         return .object(o)
     }
 }
+
+/// Asked right before each effect of one command.
+struct EffectCheck {
+    /// False once the user stopped.
+    var isCurrent: () -> Bool
+    /// Only for a line the user was asked about: reads again what the yes
+    /// covered. False = something is different, so nothing is done.
+    var approval: (() -> Bool)?
+}
+
+/// The check said no; `Executor.refusal` says why.
+struct EffectRefused: Error {}
 
 /// Runs parsed commands in one of three modes.
 ///
@@ -289,6 +305,71 @@ public final class Executor {
     /// the confirmation pill.
     var injected = InjectedInput.shared
 
+    // MARK: The last check before an effect
+
+    /// Set while `guarded` runs a command.
+    private var check: EffectCheck?
+    /// Why the check refused; nothing more of that command runs after it.
+    private(set) var refusal: String?
+    /// Something of this command may have reached an app or the system.
+    private var attempted = false
+    /// Runs right before each check, for tests that change the screen or
+    /// press Stop at the last moment.
+    var beforeEffect: () -> Void = {}
+    static let approvalChanged = "approval_changed"
+    static let approvalUnbound = "approval_unbound"
+
+    /// Run one command. `check` is asked right before everything it does to an
+    /// app, so a stop or a change since the user's yes is seen at the last
+    /// point this Mac allows, and the outcome says what became of it.
+    func guarded(_ check: EffectCheck, _ run: () -> ExecOutcome) -> ExecOutcome {
+        self.check = check
+        refusal = nil
+        attempted = false
+        defer { self.check = nil }
+        var out = run()
+        if let refusal {
+            out.ok = false
+            out.error = refusal
+        }
+        out.effect = effect(of: out)
+        return out
+    }
+
+    private func effect(of out: ExecOutcome) -> CommandEffect {
+        if mode == .dryRun || mode == .guide { return .cancelled }
+        // An app does not confirm the events it got.
+        if out.ok { return out.via.hasSuffix("-events") ? .unknown : .finished }
+        return attempted && out.error != "open_failed" ? .unknown : .cancelled
+    }
+
+    /// Ask before one effect. Once it said no, it says no for the rest of the
+    /// command. A line the user said yes to acts once: when that try reports
+    /// failure no second way is tried, because the first may have worked.
+    /// `preparing`: moving focus or the selection before the act itself.
+    func mayAct(preparing: Bool = false) -> Bool {
+        guard let check else { return true }
+        guard refusal == nil else { return false }
+        beforeEffect()
+        if !preparing, let approval = check.approval {
+            if attempted {
+                refusal = "failed: the one try did not report success"
+                return false
+            }
+            if !approval() {
+                refusal = check.isCurrent() ? Self.approvalChanged : "stopped"
+                return false
+            }
+        }
+        // Last: reading the screen again takes time in which Stop can come.
+        guard check.isCurrent() else {
+            refusal = "stopped"
+            return false
+        }
+        if !preparing { attempted = true }
+        return true
+    }
+
     public func execute(_ cmd: Command, mapping: Mapping?) -> ExecOutcome {
         injected.begin()
         defer { injected.end() }
@@ -410,7 +491,15 @@ public final class Executor {
     /// (Private Drive: the shared app's pid).
     func postAll(_ evs: [OSEvent], to target: PostTarget, keysTo: PostTarget? = nil, beforeKey: (() -> Bool)? = nil) throws {
         do {
+            // Letting go of a key or button is always allowed.
+            func letsGo(_ e: OSEvent) -> Bool { e.kind == .keyUp || e.kind == .mouseUp }
+            if evs.contains(where: { !letsGo($0) && $0.kind != .sleep }), !mayAct() { throw EffectRefused() }
             for e in evs {
+                // Stop also ends long typing or a drag that is under way.
+                if !letsGo(e), let check, !check.isCurrent() {
+                    refusal = "stopped"
+                    throw EffectRefused()
+                }
                 if let beforeKey, e.kind == .keyDown || e.kind == .unicode, !beforeKey() { throw TargetLeftFront() }
                 // Lock, log out and Force Quit chords reach loginwindow even when
                 // posted to one process: never, in any acting mode, however the
@@ -523,7 +612,7 @@ public final class Executor {
             guard let n = node else { break }
             if n.isText {
                 let t = clock.now()
-                guard n.set(kAXFocusedAttribute, kCFBooleanTrue) else { return nil }
+                guard mayAct(), n.set(kAXFocusedAttribute, kCFBooleanTrue) else { return nil }
                 lastFocused = n
                 var obs = n.summary
                 obs["focused"] = String(AXNode.application(pid: n.pid).focused.map { CFEqual($0.element, n.element) } ?? false)
@@ -531,7 +620,7 @@ public final class Executor {
             }
             if AXNode.pressRoles.contains(n.role), n.actions.contains(kAXPressAction) {
                 let t = clock.now()
-                guard n.perform(kAXPressAction) else { return nil }
+                guard mayAct(), n.perform(kAXPressAction) else { return nil }
                 return ExecOutcome(ok: true, via: "ax-press", postedAt: t, observed: n.summary, planned: planned, cursor: cursor)
             }
             node = n.parent
@@ -600,7 +689,8 @@ public final class Executor {
             return ExecOutcome(ok: false, error: "stale_target", via: "none")
         }
         let range = NSRange(location: 0, length: value.utf16.count)
-        guard field.isSettable(kAXSelectedTextRangeAttribute), field.setRange(range), field.readRange() == range else {
+        guard field.isSettable(kAXSelectedTextRangeAttribute), mayAct(preparing: true), field.setRange(range),
+              field.readRange() == range else {
             return ExecOutcome(ok: false, error: "selection_unverified", via: "none")
         }
         selectedAll = SelectedAll(pid: pid, field: field, matchesFocus: matchesFocus, range: range, valueHash: value.hashValue)
@@ -618,7 +708,7 @@ public final class Executor {
         }
         let t = clock.now()
         let expected = Self.normalizeAXText(text)
-        guard let attribute = [kAXSelectedTextAttribute, kAXValueAttribute].first(where: field.isSettable),
+        guard let attribute = [kAXSelectedTextAttribute, kAXValueAttribute].first(where: field.isSettable), mayAct(),
               field.set(attribute, text), waitForAXValue(field, matching: { Self.normalizeAXText($0) == expected }) != nil else {
             // An ambiguous write must never be retried as an append.
             return ExecOutcome(ok: false, error: "replacement_unverified", via: "none")
@@ -685,7 +775,7 @@ public final class Executor {
         let before = field.isSecure ? "" : (field.readValue() ?? "")
         let t = clock.now()
         // 1) Replace the selection (inserts at the caret, like typing).
-        if field.isSettable(kAXSelectedTextAttribute), field.set(kAXSelectedTextAttribute, text) {
+        if field.isSettable(kAXSelectedTextAttribute), mayAct(), field.set(kAXSelectedTextAttribute, text) {
             if field.isSecure {
                 return ExecOutcome(ok: true, via: "ax-insert", postedAt: t, observed: field.summary(), planned: planned)
             }
@@ -699,7 +789,7 @@ public final class Executor {
         // fields report `"\n"` as their empty-block sentinel; drop it so we do
         // not prepend a stray leading newline/space before the dictated text.
         let nextValue = (before == "\n" || before == "\r\n") && !text.hasPrefix("\n") ? text : before + text
-        if field.isSettable(kAXValueAttribute), field.set(kAXValueAttribute, nextValue) {
+        if field.isSettable(kAXValueAttribute), mayAct(), field.set(kAXValueAttribute, nextValue) {
             if field.isSecure {
                 return ExecOutcome(ok: true, via: "ax-value", postedAt: clock.now(), observed: field.summary(), planned: planned)
             }
@@ -723,7 +813,7 @@ public final class Executor {
         }
         guard f.actions.contains(action) else { return nil }
         let t = clock.now()
-        guard f.perform(action) else { return nil }
+        guard mayAct(), f.perform(action) else { return nil }
         return ExecOutcome(ok: true, via: "ax-confirm", postedAt: t, observed: f.summary, planned: planned)
     }
 
@@ -749,7 +839,7 @@ public final class Executor {
                 && (n.attr("AXMenuItemCmdModifiers") as? Int) == mask
         }
         let t = clock.now()
-        guard let item = hit, item.perform(kAXPressAction) else { return nil }
+        guard let item = hit, mayAct(), item.perform(kAXPressAction) else { return nil }
         return ExecOutcome(ok: true, via: "ax-menu", postedAt: t, observed: ["menu_item": item.title], planned: planned)
     }
 
@@ -767,7 +857,7 @@ public final class Executor {
         }
         guard let button = hit, button.enabled else { return nil }
         let t = clock.now()
-        guard button.perform(kAXPressAction) else { return nil }
+        guard mayAct(), button.perform(kAXPressAction) else { return nil }
         return ExecOutcome(ok: true, via: "ax-close-button", postedAt: t, observed: ["window": window.title ?? ""], planned: planned)
     }
 
@@ -883,6 +973,7 @@ public final class Executor {
             return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: ["open": kind])
         }
         let t = clock.now()
+        guard mayAct() else { return fail("stopped") }
         if let err = performOpen(target, mode == .drive) { return fail(err) }
         // Background opens without bringing the app forward, so nothing says
         // where the next keys go: a `press cmd+l` straight after `open
@@ -1052,14 +1143,19 @@ public final class Executor {
         let app = AXNode.application(pid: pid)
         let t = clock.now()
 
-        func focus() -> Bool {
-            guard node.set(kAXFocusedAttribute, kCFBooleanTrue) else { return false }
+        func focus(preparing: Bool = false) -> Bool {
+            guard mayAct(preparing: preparing), node.set(kAXFocusedAttribute, kCFBooleanTrue) else { return false }
             lastFocused = node
             return true
         }
         // The pixel path at the element's centre, for elements without the AX action.
         func atCenter(_ c: Command) -> ExecOutcome {
             if axOnly { return Self.axFocusFailed }
+            if check?.approval != nil, mode == .drive {
+                // The yes was for this element. A real click goes to whatever
+                // is on top at that point, which nothing here ties to it.
+                return fail(Self.approvalUnbound)
+            }
             guard let p = center, let m = mapping, let shot = m.toShot(Double(p.x), Double(p.y)) else {
                 return fail("no_frame_mapping")
             }
@@ -1073,7 +1169,7 @@ public final class Executor {
         case .pressElement:
             if node.isText {
                 if focus() { return ExecOutcome(ok: true, via: "ax-focus", postedAt: t, observed: node.summary, cursor: center) }
-            } else if node.actions.contains(kAXPressAction), node.perform(kAXPressAction) {
+            } else if node.actions.contains(kAXPressAction), mayAct(), node.perform(kAXPressAction) {
                 return ExecOutcome(ok: true, via: "ax-press", postedAt: t, observed: node.summary, cursor: center)
             }
             return atCenter(.click(x: 0, y: 0, button: .left, count: 1))
@@ -1086,9 +1182,14 @@ public final class Executor {
                 if out.ok { out.cursor = center }
                 return out
             }
-            var out = typeIntoElement(text, pid: pid, mapping: mapping, focus: focus, axOnly: axOnly,
+            var out = typeIntoElement(text, pid: pid, mapping: mapping, focus: { focus(preparing: true) }, axOnly: axOnly,
                                       axInsert: { self.axType(text, app: app, planned: []) },
-                                      clickCenter: { atCenter(.click(x: 0, y: 0, button: .left, count: 1)) })
+                                      clickCenter: {
+                                          // After a yes there is one act, the text: a click
+                                          // to get there first would use it up.
+                                          self.check?.approval != nil ? fail(Self.approvalUnbound)
+                                              : atCenter(.click(x: 0, y: 0, button: .left, count: 1))
+                                      })
             if out.ok { out.cursor = center }
             return out
         default:

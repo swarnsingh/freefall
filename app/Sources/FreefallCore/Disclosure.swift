@@ -12,7 +12,7 @@ public enum Disclosure {
         case "openai", "openai-responses", "openai-realtime", "realtime": return "OpenAI"
         case "openai-decisions", "decisions": return "OpenAI"  // the safety check's Decisions API
         case "chatgpt", "codex": return "OpenAI"  // ChatGPT plan: screenshots go to OpenAI through the Codex CLI
-        case "claude-terra": return "Anthropic (OpenAI on Claude plan limit)"
+        case "claude-terra": return "Anthropic (OpenAI only if you agree)"
         case "anthropic", "claude", "claude-code", "claude-plan": return "Anthropic"
         case "gemini", "google", "gemini-live", "gemini-duplex", "gemini-computer-use": return "Google"
         case "deepseek": return "DeepSeek"
@@ -321,7 +321,7 @@ public enum Disclosure {
     }
 
     /// The line under it, next to the Private mode link.
-    public static let privateModeHint = "Private mode sends only the windows of one app you pick."
+    public static let privateModeHint = "Private mode sends the windows, control names and text of one app you pick, and what you ask."
 
     /// The menu-bar line. While Freefall works on something (a task, push to
     /// talk, Live): "Screen → OpenAI", "Safari → OpenAI, Google". While idle

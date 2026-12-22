@@ -14,7 +14,7 @@ from freefall.server.session import Session
 from freefall.types import Frame
 from test_brain import make, _clicks
 from test_elements import SEARCH, SEND, client as app_client, payload, table
-from test_instant import client, send, until, ack
+from test_instant import client, page_moved, send, until, ack
 from test_local_live import ConfirmSession, StubSTT, StubSession, SPEECH, QUIET
 
 
@@ -173,6 +173,7 @@ def test_close_rechecks_focus_after_confirmation(monkeypatch, changed):
                 cmd = (await until(ws, "computer.commands"))["cmds"][0]
                 assert cmd["line"] == "press cmd+w"
                 await ack(ws, cmd)
+                await page_moved(ws, s, "gray")
                 await until(ws, "task.updated", state="done")
 
     asyncio.run(run())
@@ -208,6 +209,7 @@ def test_private_named_click_uses_live_table_and_gate(monkeypatch, risky):
                 assert cmd["line"] == "press #2"
                 assert cmd["element"] == {"n": 2, "table": "t1"}
                 await ack(ws, cmd)
+                await page_moved(ws, s, "gray")
                 await until(ws, "task.updated", state="done")
 
     asyncio.run(run())

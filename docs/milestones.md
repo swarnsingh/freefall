@@ -1,0 +1,47 @@
+# Freefall milestones
+
+Updated 22 December 2026. **8 of 19 done, 1 in progress, 10 pending.**
+
+| Stage | Done | In progress | Pending |
+|---|---|---|---|
+| 1. Reliability, safety and privacy | 8 | 1 | 0 |
+| 2. New look | 0 | 0 | 5 |
+| 3. Speed and final install | 0 | 0 | 5 |
+
+## Stage 1: reliability, safety and privacy (approved)
+
+| # | Milestone | Status | Notes |
+|---|---|---|---|
+| 1 | Write the Stage 1 code | ✅ Done | Committed on this Mac, not installed |
+| 2 | Write the new tests and the 14-gate plan | ✅ Done | See `stage1-evidence-plan.md` |
+| 3 | Full Swift tests | ✅ Done | 860 tests, no failures (a few need a live screen and are skipped) |
+| 4 | Rust safety gate tests | ✅ Done | 49 passed, 1 skipped |
+| 5 | Full Python tests | ✅ Done | 6,090 passed, 47 skipped, no failures |
+| 6 | Slow Python safety test | ✅ Done | Passed in 2 min 31 s |
+| 7 | Build the trial runner | ✅ Done | Both halves work: the brain and the Mac app |
+| 8 | Pass the 10 Stage 1 gates | 🟡 In progress | Simulated half run for 9 of 10. Still open: real screens and accounts, and some buttons (like "Update") don't always ask |
+| 9 | Commit Stage 1 | ✅ Done | On this Mac only, not pushed |
+
+## Stage 2: the new look (approved, waits for the stage before it)
+
+This is where the ideas from the Skydive and Hover report go in.
+
+| # | Milestone | Status | How you can check it |
+|---|---|---|---|
+| 10 | One common design system | ⬜ Pending | Change the font once and every page changes |
+| 11 | The orb, its label and the bar | ⬜ Pending | The label names the job, and Stop always works |
+| 12 | Answers, questions and arrows on the screen | ⬜ Pending | Change the recipient during a review, and nothing is sent |
+| 13 | Settings, History and setup pages | ⬜ Pending | Every page stretches, in light and dark |
+| 14 | Pass the 2 Stage 2 gates | ⬜ Pending | Keyboard and VoiceOver; finding the orb |
+
+## Stage 3: speed and final install (approved, waits for the stage before it)
+
+| # | Milestone | Status | How you can check it |
+|---|---|---|---|
+| 15 | Faster jobs with many steps | ⬜ Pending | The same tasks compared before and after |
+| 16 | Pass the speed gate | ⬜ Pending | 20 runs a task for the median; p95 needs 100 or more |
+| 17 | Pass the build and way back gate | ⬜ Pending | The last good version is restored and works |
+| 18 | Final install and live test | ⬜ Pending | Real tasks with Live off, and a short report |
+| 19 | Push and merge | ⬜ Pending | Only when you say so |
+
+"Done" for a test means it passed with simulated apps. It does not mean a gate has passed.

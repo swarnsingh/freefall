@@ -52,7 +52,7 @@ def with_session(body):
 @pytest.mark.parametrize(
     "status, summary, outcome, state",
     [
-        ("asked", "Which folder?", "needs_input", "done"),
+        ("asked", "Which folder?", "needs_input", "stopped"),  # never shown as Done
         ("done", "Which folder?", "completed", "done"),  # same summary: only the outcome differs
         ("failed", "it broke", "stopped", "stopped"),
     ],

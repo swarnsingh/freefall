@@ -56,7 +56,7 @@ public enum BrainLaunch {
         Provider(name: ChatGPTPlan.providerName, vendor: "chatgpt", keyAccount: nil,
                  defaultModel: "gpt-6.1-terra", keyHint: "Uses your own Codex CLI (codex login), no API key"),
         Provider(name: "Claude plan with Terra fallback", vendor: "claude-terra", keyAccount: nil,
-                 defaultModel: "sonnet", keyHint: "Uses Claude Code. OpenAI receives the task if Claude hits its plan limit."),
+                 defaultModel: "sonnet", keyHint: "Uses Claude Code. If Claude hits its plan limit, Freefall asks before anything goes to OpenAI."),
         Provider(name: "Demo", vendor: "fake", keyAccount: nil,
                  defaultModel: "demo", keyHint: "A scripted model for a first look: no key, no network"),
     ]

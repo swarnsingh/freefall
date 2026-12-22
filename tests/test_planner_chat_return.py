@@ -591,7 +591,7 @@ def test_a_scroll_over_the_note_itself_keeps_the_exemption(monkeypatch):
     ran, asked = run(
         monkeypatch,
         [NOTE],
-        ['click 20 78\nscroll 20 78 0 3\ntype "milk"\npress return\ndone "x"\n'],
+        ['click 20 78\nscroll 20 78 0 3\ntype "milk"\npress return\ndone "x"\n', 'done "x"\n'],
         task="List milk",
         decider="fake",
         risk=0.1,

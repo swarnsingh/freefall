@@ -12,6 +12,7 @@ dropped when the task changes.
 from __future__ import annotations
 
 import hashlib
+import json
 import time
 
 from ..commands import element_dialog, element_name
@@ -55,3 +56,51 @@ class Approvals:
 
     def clear(self) -> None:
         self._grants.clear()
+
+
+# What the user's yes covers, and the last check before it is used.
+
+UNBOUND = "approval_unbound"  # the client cannot tie a yes to what is on screen
+CHANGED = "approval_changed"  # it is no longer what the user said yes to
+BIND_CAPABILITY = "confirm.bind"  # session.create: the client re-reads the target itself
+
+
+def action_fingerprint(cmd, *, mode: str, target_app: str | None) -> str:
+    """The exact action a yes covers: the whole line with its text, the
+    element it lands on (role, names, dialog, table and number), the input
+    mode and the app the session is limited to. Any difference is another
+    action, which was not approved."""
+    el = cmd.args.get("element")
+    named = None
+    if isinstance(el, dict):
+        named = [str(el.get("role") or ""), element_name(el), element_dialog(el)]
+    args = {k: v for k, v in cmd.args.items() if k not in ("element", "ax_only")}
+    raw = json.dumps(
+        [cmd.verb, cmd.raw, args, named, mode, target_app or ""], sort_keys=True, ensure_ascii=True, default=str
+    )
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+class Review:
+    """One command's question to the user. It starts closed: only a yes opens
+    it, for one fingerprint, until TTL_S, and `take` uses it up."""
+
+    def __init__(self, cmd_id: str, clock=time.monotonic):
+        self.cmd_id = cmd_id
+        self.confirm_id: str | None = None
+        self._clock = clock
+        self._fingerprint: str | None = None
+        self._until = 0.0
+
+    def approve(self, fingerprint: str, confirm_id: str | None = None) -> None:
+        self._fingerprint, self.confirm_id = fingerprint, confirm_id
+        self._until = self._clock() + TTL_S
+
+    def take(self, cmd_id: str, fingerprint: str) -> bool:
+        approved, self._fingerprint = self._fingerprint, None
+        return (
+            approved is not None
+            and cmd_id == self.cmd_id
+            and approved == fingerprint
+            and self._clock() <= self._until
+        )

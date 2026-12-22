@@ -329,6 +329,7 @@ async def client(mode="dry-run", **cfg):
                 mode=mode,
                 modes=["dry-run", "background", "drive"],
                 drive_consent=True,
+                capabilities=["confirm.bind"],
                 **owner_fields(),
                 displays=[dict(id=7, width_pt=64, height_pt=48, scale=2, origin=[100, 50])],
             )
@@ -421,6 +422,7 @@ def test_instant_runs_through_gate_and_mode(monkeypatch):
             c = (await until(ws, "computer.commands"))["cmds"][0]
             assert c["line"] == "press control+tab" and c["mode"] == "background"
             await ack(ws, c)
+            await page_moved(ws, s, "gray")  # a key is done only when the screen changed
             done = await until(ws, "task.updated", state="done")
             assert done["title"] == "next tab"
             await asyncio.wait_for(s.job, 1)
@@ -516,6 +518,9 @@ def test_again_repeats_the_last_scroll_and_click_uses_the_pointer(monkeypatch):
             c = (await until(ws, "computer.commands"))["cmds"][0]
             assert c["line"] == "click 20 20" and c["target"] == dict(x=20, y=20, display=7)
             await ack(ws, c)
+            await page_moved(ws, s, "white")
+            # Not s.stopped: that still names the click without a pointer above.
+            await until(ws, "task.updated", title="click", state="done")
             await asyncio.wait_for(s.job, 1)
             # Outside the frame: no click, a plain-words error.
             await send(ws, "input.text.append", text="click", pointer=dict(x=10, y=10))
@@ -630,6 +635,12 @@ def test_open_url_requires_visible_change_before_instant_completion(monkeypatch,
 
     async def run():
         async with client("background", decider="fake", app_response_timeout_s=0.15) as (ws, s):
+            # An address field alone proves an open only when the browser was
+            # read before the request, at another address.
+            latest = s.ring.newest()
+            s.elements.put(ElementTable("earlier", latest.seq, latest.width, latest.height, {
+                1: {"role": "AXTextField", "label": "Address and search bar", "value": "start.example"}
+            }))
             await send(ws, "input.text.append", text="open example.com")
             c = (await until(ws, "computer.commands"))["cmds"][0]
             assert c["line"] == 'open "https://example.com"'

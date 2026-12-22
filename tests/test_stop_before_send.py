@@ -32,6 +32,7 @@ from coarse_clock import as_windows_clock
 from freefall.providers.fake import FakeProvider
 from freefall.safety.gate import AX_FOCUS_FAILED, SafetyGate
 from freefall.safety.killswitch import KillSwitch
+from freefall.server.effects import EffectLog
 from freefall.types import Frame
 
 from brain_host import as_brain_host
@@ -480,6 +481,8 @@ class LabelSession:
         self.posted: list[dict] = []
         self.acted: list = []
         self.action_times: list = []
+        self.review = None
+        self.effects = EffectLog()
 
     def validate_mode(self, mode):
         pass

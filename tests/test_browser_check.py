@@ -286,7 +286,7 @@ def test_done_over_preexisting_results_is_unverified(monkeypatch):
 
 
 def test_done_waits_for_a_slow_page(monkeypatch):
-    fresh = BrowserPage(1, 2, RESULTS, "Delhi to Jaipur flights", 3, 3)
+    fresh = results()  # one search is done only on a results page for exactly it
     script = 'click 10 10\ndone "searched"\n'
     result, provider = planned(monkeypatch, script, OLD, fresh, delay=0.3, wait_s=3.0)
     assert result.status == "done" and len(provider.calls) == 1
@@ -301,7 +301,7 @@ def test_done_in_the_wrong_tab_is_unverified(monkeypatch):
 def test_early_done_cannot_skip_the_browser_check(monkeypatch):
     result, _ = planned(monkeypatch, ["click 10 10\n", 'done "searched"\n'], OLD, early=0.5)
     assert result.status == "unverified"
-    fresh = BrowserPage(1, 2, RESULTS, "Delhi to Jaipur flights", 3, 3)
+    fresh = results()
     result, _ = planned(monkeypatch, ["click 10 10\n", 'done "searched"\n'], OLD, fresh, early=0.5)
     assert result.status == "done"
 

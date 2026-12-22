@@ -6,8 +6,8 @@
 //! layer, every string literal in tests/, mutations of the denied texts,
 //! sweeps of key combinations and of code points in deny templates, and
 //! Python's case-insensitive matching of every letter. Each rule case also
-//! holds what a confirm turns into with confirmations off (`closes`: quit
-//! and close shortcuts still ask), and `reported` holds how the gate names
+//! holds the closing reason of a quit or close shortcut (`closes`, the
+//! fixture's `x`; absent for other lines), and `reported` holds how the gate names
 //! the client's held keys (`_reported_name`). Any difference fails.
 //! `tests/test_gate_parity_fixture.py` (Python) checks the fixture still
 //! matches the Python gate.
@@ -28,7 +28,7 @@ use freefall_gate::deny::{normalize_for_deny_v1, prose_start, windows_asks, wind
 use freefall_gate::keys::reported_name;
 use freefall_gate::pattern::{Flags, translate};
 use freefall_gate::pyclass;
-use freefall_gate::{Action, Command, Platform, Rules, Verdict, deny_text, normalize_for_deny, windows_deny_text};
+use freefall_gate::{Command, Platform, Rules, deny_text, normalize_for_deny, windows_deny_text};
 use serde_json::{Value, json};
 
 /// `tests/pending_rust.json`: rule cases (by input) and texts where Python
@@ -96,15 +96,10 @@ fn rule_entry(c: &Value) -> String {
     e.to_string()
 }
 
-/// The confirm verdict the generator feeds `ordered_verdict` with
-/// confirmations off (`OFF_REASON` in the generator).
-const OFF_REASON: &str = "risk 0.90 >= 0.5";
-
 /// The Rust gate's answers for one rule case: rule_check's [action,
 /// reason], needs_risk_check with mode mutating and with mode off, and the
-/// [action, reason] a confirm turns into with confirmations off (a quit or
-/// close shortcut still asks).
-type RuleOut = (Option<(String, String)>, bool, bool, (String, String));
+/// closing reason of a quit or close shortcut.
+type RuleOut = (Option<(String, String)>, bool, bool, Option<String>);
 
 fn rust_rule(c: &Value) -> RuleOut {
     let platform = Platform::parse(c["p"].as_str().unwrap()).unwrap();
@@ -116,39 +111,24 @@ fn rust_rule(c: &Value) -> RuleOut {
         .rule_check(&cmd, &held)
         .map(|v| (v.action.as_str().to_string(), v.reason));
     let r = rules.needs_risk_check(&cmd, &held);
-    let ask = Verdict {
-        action: Action::Confirm,
-        reason: OFF_REASON.into(),
-    };
-    let off = rules.without_confirmations(&cmd, ask, &held);
-    // without_confirmations asks exactly when closes() names the line.
     let closes = rules.closes(&cmd, &held);
-    assert_eq!(
-        closes.as_deref(),
-        (off.action == Action::Confirm).then_some(off.reason.as_str()),
-        "closes and without_confirmations disagree on {c}"
-    );
-    let off = (off.action.as_str().to_string(), off.reason);
     rules.mode = "off".into();
-    (v, r, rules.needs_risk_check(&cmd, &held), off)
+    (v, r, rules.needs_risk_check(&cmd, &held), closes)
 }
 
 fn python_rule(c: &Value) -> RuleOut {
     let v = c["v"]
         .as_array()
         .map(|v| (v[0].as_str().unwrap().to_string(), v[1].as_str().unwrap().to_string()));
-    let off = match c.get("x").and_then(Value::as_str) {
-        Some(reason) => ("confirm".to_string(), reason.to_string()),
-        None => ("allow".to_string(), format!("{OFF_REASON} (confirmations off)")),
-    };
-    (v, c["r"] == 1, c["o"] == 1, off)
+    let closes = c.get("x").and_then(Value::as_str).map(str::to_string);
+    (v, c["r"] == 1, c["o"] == 1, closes)
 }
 
 /// Python is the stricter side: at least as strict on every answer and
 /// stricter on one (deny > confirm > no verdict or allow; a risk check >
-/// none). Two verdicts of the same strength (rule_check's, and the one with
-/// confirmations off) must be the same verdict, reason included: only a
-/// stricter Python verdict may differ.
+/// none). Two answers of the same strength (rule_check's, and the closing
+/// reason) must be the same, reason included: only a stricter Python answer
+/// may differ.
 fn python_stricter_rule(py: &RuleOut, rust: &RuleOut) -> bool {
     let rank = |v: Option<&str>| match v {
         Some("deny") => 2,
@@ -159,10 +139,10 @@ fn python_stricter_rule(py: &RuleOut, rust: &RuleOut) -> bool {
     if rule_rank(py) == rule_rank(rust) && py.0 != rust.0 {
         return false;
     }
-    if py.3.0 == rust.3.0 && py.3 != rust.3 {
+    if py.3.is_some() == rust.3.is_some() && py.3 != rust.3 {
         return false;
     }
-    let ranks = |o: &RuleOut| [rule_rank(o), o.1 as u8, o.2 as u8, rank(Some(o.3.0.as_str()))];
+    let ranks = |o: &RuleOut| [rule_rank(o), o.1 as u8, o.2 as u8, o.3.is_some() as u8];
     let (p, r) = (ranks(py), ranks(rust));
     p.iter().zip(&r).all(|(a, b)| a >= b) && p != r
 }
@@ -867,7 +847,7 @@ fn rule_layer_matches_python_on_every_case() {
             what.push(format!("needs_risk_check off rust {}", got.2));
         }
         if got.3 != want.3 {
-            what.push(format!("confirmations off rust {:?}", got.3));
+            what.push(format!("closes rust {:?}", got.3));
         }
         out.diffs.push(format!("{c}: {}", what.join(", ")));
     }
@@ -1027,14 +1007,14 @@ fn reported_held_names_match_python() {
 }
 
 /// The fixture holds the quit and close keys (#230) on every platform, and
-/// cases where a confirm still asks with confirmations off.
+/// cases that name a closing reason.
 #[test]
 fn close_cases_are_in_the_fixture() {
     let f = fixture();
     let cases = f["cases"].as_array().unwrap();
     for p in ["macos", "windows", "linux"] {
         let asks = cases.iter().filter(|c| c["p"] == p && c.get("x").is_some()).count();
-        assert!(asks > 100, "{p}: only {asks} cases still ask with confirmations off");
+        assert!(asks > 100, "{p}: only {asks} cases name a closing reason");
     }
     for (p, keys) in [
         ("macos", json!(["cmd", "q"])),
