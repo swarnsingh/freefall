@@ -66,10 +66,10 @@ async def state(ws, s, app, role=None, after=""):
     await send(ws, "client.state", held=[], frontmost_app=app, pointer={"x": 110, "y": 60}, **extra)
 
 
-def show(s, n, value):
+def show(s, n, value, app="TextEdit"):
     latest = s.ring.newest()
     el = dict(role="AXTextArea", title="", value=value, x=1, y=1, w=20, h=20)
-    s.elements.put(ElementTable(f"t{n}", latest.seq + 1, latest.width, latest.height, {1: el}))
+    s.elements.put(ElementTable(f"t{n}", latest.seq + 1, latest.width, latest.height, {1: el}, app=app))
 
 
 def drive(monkeypatch, scenario, request=REQUEST):
@@ -110,14 +110,17 @@ async def opened(ws, s, app="TextEdit"):
     assert c["line"] == 'open "TextEdit"'
     await ack(ws, c)
     await page_moved(ws, s, "black")
+    show(s, 40, "an older document")
     await state(ws, s, app)
 
 
-async def new_document(ws, s, role="AXTextArea", stale=False):
+async def new_document(ws, s, role="AXTextArea", stale=False, changes="TextEdit"):
     c = await line(ws)
     assert c["line"] == "press cmd+n"
     await ack(ws, c)
     await page_moved(ws, s, "white")
+    if changes:
+        show(s, 50, "", changes)
     await asyncio.sleep(0.15)
     await state(ws, s, "TextEdit", role, "" if stale else c["cmd_id"])
 
@@ -155,8 +158,8 @@ def test_typing_not_read_back_goes_to_the_planner_as_unproved(monkeypatch):
         await opened(ws, s)
         await new_document(ws, s)
         await ack(ws, await line(ws))
-        await page_moved(ws, s, "black")  # a caret blinked
-        show(s, 1, "")
+        await page_moved(ws, s, "black")
+        show(s, 1, "helo")  # something changed, but not to what was asked
         await asyncio.wait_for(s.chain, 5)
         assert s.stopped  # no tick for it
 
@@ -208,6 +211,35 @@ def test_focus_read_before_the_key_is_not_trusted(monkeypatch):
         await nothing_more(ws)
 
     assert "continue with: 'type" in drive(monkeypatch, app)[0][1]
+
+
+@pytest.mark.parametrize("changes", [None, "Safari"])
+def test_a_change_in_another_window_does_not_prove_a_step(monkeypatch, changes):
+    async def app(ws, s):
+        await opened(ws, s)
+        await new_document(ws, s, changes=changes)
+        await asyncio.wait_for(s.chain, 5)
+        assert s.stopped
+
+    [(_, note)] = drive(monkeypatch, app)
+    assert "was not seen to work" in note and "'new document" in note
+
+
+def test_another_window_that_never_stops_changing_does_not_matter(monkeypatch):
+    async def app(ws, s):
+        async def noise():
+            for i in range(100):
+                await page_moved(ws, s, ("red", "blue")[i % 2])
+                if (t := s.elements.latest) is not None:
+                    s.elements.receive(dict(unchanged=True, table=t.table, frame_seq=s.ring.seq, frame=[t.width, t.height]))
+
+        await opened(ws, s)
+        t = asyncio.create_task(noise())
+        assert (await line(ws))["line"] == "press cmd+n"
+        t.cancel()
+        await s.stop()
+
+    drive(monkeypatch, app)
 
 
 def test_stop_between_two_steps_drops_the_rest(monkeypatch):

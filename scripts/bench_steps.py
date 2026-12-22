@@ -37,6 +37,7 @@ JOBS = {
                     ['open "TextEdit"', "press cmd+n", "click 30 30", 'type "milk"'], "nofocus"),
     "app jumps in front": ('open TextEdit, then new document and type "milk"',
                            ['open "TextEdit"', "press cmd+n", 'type "milk"'], "steal"),
+    "busy screen": ('open TextEdit, then new document and type "milk"', ['open "TextEdit"', "press cmd+n", 'type "milk"'], "busy"),
     "with a limit": ("open Safari, then new tab but do not scroll", ['open "Safari"', "press cmd+t"], ""),
 }
 
@@ -123,6 +124,7 @@ async def one(name, think_ms, rng):
     LOCK.set(Path(tempfile.mkdtemp()) / acting.FILE_NAME)
     acting.lock_path = LOCK.get
     request, lines, trouble = JOBS[name]
+    busy = trouble == "busy"
     mac, events, calls = Mac(trouble), asyncio.Queue(), 0
 
     class Wire:
@@ -164,12 +166,20 @@ async def one(name, think_ms, rng):
         await receive("media.frame.meta", seq=seq, display=1)
         await report()
         els = [dict(n=1, role="AXTextArea", title="Body", value=mac.docs[-1], x=4, y=4, w=60, h=60)] if mac.docs else []
-        await receive("ax.elements", table=f"t{seq}", frame_seq=seq, frame=[128, 96], elements=els)
+        els += [dict(n=2 + i, role="AXRadioButton", title="Start Page", x=4 + 9 * i, y=70, w=8, h=8) for i in range(mac.tabs)]
+        els += [dict(n=40, role="AXLink", title="Article", x=70, y=40 - 9 * mac.scrolled, w=20, h=8)]
+        await receive("ax.elements", table=f"t{seq}", frame_seq=seq, frame=[128, 96], elements=els, app=mac.front)
 
     async def report():
         focus = {"ax_focus": {"role": "AXTextArea" if mac.focused else "AXWindow", "title": "Body",
                               "after_cmd": ran}}
         await receive("client.state", held=[], frontmost_app=mac.front, pointer={"x": 5, "y": 5}, **focus)
+
+    async def noise():
+        """Another window (a chat, a video) that never stops changing."""
+        while busy:
+            await asyncio.sleep(0.12)
+            await changed()
 
     async def heartbeat():
         """The app looks twice a second (ClientSession.stateTimer) but reports
@@ -209,7 +219,7 @@ async def one(name, think_ms, rng):
             elif event["type"] == "error":
                 refused.append(data.get("message", ""))
 
-    player, beat = asyncio.create_task(play()), asyncio.create_task(heartbeat())
+    player, beat, other = (asyncio.create_task(c) for c in (play(), heartbeat(), noise()))
     try:
         async with asyncio.timeout(40):
             while True:
@@ -226,6 +236,7 @@ async def one(name, think_ms, rng):
         player.result()  # a mistake in the simulation is not a result
     player.cancel()
     beat.cancel()
+    other.cancel()
     await s.close()
     typed = [x.split('"')[1] for x in lines if x.startswith("type")]
     want = dict(front=lines[0].split('"')[1], docs=typed, tabs=int("press cmd+t" in lines),

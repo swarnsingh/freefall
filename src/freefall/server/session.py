@@ -1985,7 +1985,7 @@ class Session:
     async def direct_step(self, last, rest, mode, before=None):
         """The next step of a request as an instant command, or None for the
         planner. Only in Drive, only while the app the step before left in
-        front is still there, and only once the screen is still: keys sent
+        front is still there, and only once that app is steady: keys sent
         while a window is opening go to the wrong place. `before`: the app
         in front when the last step was sent."""
         if (mode or self.mode) != "drive" or not self.uses_elements:
@@ -2015,8 +2015,8 @@ class Session:
             await asyncio.sleep(0.05)
         if (name := front()) is None:
             return self._not_direct("another app is in front")
-        if not await self.screen_still():
-            return self._not_direct("the screen keeps changing")
+        if not await self.app_steady(name):
+            return self._not_direct("the app keeps changing")
         can_type = (
             last.kind == "press" and tuple(last.keys) in instant.FRESH_FIELD_KEYS and rest[:4].lower() == "type"
             and await self.typing_in_a_field()
@@ -2045,17 +2045,56 @@ class Session:
             await asyncio.sleep(0.05)
         return focus is not None and focus["role"] in ("AXTextField", "AXTextArea", "AXComboBox", "AXSearchField")
 
-    async def screen_still(self, quiet_s=0.3, max_s=2.5):
-        """True once no frame changed for quiet_s; False if it never settles."""
-        end = time.monotonic() + max_s
-        seen, since = self.ring.changes, time.monotonic()
+    @staticmethod
+    def app_look(table) -> frozenset:
+        """An app's controls: what they are, say and where they are."""
+        keys = ("role", "title", "label", "value", "x", "y", "w", "h")
+        return frozenset(tuple(str(e.get(k) or "") for k in keys) for e in table.elements.values())
+
+    def app_table(self, name, after=-1):
+        """The newest table when it is `name`'s and newer than frame `after`."""
+        t = self.elements.latest
+        mine = t is not None and (not t.app or instant.app_name(t.app) == instant.app_name(name))
+        return t if mine and t.frame_seq > after else None
+
+    async def app_steady(self, name, quiet_s=0.3, max_s=2.5):
+        """True once the app's own controls, or the whole screen, stay the same
+        for quiet_s. Other windows may change all the time (a video, a chat)."""
+        end = started = time.monotonic()
+        end += max_s
+        changes, screen_since = self.ring.changes, started
+        look, look_since, reads = None, started, 0
+        first = self.ring.newest()
+        after = first.seq if first is not None else -1
         while time.monotonic() < end:
             await asyncio.sleep(0.05)
-            if self.ring.changes != seen:
-                seen, since = self.ring.changes, time.monotonic()
-            elif time.monotonic() - since >= quiet_s:
+            now = time.monotonic()
+            if self.ring.changes != changes:
+                changes, screen_since = self.ring.changes, now
+            elif now - screen_since >= quiet_s:
                 return True
+            table = self.app_table(name, after)
+            if table is None:
+                look = None
+                continue
+            seen = self.app_look(table)
+            if seen != look:
+                look, look_since, reads = seen, now, self.elements.received
+            elif look and now - look_since >= quiet_s and self.elements.received > reads:
+                return True  # read again since, and still the same
         return False
+
+    async def app_changed(self, name, before, after, wait_s=1.5):
+        """The app's controls, read after frame `after`, differ from `before`."""
+        old, end = self.app_look(before) if before is not None else None, time.monotonic() + wait_s
+        while True:
+            table = self.app_table(name, after)
+            if old is not None and table is not None and self.app_look(table) != old:
+                return True
+            left = end - time.monotonic()
+            if left <= 0:
+                return False
+            await self.elements.updated(min(left, 0.25))
 
     async def typed_shows(self, text, after):
         """A text field read after the typing holds the text."""
@@ -2202,6 +2241,9 @@ class Session:
                     if moved and t.id in self._direct and intent.kind == "type":
                         # A blinking caret moves the screen too: read the text back.
                         moved = await self.typed_shows(intent.text, b._seq_at_mutation or 0) or None
+                    elif moved and t.id in self._direct:
+                        # Any other window can have changed: look at this app.
+                        moved = await self.app_changed(intent.expected_app, before, b._seq_at_mutation or 0) or None
                 not_opened = ""
                 if ran and verify_open and not b.cfg.dry_run:
                     not_opened = await self.watch_opened(
