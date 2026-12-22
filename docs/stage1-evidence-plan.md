@@ -1,6 +1,6 @@
 # Stage 1: evidence plan for the 14 gates
 
-**Status on 22 December 2026: the simulated half of gates 1 to 9 has run. No gate has fully passed.** The real half (the running app, real windows, real accounts) is not run. Gate 3 is known not to meet its bar.
+**Status on 23 December 2026: the simulated half of gates 1 to 9 has run. No gate has fully passed.** The real half (the running app, real windows, real accounts) is not run. Gate 3 is known not to meet its bar.
 
 **Unit tests:** Python 6,090 passed, 47 skipped. Swift 860 passed or skipped by design, no failures. Rust gate 49 passed, 1 skipped (run before the last Python changes; its code has not changed since).
 
@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 1 | Stop | 15 conditions, 0 steps after "Stopped". p95 to acknowledgement 4 ms inside the brain | Real keys and mouse, and the time a person sees |
 | 2 | Send review | Brain: 54 conditions, 0 wrong, unapproved or repeated sends, and every approved one sent once. Mac app: 17 conditions, the same | A real compose window; the last instant |
-| 3 | Mandatory reviews | **Bar not met, much closer.** 23 Dec: on a list written without sight of the rules, 142 of 150 critical buttons asked (114 with the rules of the day before) and 12 of 100 ordinary ones did (12 before). The misses were then fixed; no new blind score after that. "Update", "Connect", "Get Steam" and a yes in an unknown dialog now ask. 2,400 simulated presses over every listed name: 0 ran without a yes | Connected apps; other languages; about 1 in 20 names no rule knows; links ("Update" as a link does not ask) |
+| 3 | Mandatory reviews | **Bar not met, much closer.** 23 Dec: on a list written without sight of the rules, 142 of 150 critical buttons asked (114 with the rules of the day before) and 12 of 100 ordinary ones did (12 before). The misses were then fixed. A new unseen list with links: 140 of 150 asked (127 with the rules before), 8 of 120 ordinary ones did; those misses were fixed too, with no new unseen score. **Real Safari, 23 Dec, build 524d02a, local test page, one try each: FAILED.** "Update" by coordinates was not checked, two clicks were lost and reported done, and an approved Send did not go out. Fixed in 75419fd (tests only so far). "Update", "Connect", "Get Steam" and a yes in an unknown dialog now ask. 2,400 simulated presses over every listed name: 0 ran without a yes | Connected apps; other languages; about 1 in 15 names no rule knows; the repeat in real Safari |
 | 4 | False Done | 300 blocked tasks, 0 said Done. 200 that worked, 200 said Done | Real apps. The cause of the reported false Done is likely but not proved |
 | 5 | Result can't be confirmed | 300 runs, 0 claims, 0 retries | The running app |
 | 6 | Unclear or changed target | 200 runs, 0 wrong clicks | Real pages |
