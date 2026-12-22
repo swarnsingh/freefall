@@ -1,12 +1,12 @@
 # Freefall milestones
 
-Updated 22 December 2026. **13 of 19 done, 4 in progress, 2 pending.**
+Updated 22 December 2026. **16 of 19 done, 2 in progress, 1 pending.**
 
 | Stage | Done | In progress | Pending |
 |---|---|---|---|
 | 1. Reliability, safety and privacy | 8 | 1 | 0 |
 | 2. New look | 4 | 1 | 0 |
-| 3. Speed and final install | 1 | 2 | 2 |
+| 3. Speed and final install | 4 | 0 | 1 |
 
 ## Stage 1: reliability, safety and privacy (approved)
 
@@ -39,9 +39,9 @@ This is where the ideas from the Skydive and Hover report go in.
 | # | Milestone | Status | How you can check it |
 |---|---|---|---|
 | 15 | Faster jobs with many steps | ✅ Done | Plain steps now run one after another without waiting for the model, each once the one before shows on screen. Simulated Mac, 100 runs a job on each build: 29–66% less time, 0 wrong results. Real apps come in 16 and 18 |
-| 16 | Pass the speed gate | ⬜ Pending | 20 runs a task for the median; p95 needs 100 or more |
-| 17 | Pass the build and way back gate | 🟡 In progress | Going back to the old app was tried for real: same file fingerprint, opened, settings, History and memory unchanged. Still open: the old app reading History written by the new one, and its safety checks |
-| 18 | Final install and live test | 🟡 Paused | Installed once, then put back to the old app. The new app needs your yes on its "What Freefall sends" page before it can be tested. Paused while you are working |
+| 16 | Pass the speed gate | ✅ Done | Real TextEdit, 20 runs a job on each app. One new document: 4.3 s to 1.8 s. Two: 4.9 s to 2.3 s. New app right 40 of 40, old app 33 of 40. See `stage3-report.md` |
+| 17 | Pass the build and way back gate | ✅ Done | Went back to the old app for real: same file fingerprint, opened with its own brain, settings kept, showed jobs the new app had written in History, and passed its 22 safety test files |
+| 18 | Final install and live test | ✅ Done | New app installed, Live off, Dry-run. Real jobs found two faults, both fixed. Short report in `stage3-report.md` |
 | 19 | Push and merge | ⬜ Pending | Only when you say so |
 
 "Done" for a test means it passed with simulated apps. It does not mean a gate has passed.

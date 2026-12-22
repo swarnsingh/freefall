@@ -59,8 +59,8 @@ Baseline: commit `679ef89f668101fbdd4dde3bd80f607837272d1c`, branch `feature/mos
 |---|---|---|
 | 11 | Keyboard and VoiceOver | PARTLY RUN, 22 Dec. Checked by `ScreenReaderTests`, `OrbCardTests`, `ReviewTests`: every control on every Settings page, History, the orb, the bar and the cards has its own name; a review starts on Cancel. **Open:** listening with VoiceOver on, where the keyboard returns to in real apps, and a second display |
 | 12 | Finding the orb (5 people, formative only) | UNRUN, Stage 2 |
-| 13 | Speed (20 runs give a median and range; a p95 needs 100 or more) | UNRUN, Stage 3 |
-| 14 | Build and way back | PARTLY RUN, 22 Dec. Old app (commit 1066d99, sha256 d4d88a22…) replaced by a01bf45 (sha256 31d03d62…) and put back with `rollback.sh`: same fingerprint, valid signature, opened with its own brain, settings, History and memory unchanged; a changed backup was refused. **Open:** old app reading data the new one wrote; safety checks on the restored build |
+| 13 | Speed (20 runs give a median and range; a p95 needs 100 or more) | PASSED for two short TextEdit jobs, 22 Dec, real app, 20 runs a job on each build; medians lower, wrong and timed-out runs 7 to 0. Numbers, runs set aside and limits: `stage3-report.md`. Other apps: UNRUN |
+| 14 | Build and way back | PASSED, 22 Dec, real app. Earlier: a01bf45 put back to 1066d99 with `rollback.sh`: same fingerprint, valid signature, a changed backup refused. Then 94f3ec4 put back to 1066d99: opened with its own brain, Live off, History file unchanged, its Recent list showed jobs written by 94f3ec4. Safety tests of 1066d99 on its installed brain: 22 files (gate, confirm, safety). Two repo checks in `test_ci_gate.py` failed first in a copy without git data; that file passed whole in a proper copy |
 
 ## What no test here can show
 
