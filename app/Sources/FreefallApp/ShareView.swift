@@ -17,7 +17,8 @@ struct ShareConsent: View {
                 .textSelection(.enabled)
                 .padding(.bottom, state.disclosureNewLine == nil ? 10 : 4)
             if let new = state.disclosureNewLine {
-                Text(new).font(T.callout.weight(.semibold)).foregroundStyle(P.ink).padding(.bottom, 10)
+                Text(new).font(T.callout.weight(.semibold)).foregroundStyle(P.ink)
+                    .fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
             }
             if state.captureMode == .app {
                 HStack(spacing: 8) {
@@ -30,9 +31,11 @@ struct ShareConsent: View {
                     .accessibilityLabel("App to share in Private mode")
                 }
                 .padding(.bottom, 6)
-                Text(state.sendingText).font(T.callout).foregroundStyle(P.ink2).padding(.bottom, 12)
+                Text(state.sendingText).font(T.callout).foregroundStyle(P.ink2)
+                    .fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
             } else {
-                Text(Disclosure.privateModeHint).font(T.callout).foregroundStyle(P.ink2).padding(.bottom, 12)
+                Text(Disclosure.privateModeHint).font(T.callout).foregroundStyle(P.ink2)
+                    .fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
             }
             HStack(spacing: 10) {
                 Button("I understand") {
@@ -65,10 +68,11 @@ struct DisclosureView: View {
             }
             .padding(.bottom, 14)
             ShareConsent(state: state, accepted: done)
-            Spacer(minLength: 0)
         }
         .padding(28)
-        .frame(minWidth: 480, idealWidth: 480, maxWidth: .infinity, minHeight: 230, idealHeight: 230, maxHeight: .infinity, alignment: .topLeading)
+        // As tall as its text: a fixed height once cut the button off.
+        .frame(width: 480, alignment: .topLeading)
+        .fixedSize(horizontal: false, vertical: true)
         .background(P.surface)
     }
 }

@@ -105,3 +105,24 @@ import Testing
         #expect(Self.problems(Self.read(v)).count == 2, "\(Self.read(v))")
     }
 }
+
+/// The consent window cannot be resized: it once cut off "I understand" when
+/// the text above grew.
+@MainActor @Test func theWholeConsentPageShows() {
+    for mode in [CaptureMode.screen, .app] {
+        let s = OldAnswerTests().wired().0
+        s.provider = "Claude plan with Terra fallback"
+        s.consent = Disclosure.Consent.load(stored: ["Anthropic (OpenAI on Claude plan limit)"], legacyAccepted: false, legacyRecipients: { [] })
+        s.captureMode = mode
+        #expect(s.disclosureNewLine != nil)
+        let w = AppWindows.make("disclosure", state: s)
+        w.isReleasedWhenClosed = false
+        w.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        let need = NSHostingView(rootView: DisclosureView(state: s)).fittingSize
+        #expect(need.height > 230)
+        #expect(w.contentView!.frame.height >= need.height - 1, "\(mode): shows \(w.contentView!.frame.height) of \(need.height)")
+        let names = ScreenReaderTests.read(DisclosureView(state: s), need).map(\.name)
+        #expect(names.contains("I understand"))
+    }
+}

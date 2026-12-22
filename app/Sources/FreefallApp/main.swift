@@ -466,6 +466,8 @@ enum AppWindows {
             view = AnyView(PopoverView(state: state).background(.regularMaterial))
         }
         let host = NSHostingController(rootView: view)
+        // The consent window cannot be resized, so it follows its content.
+        if name == "disclosure" { host.sizingOptions = [.preferredContentSize] }
         let w = NSWindow(contentViewController: host)
         if name != "disclosure" { style.insert(.resizable) }
         w.styleMask = style
