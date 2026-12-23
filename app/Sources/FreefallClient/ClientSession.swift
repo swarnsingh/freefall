@@ -1647,6 +1647,8 @@ public final class ClientSession {
             case .wait: return
             case .cancel:
                 timer.invalidate(); self.resumeTimer = nil
+                // They clicked or typed: the job waits for "continue", and the brain says so.
+                if !self.stopped { self.send(EventType.inputNack, InputNack(scope: .userInput, cmdIDs: [], released: [])) }
             case .resume:
                 timer.invalidate(); self.resumeTimer = nil
                 self.takeoverPending = false

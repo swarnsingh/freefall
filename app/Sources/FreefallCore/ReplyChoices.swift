@@ -5,6 +5,9 @@ import Foundation
 public enum ReplyChoices {
     static let yesNo: Set<String> = ["do", "does", "did", "should", "shall", "can", "could", "may", "would", "will", "is", "are", "has", "have"]
 
+    /// The brain's line when the user took over a running job (session.py TOOK_OVER).
+    public static let tookOver = "You took over, so I paused this job."
+
     /// - Returns: what the user can press, and the text without those lines.
     public static func of(_ text: String) -> (text: String, choices: [String]) {
         guard text.contains("?") else { return (text, []) }

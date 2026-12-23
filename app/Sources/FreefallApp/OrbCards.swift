@@ -61,6 +61,8 @@ final class CardModel: ObservableObject {
         if let why = s.changedReview { return .changed(why) }
         if let f = s.failure { return .failed(f, why: s.answerIsProblem ? s.answer : nil) }
         guard let a = s.answer else { return nil }
+        // Its own button, since no earlier talk is needed to go on with a job.
+        if a == ReplyChoices.tookOver { return .answer(a, choices: ["Continue"]) }
         guard !s.answerIsProblem, s.companion.memoryEnabled else { return .answer(a, choices: []) }
         let (text, choices) = ReplyChoices.of(a)  // a short reply needs the talk so far
         return .answer(text, choices: choices)
@@ -285,7 +287,7 @@ struct OrbCardView: View {
     }
 }
 
-/// Shows the card beside what it is about, else under the orb.
+/// Shows the card beside what it is about, else by the orb.
 @MainActor
 final class CardController {
     let model: CardModel
@@ -349,7 +351,7 @@ final class CardController {
         return true
     }
 
-    private func place() {
+    func place() {
         guard model.card != nil, let size = panel.contentView?.fittingSize, let main = NSScreen.screens.first?.frame.height else { return }
         panel.setFrame(Self.frame(size: size, near: model.near, orb: orbFrame(), mainHeight: main,
                                   screens: NSScreen.screens.map(\.visibleFrame)), display: true)
@@ -363,6 +365,8 @@ final class CardController {
         }
         let s = screens.first { $0.intersects(orb) } ?? screens.first ?? orb
         let x = min(max(s.minX, orb.midX - size.width / 2), s.maxX - size.width)
-        return CGRect(x: x, y: max(s.minY, orb.minY - size.height + 22), width: size.width, height: size.height)
+        // Toward the screen's middle: above an orb in the lower half.
+        let y = orb.midY < s.midY ? orb.maxY - 22 : orb.minY - size.height + 22
+        return CGRect(x: x, y: max(s.minY, min(y, s.maxY - size.height)), width: size.width, height: size.height)
     }
 }

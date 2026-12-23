@@ -90,6 +90,30 @@ STEER_NOTE = (
 )
 
 
+# Anything else said while a job runs. It used to cancel the job; now the job
+# goes on with it, unless the words drop the job (REPLACES) or say stop.
+FOLLOW_NOTE = (
+    "While you were working the user also said: {update!r}. If it changes, corrects or adds to this task, follow it; "
+    "where it conflicts with the earlier plan, the new words win. If it asks for the same kind of thing with other "
+    "details, do only the new one. If it is a separate request, finish the current task first and then do it, before "
+    "done. If it is a question, answer it with say and go on. Check the new screenshot first."
+)
+REPLACES = re.compile(
+    r"^\W*(?:(?:please|ok|okay)\W+)?(?:forget\s+(?:that|this|it|about)|never\s*mind|cancel\s+(?:that|this|it|the)|drop\s+(?:that|this|it)"
+    r"|new\s+(?:task|job)\b|start\s+over)",
+    re.I,
+)
+# After the user took over or pressed Stop: go on with that job.
+CONTINUES = re.compile(
+    r"^\W*(?:(?:please|ok|okay|now)\W+)?(?:continue|resume|carry\s+on|go\s+on|keep\s+going|aage\s+badho|jaari\s+rakho|जारी\s+रखो|आगे\s+बढ़ो)"
+    r"(?:\s+(?:with\s+)?(?:it|that|this|(?:the|my|that)\s+(?:task|job|work)))?(?:\W+(?:please|now))?\W*$",
+    re.I,
+)
+CONTINUE_WINDOW_S = 30 * 60.0
+# The app puts a Continue button under exactly this line (OrbCards.swift).
+TOOK_OVER = "You took over, so I paused this job."
+
+
 # A clear correction of what was just asked: "no, sorry, Jaipur to
 # Bangalore", "I mean Bangalore", "not Delhi, Mumbai". These update the
 # running task at any point while it runs, not only right after asking.
@@ -522,6 +546,8 @@ class Session:
         # (task id, when) of the task the user paused by moving the mouse; the
         # app asks to resume it once the pointer is still (task.resume).
         self.paused_by_move: PausedTask | None = None
+        # The last job the user stopped or took over: "continue" goes on with it.
+        self.kept: PausedTask | None = None
         self._voice_hold_until: float | None = None  # barge-in: actions wait until then
         self._voice_free = asyncio.Event()
         self._voice_free.set()
@@ -1011,6 +1037,8 @@ class Session:
                 failure = "Heard stop. Could not stop the task."
                 await self.stop()
                 return
+            if await self.continues(text):
+                return
             if not self.guard_tripped() and not await self.steer(text):
                 await self.start_now(text)  # spoken by the user
         except MissingSTTKey as exc:
@@ -1149,7 +1177,9 @@ class Session:
                     self.request_pointer = _point(d.get("pointer"))
                     if not replay and await self.answer_by_words(d["text"]):
                         return  # "yes" typed while a prompt waits answers it
-                    if not replay and await self.steer(d["text"]):
+                    if not replay and self.turn_busy() and is_stop(d["text"]):
+                        return await self.stop()
+                    if not replay and (await self.continues(d["text"]) or await self.steer(d["text"])):
                         return
                     # Typed by the user, unless it is a History replay: a replayed
                     # title may be model text, so it never becomes a user task.
@@ -1195,6 +1225,9 @@ class Session:
             case "computer.input.nack":
                 paused = self.current if d.get("scope") == "user-input" and d.get("pause") is True else None
                 progress = self.progress_note() if paused is not None else None
+                # A click, key or scroll of the user's own, now or while a
+                # mouse pause waited: the job is kept until they say continue.
+                took_over = d.get("scope") == "user-input" and paused is None and (self.at_work() or self.paused_by_move)
                 effects = d.get("effects")
                 for e in effects if isinstance(effects, list) else ():
                     self.effects.report(e)
@@ -1202,6 +1235,8 @@ class Session:
                 if paused is not None and self.tasks.get(paused):
                     self.paused_by_move = PausedTask(paused, self.clock.now(), progress)
                     await self.label("Paused", detail="Stop moving the mouse to continue")
+                elif took_over and self.kept is not None:
+                    await self.emit("say", text=TOOK_OVER)
                 if d.get("scope") == "escape":
                     await self.live_stop()  # Esc twice ends the live session too
             case "task.resume":
@@ -1496,6 +1531,24 @@ class Session:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0], self.platform)
 
+    def at_work(self) -> bool:
+        """The user's own job is running and planned (not a quick command)."""
+        return bool(self.job and not self.job.done() and self.planning is not None and self.current in self.user_tasks)
+
+    async def continues(self, text: str) -> bool:
+        """"Continue" after a stop or a takeover: the same job goes on from
+        where it was. True when handled."""
+        if not CONTINUES.match(text or ""):
+            return False
+        if self.at_work():
+            return True  # it is already at it
+        kept, self.kept = self.kept, None
+        if kept is None or self.turn_busy() or self.clock.now() - kept.at > CONTINUE_WINDOW_S or not self.tasks.get(kept.task):
+            return False
+        self.draw_notes = (self.draw_notes + [kept.note()])[-4:]
+        await self.start(self.tasks.get(kept.task).title, key=kept.task, user=True)
+        return True
+
     async def start_now(self, text: str) -> None:
         """A new command from the user (typed or spoken) that is not an update
         to the running task: it replaces that task at once instead of being
@@ -1510,7 +1563,10 @@ class Session:
         """When a task is running and `text` reads as an update to it, stop
         the queued lines, then plan the same task again with the update and
         what already ran. True when handled; False: treat `text` as usual."""
-        if not (self.job and not self.job.done()) or self.current is None or not is_steer(text):
+        if not (self.job and not self.job.done()) or self.current is None:
+            return False
+        update = is_steer(text)
+        if not update and (not self.at_work() or not text.strip() or REPLACES.match(text) or is_stop(text)):
             return False
         key = self.current
         task = self.tasks.get(key)
@@ -1519,7 +1575,7 @@ class Session:
         progress = self.progress_note()
         user = key in self.user_tasks
         await self.stop(notify=False)
-        note = STEER_NOTE.format(update=text.strip())
+        note = (STEER_NOTE if update else FOLLOW_NOTE).format(update=text.strip())
         done, unsure = progress or ([], None)
         if done:
             note += " Already done (do not repeat these): " + " | ".join(done[-8:]) + "."
@@ -1625,7 +1681,7 @@ class Session:
         update, self._update_request = self._update_request, ""
         self._chain_token += 1  # a new request replaces a waiting "and then" part
         self.idle()
-        self.paused_by_move = None  # a new task: the earlier pause never resumes
+        self.paused_by_move = self.kept = None  # a new task: the earlier pause never resumes
         self.voice_hold(False)
         if not text.strip():
             raise ValueError("empty task")
@@ -2640,6 +2696,10 @@ class Session:
         return self.job
 
     async def stop(self, notify=True):
+        if self.at_work():
+            self.kept = PausedTask(self.current, self.clock.now(), self.progress_note())
+        elif self.paused_by_move is not None and self.paused_by_move.task in self.user_tasks:
+            self.kept = self.paused_by_move
         self.paused_by_move = None  # any stop forgets a pause (a mouse pause sets it again after)
         self.voice_hold(False)
         self.stopping = True

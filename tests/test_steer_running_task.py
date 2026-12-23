@@ -90,15 +90,54 @@ def test_route_correction_cancels_old_plan_and_carries_new_destination(tmp_path,
     assert "Already done (do not repeat these)" in note
 
 
-def test_a_new_request_while_running_is_not_treated_as_an_update(tmp_path, monkeypatch):
+def test_anything_else_said_while_running_joins_the_job_instead_of_cancelling_it(tmp_path, monkeypatch):
     async def script(say, s):
         await say("input.text.append", text="make a chart of sales")
-        running = s.job
-        assert not await s.steer("open Notes")  # left to the usual path
-        assert not running.done()  # the running task was not touched
+        await say("input.text.append", text="open Notes")
 
     started, _ = run(tmp_path, monkeypatch, script)
-    assert [x["text"] for x in started] == ["make a chart of sales"]
+    assert [x["text"] for x in started] == ["make a chart of sales"] * 2
+    note = started[1]["notes"][-1]
+    assert "open Notes" in note and "finish the current task first" in note and "click #4" in note
+
+
+def test_words_that_drop_the_job_replace_it_and_stop_only_stops(tmp_path, monkeypatch):
+    async def script(say, s):
+        await say("input.text.append", text="make a chart of sales")
+        await say("input.text.append", text="forget that, open Notes")
+        await say("input.text.append", text="stop")
+        assert not s.turn_busy()
+
+    started, _ = run(tmp_path, monkeypatch, script)
+    assert [x["text"] for x in started] == ["make a chart of sales", "forget that, open Notes"]
+
+
+@pytest.mark.parametrize("how", ["button", "takeover"])
+@pytest.mark.parametrize("words", ["Continue", "ok, carry on please", "continue with the task", "aage badho"])
+def test_continue_goes_on_with_the_job_the_user_stopped(tmp_path, monkeypatch, how, words):
+    async def script(say, s):
+        await say("input.text.append", text="make a chart of sales")
+        if how == "button":
+            await s.stop()
+        else:
+            await say("computer.input.nack", scope="user-input", cmd_ids=[], released=[])
+        assert not s.turn_busy()
+        await say("input.text.append", text=words)
+        await say("input.text.append", text="continue")  # already at it: nothing restarts
+
+    started, client = run(tmp_path, monkeypatch, script)
+    assert [x["text"] for x in started] == ["make a chart of sales"] * 2
+    assert started[1]["key"] is not None and started[1]["user"] is True
+    assert "do not repeat these): click #4" in started[1]["notes"][-1]
+    assert "press #7" in started[1]["notes"][-1]
+
+
+def test_continue_with_nothing_kept_or_after_another_job_is_an_ordinary_request(tmp_path, monkeypatch):
+    async def script(say, s):
+        await say("input.text.append", text="continue")
+
+    started, _ = run(tmp_path, monkeypatch, script)
+    assert [(x["text"], x["key"]) for x in started] == [("continue", None)]
 
 
 def test_an_update_with_nothing_running_starts_normally(tmp_path, monkeypatch):

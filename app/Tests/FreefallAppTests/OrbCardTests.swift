@@ -52,6 +52,17 @@ struct OrbCardTests {
         #expect(card.card != nil && work.count == 2)
     }
 
+    @Test func aTakeoverOffersContinueAndStaysUntilAnswered() {
+        let (state, _, card, _) = wired()
+        var work = 0
+        card.later = { _, _ in work += 1 }
+        state.answer = ReplyChoices.tookOver
+        card.refresh()
+        #expect(card.choices.map(\.title) == ["Continue"] && work == 0)
+        // The brain says exactly this line (server/session.py TOOK_OVER).
+        #expect(ReplyChoices.tookOver == "You took over, so I paused this job.")
+    }
+
     @Test func returnOnAFreshReviewCancels() {
         let (state, _, m, b) = wired()
         ask(state, m)
