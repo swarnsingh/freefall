@@ -272,6 +272,7 @@ public final class Executor {
     /// asynchronous AX trees (Chromium/Electron `contenteditable`) settle before
     /// falling back to key events (which would otherwise insert a duplicate copy).
     public var axTypeSettleTimeout: Double = 0.2
+    var focusPolls = 50  // of 10 ms: how long a focus change may take
     var axTypeSleep: (useconds_t) -> Void = { usleep($0) }
 
     public init(mode: InputMode, targetApp: String? = nil, poster: EventPoster? = nil, clock: SessionClock = SessionClock()) {
@@ -1203,7 +1204,7 @@ public final class Executor {
         func focus(preparing: Bool = false) -> Bool {
             guard mayAct(preparing: preparing), node.set(kAXFocusedAttribute, kCFBooleanTrue) else { return false }
             lastFocused = node
-            return true
+            return settleFocus { Self.focusPlace(node, focused: app.focused) }
         }
         // The pixel path at the element's centre, for elements without the AX action.
         func atCenter(_ c: Command) -> ExecOutcome {
@@ -1240,7 +1241,10 @@ public final class Executor {
                 return out
             }
             var out = typeIntoElement(text, pid: pid, mapping: mapping, focus: { focus(preparing: true) }, axOnly: axOnly,
-                                      axInsert: { self.axType(text, app: app, planned: []) },
+                                      // The field named, never the one the app still calls focused.
+                                      axInsert: { node.isText ? self.axType(text, field: AXTextField(node), planned: [])
+                                          : self.axType(text, app: app, planned: []) },
+                                      landed: { self.settleFocus { Self.focusPlace(node, focused: app.focused) } },
                                       clickCenter: {
                                           // After a yes there is one act, the text: a click
                                           // to get there first would use it up.
@@ -1267,14 +1271,46 @@ public final class Executor {
     static let axFocusFailed = ExecOutcome(ok: false, error: "ax_focus_failed", via: "none",
                                            observed: ["detail": "the field refused AX focus; nothing was clicked or typed"])
 
+    static let otherFieldFocused = ExecOutcome(ok: false, error: "off_target_element", via: "none",
+                                               observed: ["detail": "another text field kept the focus; nothing was typed"])
+
+    /// Where the app's focus is, next to the element a line names.
+    enum FocusPlace { case here, otherField, unknown }
+
+    static func focusPlace(_ node: AXNode, focused: AXNode?) -> FocusPlace {
+        guard let focused else { return .unknown }
+        var at: AXNode? = focused
+        for _ in 0..<6 {  // a field's inner editor counts as the field
+            guard let n = at else { break }
+            if CFEqual(n.element, node.element) { return .here }
+            at = n.parent
+        }
+        return focused.isText ? .otherField : .unknown
+    }
+
+    /// Chrome says yes to a focus change and makes it a moment later. Until
+    /// then the old field still takes the text, so wait for the change. False
+    /// when another text field keeps the focus: typing now would go there.
+    /// An app that does not say where its focus is passes, as before.
+    func settleFocus(_ place: () -> FocusPlace) -> Bool {
+        for attempt in 0...focusPolls {
+            let now = place()
+            if now == .here || now == .unknown && attempt >= focusPolls / 5 { return true }
+            if attempt == focusPolls { return now != .otherField }
+            axTypeSleep(10_000)
+        }
+        return true
+    }
+
     func typeIntoElement(_ text: String, pid: pid_t, mapping: Mapping?, focus: () -> Bool, axOnly: Bool = false,
-                         axInsert: () -> ExecOutcome?, clickCenter: () -> ExecOutcome) -> ExecOutcome {
+                         axInsert: () -> ExecOutcome?, landed: () -> Bool = { true }, clickCenter: () -> ExecOutcome) -> ExecOutcome {
         var clicked = false
         if !focus() {
             if axOnly { return Self.axFocusFailed }
             let c = clickCenter()
             guard c.ok else { return c }
             clicked = true
+            guard landed() else { return Self.otherFieldFocused }
         }
         if let out = axInsert() { return out }
         if mode == .drive && frontmostPID() != pid {
@@ -1288,6 +1324,7 @@ public final class Executor {
                                    observed: ["detail": "target app is not frontmost; keys would reach another app"])
             }
         }
+        guard landed() else { return Self.otherFieldFocused }  // keys go to the focus, wherever it is now
         let prevPreferAX = preferAX
         preferAX = false
         defer { preferAX = prevPreferAX }
