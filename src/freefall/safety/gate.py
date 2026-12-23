@@ -2204,7 +2204,10 @@ class SafetyGate:
         t0 = time.perf_counter()
         answers = None
         backend = ""
-        if self.decider is not None:
+        # The keyword check as the first decider is the offline check below: it
+        # must not read the task's words ("compare the payments, then save")
+        # into a control whose own name says what it is.
+        if self.decider is not None and not isinstance(self.decider, LocalDecider):
             try:
                 # asyncio.timeout, not wait_for: a turn the brain cancels must
                 # stay cancelled on Python 3.11 (tests/test_no_wait_for.py).

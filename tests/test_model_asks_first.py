@@ -124,3 +124,22 @@ def test_looking_around_does_not_ask(name, dialog):
     from freefall.safety.critical import classify
 
     assert classify("AXButton", [name], dialog) is None
+
+
+def test_words_of_the_task_do_not_make_every_known_control_ask(monkeypatch):
+    """A long office task names payments and saving; its drop-downs and links are still only that."""
+    from freefall.decide.local import LocalDecider
+
+    as_brain_host(monkeypatch, "macos")
+    task = "Compare the invoices with the payments on the Bank page, set the wrong ones to Disputed, then save"
+    gate = SafetyGate(LocalDecider(), platform="macos")
+
+    def verdict(line, role, title):
+        el = {"role": role, "title": title, "x": 100, "y": 100, "w": 60, "h": 24}
+        table = ElementTable("t", 1, 1280, 831, {4: el})
+        return asyncio.run(gate.assess(one(line, elements=table), context=task, targets=[el] if title else [])).action
+
+    for role, title in (("AXPopUpButton", "Month"), ("AXLink", "Next page"), ("AXLink", "INV-2051")):
+        assert verdict("press #4", role, title) == verdict("click 130 112", role, title) == "allow", title
+    assert verdict("press #4", "AXButton", "Send reminder") == "confirm"
+    assert verdict("click 130 112", "", "") == "confirm", "nothing is known about the target: the task decides"
