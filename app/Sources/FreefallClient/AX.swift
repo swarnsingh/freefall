@@ -306,6 +306,8 @@ public enum Apps {
                   (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 > 0,
                   let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value else { continue }
             let layer = (w[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
+            // The pointer is a small window of its own, on top wherever it is.
+            if layer >= Int(CGWindowLevelForKey(.cursorWindow)) { continue }
             if pid == own {
                 if layer == 0, !clickThrough.contains((w[kCGWindowNumber as String] as? NSNumber)?.intValue ?? 0) { covered = true }
                 continue

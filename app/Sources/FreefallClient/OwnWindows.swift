@@ -1,5 +1,4 @@
 import CoreGraphics
-import AppKit
 import Foundation
 
 /// Freefall's own windows as the drive-mode click check sees them. AppKit
@@ -10,28 +9,6 @@ public enum OwnWindows {
     private static let lock = NSLock()
     private static var clickThrough: Set<Int> = []
     private static var takingClicks: [String: [CGRect]] = [:]
-
-    /// Hand the keyboard back to the app in front when one of Freefall's
-    /// floating panels holds it. Such a panel takes the keyboard without making
-    /// Freefall active, and keeps it until it leaves the screen, so it is taken
-    /// off and put back at once. Called on the input queue. Stop waits on that queue
-    /// from the main thread, so this never waits long for main.
-    static func giveBackKeyboard() {
-        let done = DispatchSemaphore(value: 0)
-        var gave = false
-        let work = {
-            for w in (NSApp as NSApplication?)?.windows ?? [] where w.isKeyWindow && holdsKeyboard(w) {
-                w.orderOut(nil)
-                w.orderFrontRegardless()
-                gave = true
-            }
-            done.signal()
-        }
-        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
-        if done.wait(timeout: .now() + 0.2) == .success, gave { usleep(80_000) }
-    }
-
-    static func holdsKeyboard(_ w: NSWindow) -> Bool { w is NSPanel && w.styleMask.contains(.nonactivatingPanel) }
 
     /// Record whether window `number` ignores mouse events right now.
     public static func set(_ number: Int, ignoresMouseEvents: Bool) {

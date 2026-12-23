@@ -47,20 +47,14 @@ import Testing
         }
     }
 
-    @Test func theKeyboardIsHandedBackBeforeAnyClickOrKey() {
-        let display = DisplayGeometry(id: 1, x: 0, y: 0, widthPt: 1280, heightPt: 800, scale: 1)
-        for cmd in [Command.click(x: 50, y: 50, button: .left, count: 1), .press(keys: ["a"]), .type(text: "hi")] {
-            let poster = RecordingPoster(), e = Executor(mode: .drive, poster: poster)
-            var postedBefore: Int?
-            e.yieldKeyboard = { postedBefore = poster.log.count }
-            #expect(e.execute(cmd, mapping: Displays.mapping(for: display)).ok)
-            #expect(postedBefore == 0 && !poster.log.isEmpty)
-        }
-    }
-
-    @MainActor @Test func onlyFreefallsFloatingPanelsGiveItBack() {
-        #expect(OwnWindows.holdsKeyboard(OrbPanel()))
-        #expect(!OwnWindows.holdsKeyboard(NSWindow()))
+    /// Real Safari, 23 Dec: with the pointer already at the spot, its own
+    /// window hid the one behind, nothing was raised and 4 of 5 clicks were lost.
+    @Test func thePointerItselfIsNotAWindowOnTop() {
+        let pointer = Self.win(1, layer: Int(CGWindowLevelForKey(.cursorWindow)), CGRect(x: 45, y: 45, width: 28, height: 40))
+        #expect(behind([pointer, Self.win(2)], front: own) == 2)
+        #expect(behind([pointer, Self.win(3, layer: 101), Self.win(2)], front: 3) == nil, "a menu still counts")
+        let stack = Executor.clickStack([pointer, Self.win(2)], target: 2, own: own, ownClickThrough: [], ownTakingClicks: [])
+        #expect(stack.count == 1 && stack[0].isTarget, "nor does it block a click in Private mode")
     }
 
     @Test func aPageFromAnotherAppNamesItsBrowser() {
