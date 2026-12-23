@@ -128,6 +128,11 @@ public struct ReviewCard: Equatable, Sendable {
         }
         let d = details ?? ReviewDetails()
         let rows = d.rows.enumerated().sorted { ($0.element.kind, $0.offset) < ($1.element.kind, $1.offset) }.map(\.element)
+        // The brain says when a button closes a tab or window or quits an app.
+        for what in ["tab", "window"] where summary.hasSuffix("(closes a \(what))") {
+            return ReviewCard(title: "Close this \(what)?", approve: "Close it", never: "closes")
+        }
+        if summary.hasSuffix("(closes the app)") { return ReviewCard(title: "Quit this app?", approve: "Quit it", never: "quits") }
         let words = line.split(separator: " ", maxSplits: 1).map(String.init)
         let verb = words.first?.lowercased() ?? "", rest = words.count > 1 ? words[1] : ""
         let target = clip(d.target.trimmingCharacters(in: .whitespacesAndNewlines), 40)

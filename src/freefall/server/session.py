@@ -39,7 +39,7 @@ from ..providers import get_provider
 from ..redact import error_text, redact
 from ..safety.acting import AgentActing, LockUnavailable
 from ..safety import egress
-from ..safety.approval import UNBOUND
+from ..safety.approval import PASSWORD, UNBOUND
 from ..safety.gate import TypedLine
 from ..tasks import TaskStore
 from .effects import EffectLog
@@ -1190,8 +1190,8 @@ class Session:
                         self.resolve(current, r)
             case "confirm.reply":
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
-                    refused = d["approved"] is not True and d.get("reason") == UNBOUND
-                    self.resolve(d["confirm_id"], UNBOUND if refused else d["approved"] is True)
+                    refused = d["approved"] is not True and d.get("reason") in (UNBOUND, PASSWORD)
+                    self.resolve(d["confirm_id"], d["reason"] if refused else d["approved"] is True)
             case "computer.input.nack":
                 paused = self.current if d.get("scope") == "user-input" and d.get("pause") is True else None
                 progress = self.progress_note() if paused is not None else None

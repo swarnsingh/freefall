@@ -33,6 +33,25 @@ struct OrbCardTests {
         s.events.task(TaskUpdated(taskID: id, state: "stopped", title: "t"))
     }
 
+    @Test func anAnswerLeavesButAQuestionStays() {
+        let (state, _, card, _) = wired()
+        var work: [(Double, DispatchWorkItem)] = []
+        var reading = true
+        card.later = { work.append(($0, $1)) }
+        card.beingRead = { reading }
+        state.answer = "It is Tokyo."
+        card.refresh()
+        #expect(card.card == .answer("It is Tokyo.", choices: []) && work.count == 1 && work[0].0 == 8)
+        work[0].1.perform()  // the pointer is on it: it stays
+        #expect(card.card != nil && work.count == 2)
+        reading = false
+        work[1].1.perform()
+        #expect(card.card == nil && state.answer == "It is Tokyo.")  // the bar still has it
+        state.answer = "Which one?"
+        card.refresh()
+        #expect(card.card != nil && work.count == 2)
+    }
+
     @Test func returnOnAFreshReviewCancels() {
         let (state, _, m, b) = wired()
         ask(state, m)

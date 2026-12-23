@@ -311,7 +311,7 @@
       "x-events": ["confirm.reply"], "x-direction": "client-to-brain", "x-swift": "ConfirmReply",
       "type": "object", "required": ["confirm_id", "approved"], "additionalProperties": false,
       "properties": {"confirm_id": {"type": "string"}, "approved": {"type": "boolean"},
-                     "reason": {"type": "string", "description": "approval_unbound: the user was not asked, because the client cannot tie a yes to exactly what is on screen."}},
+                     "reason": {"type": "string", "description": "approval_unbound: the user was not asked, because the client cannot tie a yes to exactly what is on screen. approval_password: the same, because a password field is there, whose content is never read."}},
       "examples": [{"confirm_id": "0004", "approved": false}, {"confirm_id": "0005", "approved": false, "reason": "approval_unbound"}]
     },
     "ClientState": {
@@ -532,8 +532,9 @@
     "Say": {
       "x-events": ["say"], "x-direction": "brain-to-client", "x-swift": "SayEvent",
       "type": "object", "required": ["text"], "additionalProperties": false,
-      "properties": {"text": {"type": "string"}},
-      "examples": [{"text": "This is a dry run."}]
+      "properties": {"text": {"type": "string"},
+                     "question": {"type": "boolean", "description": "The spoken words of a confirmation. The review card shows it, so it is not shown as an answer."}},
+      "examples": [{"text": "This is a dry run."}, {"text": "This will send it. Go ahead? Say yes or no.", "question": true}]
     },
     "TaskUpdated": {
       "x-events": ["task.updated"], "x-direction": "brain-to-client", "x-swift": "TaskUpdated",

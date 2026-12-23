@@ -26,6 +26,12 @@ final class CardModel: ObservableObject {
 
     @Published private(set) var card: OrbCard?
     @Published var keys = CardKeys()
+    /// The answer whose time on screen is over. The bar still has it.
+    private var faded: String?
+    private var fading: DispatchWorkItem?
+    /// The pointer is on the card, or a screen reader is on: the answer stays.
+    var beingRead: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
+    var later: (Double, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
     /// Where the step lands (Quartz global): the card goes beside it.
     private(set) var near: CGRect?
     let state: AppState
@@ -61,11 +67,31 @@ final class CardModel: ObservableObject {
     }
 
     func refresh() {
-        let c = Self.card(state)
+        if state.answer != faded { faded = nil }
+        var c = Self.card(state)
+        if case .answer = c, faded != nil { c = nil }
         guard c != card else { return }
+        fading?.cancel()
+        if let c { fade(c) }
         near = state.overlay.model.confirm?.near
         keys = CardKeys()
         card = c
+    }
+
+    /// An answer goes once there was time to read it, like one drawn on the
+    /// screen. A question waits for its reply, and a problem for the user.
+    private func fade(_ c: OrbCard) {
+        guard case .answer(let text, let options) = c, options.isEmpty, !text.contains("?"), !state.answerIsProblem else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.card == c else { return }
+                if self.beingRead() { return self.fade(c) }
+                self.faded = self.state.answer
+                self.refresh()
+            }
+        }
+        fading = work
+        later(DrawItem.answerLife(text), work)
     }
 
     var choices: [Choice] {
@@ -274,6 +300,9 @@ final class CardController {
         self.orbFrame = orbFrame
         model = CardModel(state: state)
         model.openBar = openBar
+        model.beingRead = { [weak panel] in
+            NSWorkspace.shared.isVoiceOverEnabled || panel.map { $0.isVisible && $0.frame.contains(NSEvent.mouseLocation) } ?? false
+        }
         let host = NSHostingView(rootView: OrbCardView(model: model))
         host.sizingOptions = [.intrinsicContentSize]
         panel.contentView = host

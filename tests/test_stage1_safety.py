@@ -109,6 +109,22 @@ def test_a_window_the_client_cannot_read_is_left_to_the_user(monkeypatch):
     asyncio.run(run())
 
 
+def test_a_password_box_hands_the_sign_in_to_the_user(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+
+    async def run():
+        async with client("background", **BIND) as (ws, s):
+            work = asyncio.create_task(s.call("act", lines=[DELETE]))
+            said = await until(ws, "say")
+            assert said["question"] is True  # the review card shows it, so no answer card does
+            q = await until(ws, "confirm.request")
+            await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=False, reason="approval_password")
+            assert "sign in yourself" in (await until(ws, "error"))["message"]
+            assert "denied" in (await work)[0] and not s.sent_cmd_id
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("what", ["mode", "target_app"])
 def test_a_change_between_the_yes_and_the_brains_last_check_sends_nothing(monkeypatch, what):
     """The brain's half of the adversarial case: something about the action

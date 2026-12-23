@@ -43,6 +43,12 @@ struct ReviewTests {
         #expect(ReviewCard.make(line: "press cmd+q", summary: "", details: nil).approve == "Quit it")
     }
 
+    @Test func aCloseButtonSaysWhatItCloses() {
+        func card(_ what: String) -> ReviewCard { ReviewCard.make(line: "press #5", summary: "press #5 (button \"Close\") (closes \(what))", details: nil) }
+        #expect(card("a tab").title == "Close this tab?" && card("a tab").approve == "Close it")
+        #expect(card("a window").title == "Close this window?" && card("the app").title == "Quit this app?")
+    }
+
     /// It never pretends to know who gets it.
     @Test func anUnreadableRecipientIsSaidPlainly() throws {
         let m = Mail()

@@ -1164,7 +1164,7 @@ public final class ClientSession {
         case EventType.inkDraw:
             if let i = try? env.payload(InkDraw.self) { ink(i) }
         case EventType.say:
-            if let s = try? env.payload(SayEvent.self) { say(s.text) }
+            if let s = try? env.payload(SayEvent.self) { say(s.text, question: s.question == true) }
         case EventType.taskUpdated:
             if let t = try? env.payload(TaskUpdated.self) {
                 if t.state == "done", overlay?.model.state != .error { overlay?.model.set(state: .done) }
@@ -1271,10 +1271,13 @@ public final class ClientSession {
 
     /// A `say` line: the bubble, and the voice unless Live is talking itself.
     /// A line still on its way when the user stopped is dropped.
-    func say(_ text: String) {
+    /// A `question` is on the review card already: shown as an answer too, it
+    /// would still be there long after the user answered it.
+    func say(_ text: String, question: Bool = false) {
         guard !stopped else { return }
-        overlay?.model.say(text)
         if live == nil { speaker?.speak(text) }
+        if question, overlay != nil { return }
+        overlay?.model.say(text)
         events.say(text)
     }
 

@@ -116,6 +116,15 @@ extension ApprovalBinding {
         }
     }
 
+    /// A password field around `node` is why nothing could be read there.
+    static func besidePassword(_ node: AXNode?, expired: () -> Bool) -> Bool {
+        guard let node else { return false }
+        do {
+            _ = try ApprovalScope.read(target: node, same: { CFEqual($0.element, $1.element) }, expired: expired, facts: { $0.approvalFacts })
+            return false
+        } catch { return error as? ApprovalScope.Unreadable == .password }
+    }
+
     static func windowReader(_ executor: Executor) -> Reader {
         var first: AXNode?
         return { _ in
@@ -155,13 +164,16 @@ extension ClientSession {
         axWork.async { [weak self] in
             guard let self else { return }
             let seen = read { self.generation != ticket || Date() > deadline }
+            let again = Date().addingTimeInterval(ApprovalBinding.recheckTime)
+            let password = seen == nil && ApprovalBinding.besidePassword(node) { self.generation != ticket || Date() > again }
             DispatchQueue.main.async {
                 guard self.generation == ticket, !self.takeoverPending else {
                     self.send(EventType.confirmReply, ConfirmReply(confirmID: r.confirm_id, approved: false))
                     return
                 }
                 guard let seen else {
-                    self.leaveToUser(r, "the window could not be read")
+                    self.leaveToUser(r, password ? "a password field is there" : "the window could not be read",
+                                     reason: password ? Executor.approvalPassword : Executor.approvalUnbound)
                     return
                 }
                 self.approval = ApprovalBinding(confirmID: r.confirm_id, line: action.line, mode: action.mode, point: point,
@@ -171,9 +183,9 @@ extension ClientSession {
         }
     }
 
-    private func leaveToUser(_ r: ConfirmRequest, _ why: String) {
+    private func leaveToUser(_ r: ConfirmRequest, _ why: String, reason: String = Executor.approvalUnbound) {
         events.log("confirmation not asked: \(why)")
-        send(EventType.confirmReply, ConfirmReply(confirmID: r.confirm_id, approved: false, reason: Executor.approvalUnbound))
+        send(EventType.confirmReply, ConfirmReply(confirmID: r.confirm_id, approved: false, reason: reason))
     }
 
     static func globalPoint(_ command: Command?, mapping: Mapping?) -> CGPoint? {

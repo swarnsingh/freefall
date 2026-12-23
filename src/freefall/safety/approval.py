@@ -60,6 +60,7 @@ class Approvals:
 
 # What the user's yes covers, and the last check before it is used.
 
+PASSWORD = "approval_password"  # the same, because a password field is there
 UNBOUND = "approval_unbound"  # the client cannot tie a yes to what is on screen
 CHANGED = "approval_changed"  # it is no longer what the user said yes to
 BIND_CAPABILITY = "confirm.bind"  # session.create: the client re-reads the target itself

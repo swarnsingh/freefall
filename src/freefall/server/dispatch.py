@@ -26,13 +26,14 @@ from ..commands import (
     command_element,
     describe_command,
     element_name,
+    element_text,
     parse_line,
 )
 from ..config import _is_loopback
 from ..elements import MAX_ELEMENTS, _clean_text, parse_table
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
-from ..safety.approval import BIND_CAPABILITY, CHANGED, UNBOUND, Review, action_fingerprint
+from ..safety.approval import BIND_CAPABILITY, CHANGED, PASSWORD, UNBOUND, Review, action_fingerprint
 from ..safety.clipboard import local_clipboard
 from ..safety.gate import (
     ASKS_REASON,
@@ -331,7 +332,7 @@ class WireGate(SafetyGate):
             what += f" (closes {verdict.reason.partition(': ')[2]})"
         if self.live:
             # Hands-free: say the question; "yes" or "no" answers it.
-            await s.emit("say", text=spoken_question(verdict.reason, target, cmd.raw))
+            await s.emit("say", text=spoken_question(verdict.reason, target, element_text(cmd) or cmd.raw), question=True)
         try:
             approved = await s.request(
                 key,
@@ -348,6 +349,9 @@ class WireGate(SafetyGate):
         finally:
             # Also when the task is stopped or replaced while it waits.
             await s.label("Working")
+        if approved == PASSWORD:
+            await s.emit("error", code=UNBOUND, message="This looks like a sign-in page: there is a password box here. Please sign in yourself, then tell me to continue.")
+            return False
         if approved == UNBOUND:
             await s.emit("error", code=UNBOUND, message="I can't read enough of that window to be sure what I would be doing, so I left that step to you.")
             return False

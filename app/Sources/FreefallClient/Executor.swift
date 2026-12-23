@@ -356,6 +356,7 @@ public final class Executor {
     var beforeEffect: () -> Void = {}
     static let approvalChanged = "approval_changed"
     static let approvalUnbound = "approval_unbound"
+    static let approvalPassword = "approval_password"
 
     /// Run one command. `check` is asked right before everything it does to an
     /// app, so a stop or a change since the user's yes is seen at the last

@@ -734,7 +734,11 @@ public struct InkDraw: Codable, Equatable, Sendable {
     }
 }
 
-public struct SayEvent: Codable, Equatable, Sendable { public var text: String }
+public struct SayEvent: Codable, Equatable, Sendable {
+    public var text: String
+    /// The words of a confirmation: said aloud, while the review card shows it.
+    public var question: Bool?
+}
 
 public struct RoutineStep: Codable, Equatable, Sendable {
     public var action: String
