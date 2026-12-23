@@ -69,6 +69,7 @@ def test_the_safety_event_never_says_allow_before_the_question(monkeypatch):
     asks, and the event before the question must already say so."""
     from test_gate_type_after_click import _finalize, _gate
 
+    as_brain_host(monkeypatch, "macos")
     gate, asked, report = _gate(monkeypatch, focus="AXTextField")
     events = []
 
