@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from freefall.brain import loop
-from freefall.brain.browser_check import claim_problem, one_search, opened_address, route, same_address, search_proof
+from freefall.brain.browser_check import claim_problem, one_search, opened_address, page_texts, route, same_address, search_proof
 from freefall.decide.fake import FakeDecider
 from freefall.elements import BrowserPage, ElementStore, ElementTable, parse_table
 from freefall.types import Frame
@@ -317,3 +317,47 @@ def test_another_page_goes_back_to_the_planner_at_once(monkeypatch):
     wrong = results("flights+to+Mumbai", title="flights to Mumbai")
     _, provider = planned(monkeypatch, ["click 10 10\n", 'done "x"\n'], START, wrong, task=ASK)
     assert len(provider.calls) > 1
+
+
+# ------------------------------------- results that appear without a new address
+APP = BrowserPage(window=1, doc=1, url="https://travel.example/", title="Flight search", tabs=2, tab=2)
+TRIP = "Search flights from Delhi to Jaipur"
+
+
+def in_place(request, was, now, page=APP, **kw):
+    def t(words):
+        found = shows(page, *words)
+        found.truncated = False
+        return found
+
+    return claim_problem(request, page, t(now), texts_before=page_texts(t(was)), **kw)
+
+
+def test_new_results_on_the_same_page_are_evidence():
+    form = ["From", "To", "Search flights"]
+    assert in_place(TRIP, form, [*form, "Flights from Delhi to Jaipur", "07:40"]) is None
+    assert in_place("search for guitar lessons on travel.example", ["Search"], ["Search", "12 guitar lessons"]) is None
+
+
+@pytest.mark.parametrize("was,now", [
+    (["Search"], ["Search"]),  # nothing appeared
+    (["Flights from Delhi to Jaipur"], ["Flights from Delhi to Jaipur"]),  # it was there before
+    (["Search"], ["Search", "Flights from Pune to Goa"]),
+    (["Search"], ["Search", "Flights from Jaipur to Delhi"]),  # the way back
+    (["Search"], ["Search", "Something went wrong"]),
+])
+def test_the_same_page_without_new_matching_text_is_still_refused(was, now):
+    assert "same page" in in_place(TRIP, was, now)
+
+
+def test_suggestions_new_tabs_and_cut_reads_are_no_evidence():
+    google = BrowserPage(1, 1, "https://www.google.com/", "Google", 1, 1)
+    assert "same page" in in_place(TRIP, [], ["Delhi to Jaipur flights"], page=google)
+    assert "same page" in in_place("Open a new tab and search flights from Delhi to Jaipur", [], ["Delhi to Jaipur"])
+    cut = shows(APP, "Search")  # truncated
+    assert page_texts(cut) is None
+    assert "same page" in claim_problem(TRIP, APP, shows(APP, "Delhi to Jaipur"), texts_before=page_texts(cut))
+
+
+def test_an_older_trip_in_place_does_not_prove_the_corrected_one():
+    assert "same page" in in_place("search flights from Jaipur to Bangalore", [], ["Flights from Delhi to Jaipur"], earlier=TRIP)

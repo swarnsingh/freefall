@@ -169,10 +169,46 @@ def _page_words(page: BrowserPage, table: ElementTable) -> tuple[set[str], set[s
     return head, body
 
 
-def claim_problem(request: str, before: BrowserPage | None, table: ElementTable | None, earlier: str = "") -> str | None:
+_INPUTS = {"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"}
+
+
+def page_texts(table: ElementTable | None) -> frozenset[str] | None:
+    """The texts on show, without what is typed in a field. None when the
+    read was cut short: text missing from it was not missing from the page."""
+    if table is None or table.truncated or table.scan:
+        return None
+    return frozenset(
+        f"{element_name(el)} {el.get('value', '')}".strip()
+        for el in table.elements.values() if el.get("role") not in _INPUTS
+    )
+
+
+def shown_in_place(request: str, page: BrowserPage, table: ElementTable, texts_before: frozenset[str] | None) -> bool:
+    """Results that appeared without a new address: text that was not there
+    before the request names everything searched for. A search engine always
+    opens a new address, so there it is only a list of suggestions."""
+    parts, texts = _parts(page.url), page_texts(table)
+    if texts is None or texts_before is None or parts is None or _ENGINE_HOST.match(parts[0]):
+        return False
+    new = texts - texts_before
+    if ends := route(request):  # in this order: "Jaipur to Delhi" is another trip
+        return any(re.search(rf"\b{re.escape(ends[0])}\b.*\b{re.escape(ends[1])}\b", t.casefold()) for t in new)
+    m = _QUERY.search(request)
+    wanted = _words(m[1]) - _FILLER - _words(parts[0]) if m else set()  # "... on travel.example"
+    return bool(wanted) and wanted <= _words(" ".join(new))
+
+
+def claim_problem(
+    request: str,
+    before: BrowserPage | None,
+    table: ElementTable | None,
+    earlier: str = "",
+    texts_before: frozenset[str] | None = None,
+) -> str | None:
     """Why the browser contradicts a claim that `request` is done, or None.
     None also means "cannot tell": the other checks still apply.
-    earlier: the request this one corrected ("Delhi to Jaipur")."""
+    earlier: the request this one corrected ("Delhi to Jaipur").
+    texts_before: page_texts() when the request began."""
     now = table.page if table is not None else None
     if now is None:
         return None
@@ -185,7 +221,7 @@ def claim_problem(request: str, before: BrowserPage | None, table: ElementTable 
     if not (wants_tab or wants_search):
         return None
     if before is not None:
-        if unchanged(before, now):
+        if unchanged(before, now) and (wants_tab or not shown_in_place(request, now, table, texts_before)):
             return "the browser still shows the same page and tabs as before the request, so nothing new was opened"
         if (
             wants_tab

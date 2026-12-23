@@ -70,7 +70,7 @@ from ..telemetry import Telemetry
 from ..types import Frame
 from ..platforms import resolve_platform
 from . import verify
-from .browser_check import claim_problem, one_search, search_proof
+from .browser_check import claim_problem, one_search, page_texts, search_proof
 from .prompt import build_context, system_prompt
 from .stream_guard import StreamGuard
 
@@ -680,6 +680,7 @@ class Brain:
         # The browser page before this run acted, for claim_problem; the
         # request may be an update to a running task (Session.steer).
         self._page_before: BrowserPage | None = None
+        self._texts_before: frozenset[str] | None = None
         self.update_request = ""
         # `done` lines refused on evidence. A planner that insists would spend
         # every turn on it, so the second one ends the run as unverified.
@@ -2187,6 +2188,7 @@ class Brain:
         self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
         if self._page_before is None and self.table is not None and not self._ever_mutated:
             self._page_before = self.table.page  # the client's first table came after the run began
+            self._texts_before = page_texts(self.table)
         self._verify_last_step()
         # A new turn: lines that move focus have run, and client_focus() reads
         # their time against the client's reports instead.
@@ -2976,7 +2978,7 @@ class Brain:
         while True:
             problem = claim_problem(
                 self.update_request or self.task, self._page_before, self.elements.latest,
-                earlier=self.task if self.update_request else "",
+                earlier=self.task if self.update_request else "", texts_before=self._texts_before,
             )
             left = end - time.monotonic()
             if problem is None or left <= 0 or self._stopping():
@@ -3092,6 +3094,7 @@ class Brain:
             return RunResult("error", error=NO_SCREEN)
         if self._page_before is None and (known := getattr(self.elements, "latest", None)) is not None:
             self._page_before = known.page
+            self._texts_before = page_texts(known)
         utterance = self.transcript[-1] if self.transcript else task
         await self.ground_target(utterance, self.ring.newest() or first)
         result = RunResult("max_turns")
