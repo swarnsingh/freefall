@@ -35,6 +35,7 @@ from ..act.keys import normalize_key
 from ..safety.approval import BIND_CAPABILITY, CHANGED, UNBOUND, Review, action_fingerprint
 from ..safety.clipboard import local_clipboard
 from ..safety.gate import (
+    ASKS_REASON,
     MODIFIER_KEYS,
     SafetyGate,
     Verdict,
@@ -323,6 +324,8 @@ class WireGate(SafetyGate):
             else (verdict.reason if verdict.reason.startswith("the focused element") else "")
         )
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
+        if verdict.reason == ASKS_REASON:
+            what += " (this may be hard to undo)"
         if self.live:
             # Hands-free: say the question; "yes" or "no" answers it.
             await s.emit("say", text=spoken_question(verdict.reason, target, cmd.raw))
@@ -386,6 +389,9 @@ class WireGate(SafetyGate):
             el = await self.reported_focus_wait(want)
             if el is not None:
                 v = Verdict("allow", f"focus is {el['role']} (reported after the last line)", v.risk, v.decision_ms, v.backend)
+                # The other rules and the model's own `ask` still count, and
+                # the event below must say what they decide.
+                v = self.ordered_verdict(cmd, v)
         await s.emit(
             "computer.safety.finished",
             cmd_id=s.cmd_id,
@@ -692,6 +698,8 @@ def spoken_question(reason: str, target: str = "", detail: str = "") -> str:
         # Name what it touches, so a hands-free yes is an informed one.
         named = " ".join((detail or "").split())[:80]
         q = f"This will {action}: {named}. Go ahead?" if named else f"This will {action}. Go ahead?"
+    elif kind == "hard to undo":
+        q = "This step may be hard to undo. Go ahead?"
     elif target and len(target) <= 80:
         q = f"Should I press {target}?"
     else:

@@ -62,3 +62,28 @@ def test_the_mark_never_loosens_a_rule(monkeypatch, asks, title, want):
     assert v.action == (want or ("confirm" if asks else "allow"))
     denied = gate.ordered_verdict(cmd, type(v)("deny", "no", 0, 0, ""))
     assert denied.action == "deny"
+
+
+def test_the_safety_event_never_says_allow_before_the_question(monkeypatch):
+    """`ask type ...` into a field that turned out fine: only the model's mark
+    asks, and the event before the question must already say so."""
+    from test_gate_type_after_click import _finalize, _gate
+
+    gate, asked, report = _gate(monkeypatch, focus="AXTextField")
+    events = []
+
+    async def emit(kind, **data):
+        events.append((kind, data.get("outcome")))
+
+    monkeypatch.setattr(gate.s, "emit", emit)
+    monkeypatch.setattr("test_gate_type_after_click.parse_line", lambda line: one(line))
+    v = _finalize(gate, report, 'ask type "hello"')
+    assert events == [("computer.safety.finished", "confirm")]
+    assert v.action == "deny" and asked == ['type "hello"']
+
+
+def test_the_question_says_why():
+    from freefall.safety.gate import ASKS_REASON
+    from freefall.server.dispatch import spoken_question
+
+    assert spoken_question(ASKS_REASON) == "This step may be hard to undo. Go ahead? Say yes or no."
