@@ -68,10 +68,12 @@ def cli_env() -> dict[str, str]:
     env.setdefault("PATH", "/usr/bin:/bin")
     if "/opt/homebrew/bin" not in env["PATH"]:
         env["PATH"] += ":/opt/homebrew/bin:/usr/local/bin"  # node, for an npm-installed CLI
-    # One step at a time, with a new screenshot each: at the usual level Sonnet
-    # thought 20-40 s about a full table and then only scrolled; at low it
-    # compared it right in 10-18 s. A variable, since an older CLI ignores it.
+    # One step at a time, with a new screenshot each. At the usual level Sonnet
+    # thought 20-40 s about a full table and then only scrolled; without
+    # thinking it wrote the same comparison down, right, in under 8 s.
+    # Variables, since an older CLI ignores the ones it does not know.
     env["CLAUDE_CODE_EFFORT_LEVEL"] = "low"
+    env["MAX_THINKING_TOKENS"] = "0"
     return env
 
 

@@ -225,7 +225,7 @@ _PLAIN = re.compile(
     r"font|align|format|insert|new (?:tab|window|folder|note|document|file)|reload|refresh|settings|preferences|options|details|more|less|info|learn|read|"
     r"go to|jump to|full ?screen|minimi[sz]e|maximi[sz]e|save|download|print|export|today|day|week|month|year|list|grid|map|dark|light|theme|keep|done|ok|"
     r"bookmark this tab|you|extensions|address|all|inbox|drafts|sent|trash|compose|reply|tabs?|sidebar|toolbar|history|x|"
-    r"add to (?:cart|bag|basket)|stay (?:signed|logged) in|compare|advanced|freeze (?:panes?|rows?|columns?)|step (?:over|into|out)|test (?:speakers?|microphone|sound)|dry run|scrub|solo)\b")
+    r"add to (?:cart|bag|basket)|stay (?:signed|logged) in|compare|advanced|freeze (?:panes?|rows?|columns?)|step (?:over|into|out)|test (?:speakers?|microphone|sound)|dry run|scrub|solo|explain|trace|toggle|diff|measure|estimate|track|follow|strike ?through|reopen (?:closed )?tab|blame|avoid|audit trail|job logs)\b")
 _ANY_BUTTON = frozenset({"AXButton", "AXMenuItem", "button", "menuitem"})
 
 
