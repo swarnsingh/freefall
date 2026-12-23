@@ -34,7 +34,7 @@ def scene(e):
 async def one(p,sem,e):
     async with sem:
         fr,t=scene(e); t0=time.time()
-        ctx=build_context(task=f'Click "{e["name"]}"',frame=fr,turn=1,max_turns=8,held="none",confirmed=[],feedback=[],elements=t.lines(),elements_app="Example",frontmost="Example")
+        ctx=build_context(task=f'Click "{e["name"]}"',frame=fr,turn=1,max_turns=8,held="none",confirmed=[],feedback=[],elements=t.lines(marks=True),elements_app="Example",frontmost="Example")
         ms=[Message("system",system_prompt(elements=True,platform="macos",app_client=True)),Message("user",ctx)]
         try: txt="".join([x async for x in p.stream(ms,images=[fr])])
         except Exception as x: return e,"error",repr(x)[:120],0

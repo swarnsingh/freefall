@@ -58,14 +58,25 @@ import Testing
         #expect(OrbLabel.now(f) == OrbLabel("Lost the brain", .problem, canStop: false))
     }
 
-    @Test func theOrbStaysOnTheScreenAndGrowsDownward() {
+    @Test func theOrbStaysOnTheScreenAndGrowsTowardTheMiddle() {
         let v = CGRect(x: -1440, y: 100, width: 1440, height: 800)
         for place in OrbPlace.allCases {
             let small = place.frame(size: CGSize(width: 84, height: 72), visible: v), big = place.frame(size: CGSize(width: 548, height: 140), visible: v)
             #expect(v.contains(small) && v.contains(big))
-            #expect(small.maxY == big.maxY)
+            #expect(place.isBottom ? small.minY == big.minY : small.maxY == big.maxY)
             #expect(v.contains(place.frame(size: CGSize(width: 9000, height: 9000), visible: v)))
         }
         #expect(OrbPlace.center.frame(size: CGSize(width: 100, height: 50), visible: v).midX == v.midX)
+    }
+
+    @Test func aDraggedOrbSnapsToTheNearestPlace() {
+        let v = CGRect(x: -1440, y: 100, width: 1440, height: 800)
+        func at(_ x: CGFloat, _ y: CGFloat) -> OrbPlace { OrbPlace.nearest(to: CGPoint(x: x, y: y), visible: v) }
+        #expect(at(-1400, 880) == .left && at(-720, 880) == .center && at(-20, 880) == .right)
+        #expect(at(-1400, 120) == .bottomLeft && at(-720, 120) == .bottomCenter && at(-20, 120) == .bottomRight)
+        #expect(at(-1081, 501) == .left && at(-1079, 501) == .center && at(-361, 499) == .bottomCenter && at(-359, 499) == .bottomRight)
+        #expect(at(-9000, -9000) == .bottomLeft && at(9000, 9000) == .right)  // let go off the screen
+        // The places saved before dragging existed still read.
+        #expect(["left", "center", "right"].map { OrbPlace(rawValue: $0) } == [.left, .center, .right])
     }
 }

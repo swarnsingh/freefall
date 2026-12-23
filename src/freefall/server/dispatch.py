@@ -358,10 +358,8 @@ class WireGate(SafetyGate):
         if approved is None:
             # Nobody answered (or the prompt never showed): never silent.
             await s.emit("error", code="not_confirmed", message="Not confirmed, so that step did not run.")
-            if self.live:
-                await s.emit("say", text="No answer, so I did not do it.")
-        elif approved is False and self.live:
-            await s.emit("say", text="Okay, I did not do it.")
+        if approved is not True and not s.stopping:
+            await s.left_ready()
         if approved is True and not self.still_checked(verdict):
             # The clipboard changed while the user decided: the paste would
             # now put in text nobody checked. Nothing runs.

@@ -8,6 +8,9 @@ public enum ReplyChoices {
     /// The brain's line when the user took over a running job (session.py TOOK_OVER).
     public static let tookOver = "You took over, so I paused this job."
 
+    /// The brain's line when the last step got no yes (session.py READY).
+    public static let ready = "It is ready, but I did not do the last step. Check it, change what you like, then say go ahead."
+
     /// - Returns: what the user can press, and the text without those lines.
     public static func of(_ text: String) -> (text: String, choices: [String]) {
         guard text.contains("?") else { return (text, []) }

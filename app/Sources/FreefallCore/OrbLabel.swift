@@ -90,21 +90,44 @@ public struct OrbLabel: Equatable, Sendable {
     }
 }
 
-/// Where the orb rests at the top of the screen (Settings > General).
+/// Where the orb rests on the screen (Settings > General, or dragged there).
 public enum OrbPlace: String, CaseIterable, Sendable {
-    case left, center, right
-    public var title: String { self == .left ? "Left" : self == .center ? "Centre" : "Right" }
+    // The top three keep the names they were saved under.
+    case left, center, right, bottomLeft, bottomCenter, bottomRight
+    public var title: String {
+        switch self {
+        case .left: return "Top left"
+        case .center: return "Top centre"
+        case .right: return "Top right"
+        case .bottomLeft: return "Bottom left"
+        case .bottomCenter: return "Bottom centre"
+        case .bottomRight: return "Bottom right"
+        }
+    }
 
-    /// The window's frame for its size: top edge fixed, so it grows downward.
-    /// Screen coordinates (origin bottom-left); always inside `visible`.
+    public var isBottom: Bool { self == .bottomLeft || self == .bottomCenter || self == .bottomRight }
+
+    /// The window's frame for its size: the edge near the screen's edge is
+    /// fixed, so it grows toward the middle. Screen coordinates (origin
+    /// bottom-left); always inside `visible`.
     public func frame(size: CGSize, visible: CGRect, margin: CGFloat = 6) -> CGRect {
         let w = min(size.width, visible.width), h = min(size.height, visible.height)
         let x: CGFloat
         switch self {
-        case .left: x = visible.minX + margin
-        case .center: x = visible.midX - w / 2
-        case .right: x = visible.maxX - margin - w
+        case .left, .bottomLeft: x = visible.minX + margin
+        case .center, .bottomCenter: x = visible.midX - w / 2
+        case .right, .bottomRight: x = visible.maxX - margin - w
         }
-        return CGRect(x: max(visible.minX, min(x, visible.maxX - w)), y: max(visible.minY, visible.maxY - margin - h), width: w, height: h)
+        let y = isBottom ? visible.minY + margin : visible.maxY - margin - h
+        return CGRect(x: max(visible.minX, min(x, visible.maxX - w)), y: max(visible.minY, min(y, visible.maxY - h)), width: w, height: h)
+    }
+
+    /// The place an orb let go at `point` snaps to: the nearest of left,
+    /// centre and right, in the half of the screen it is in.
+    public static func nearest(to point: CGPoint, visible: CGRect) -> OrbPlace {
+        let bottom = point.y < visible.midY
+        if point.x < visible.minX + visible.width / 4 { return bottom ? .bottomLeft : .left }
+        if point.x > visible.maxX - visible.width / 4 { return bottom ? .bottomRight : .right }
+        return bottom ? .bottomCenter : .center
     }
 }

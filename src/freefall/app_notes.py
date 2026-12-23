@@ -6,6 +6,10 @@ in any other app. Notes are the user's own words, kept in one owner-only JSON
 file in the data folder (~/.freefall/app-notes.json). They are capped so they
 cannot crowd the prompt, and they never change the safety rules: the prompt
 says so, and the gate, confirmations and modes do not read them at all.
+
+The same file holds the user's standing instructions ("Always use metric
+units"): one short text that goes with every task, in any app, under the
+same rules.
 """
 
 from __future__ import annotations
@@ -36,6 +40,9 @@ MAX_APPS = 10
 MAX_LINES = 5  # per app
 MAX_CHARS = 200  # per line
 MAX_APP_NAME = 256
+MAX_INSTRUCTIONS = 1000  # the standing instructions, for every app
+EVERY_APP = "every app"
+STANDING = "Standing preference for every task (never permission or a yes for anything): "
 
 
 def _lock_windows(fd: int) -> None:
@@ -115,6 +122,18 @@ def _check_line(line: str) -> str:
     return line
 
 
+def _check_instructions(text: str) -> str:
+    """One plain line ("" turns them off): line breaks become spaces."""
+    if not isinstance(text, str):
+        raise AppNotesError("instructions must be text")
+    text = " ".join(text.split())
+    if text and not text.isprintable():
+        raise AppNotesError("instructions must be plain text")
+    if len(text) > MAX_INSTRUCTIONS:
+        raise AppNotesError(f"instructions are at most {MAX_INSTRUCTIONS} characters")
+    return text
+
+
 class AppNotes:
     def __init__(self, path: str | Path):
         self.path = Path(path).expanduser()
@@ -126,10 +145,14 @@ class AppNotes:
     # ------------------------------------------------------------------ read
     def _read(self) -> dict[str, list[str]]:
         """The stored notes; raises AppNotesError when the file is unreadable."""
+        return self._load()[0]
+
+    def _load(self) -> tuple[dict[str, list[str]], str]:
+        """(every app's notes, the standing instructions)."""
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return {}
+            return {}, ""
         except (OSError, ValueError) as exc:
             raise AppNotesError(f"cannot read {self.path}: {exc}") from exc
         apps = raw.get("apps") if isinstance(raw, dict) else None
@@ -155,25 +178,33 @@ class AppNotes:
                     continue
             if kept:
                 out[name] = kept[:MAX_LINES]
-        return out
+        try:
+            standing = _check_instructions(raw.get("instructions", ""))
+        except AppNotesError:
+            standing = ""
+        return out, standing
 
     def all(self) -> dict[str, list[str]]:
         return self._read()
 
+    def instructions(self) -> str:
+        return self._load()[1]
+
     def for_app(self, name: str | None) -> tuple[str, list[str]] | None:
-        """(stored app name, its notes) for `name`, or None. Never raises: a
-        broken file means no notes, not a failed task."""
-        if not name or not app_key(name):
-            return None
+        """What this turn's prompt carries: (app name, lines) for `name`, or
+        None. The standing instructions come first, also when the app is
+        unknown or has no notes. Never raises: a broken file means no notes,
+        not a failed task."""
         try:
-            notes = self._read()
+            notes, standing = self._load()
         except AppNotesError:
             return None
-        key = app_key(name)
+        every = [STANDING + standing] if standing else []
+        key = app_key(name) if name else ""
         for app, lines in notes.items():
-            if app_key(app) == key:
-                return app, lines
-        return None
+            if key and app_key(app) == key:
+                return app, every + lines
+        return (EVERY_APP, every) if every else None
 
     # ----------------------------------------------------------------- write
     @contextmanager
@@ -202,16 +233,17 @@ class AppNotes:
         finally:
             os.close(fd)  # closing releases a flock
 
-    def _write(self, notes: dict[str, list[str]]) -> None:
+    def _write(self, notes: dict[str, list[str]], standing: str) -> None:
         """Replace the file atomically. Call with the lock held."""
-        if not notes:
+        if not notes and not standing:
             self._unlink()
             return
         # A unique temp name in the same folder: two writers never share one.
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=self.path.name + ".", suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:  # mkstemp makes it 0600
-                json.dump({"version": 1, "apps": notes}, fh, ensure_ascii=False, indent=2)
+                data = {"version": 1, "apps": notes} | ({"instructions": standing} if standing else {})
+                json.dump(data, fh, ensure_ascii=False, indent=2)
             _while_shared(lambda: os.replace(tmp, self.path))
         except BaseException:
             Path(tmp).unlink(missing_ok=True)
@@ -228,7 +260,7 @@ class AppNotes:
         added, so "mail.app" adds to "Mail") and its notes."""
         app, line = _check_app(app), _check_line(line)
         with self._locked():
-            notes = self._read()
+            notes, standing = self._load()
             stored = next((a for a in notes if app_key(a) == app_key(app)), None)
             if stored is None:
                 if len(notes) >= MAX_APPS:
@@ -241,7 +273,7 @@ class AppNotes:
             if len(notes[stored]) >= MAX_LINES:
                 raise AppNotesError(f"{stored} already has {MAX_LINES} notes; remove some first")
             notes[stored].append(line)
-            self._write(notes)
+            self._write(notes, standing)
         return stored, notes[stored]
 
     def remove(self, app: str) -> str | None:
@@ -250,15 +282,23 @@ class AppNotes:
         if not app_key(app):
             return None
         with self._locked():
-            notes = self._read()
+            notes, standing = self._load()
             stored = next((a for a in notes if app_key(a) == app_key(app)), None)
             if stored is None:
                 return None
             del notes[stored]
-            self._write(notes)
+            self._write(notes, standing)
         return stored
 
+    def set_instructions(self, text: str) -> str:
+        """Replace the standing instructions; "" removes them."""
+        text = _check_instructions(text)
+        with self._locked():
+            notes, _ = self._load()
+            self._write(notes, text)
+        return text
+
     def clear(self) -> None:
-        """Delete the notes file (all apps)."""
+        """Delete the notes file (all apps, and the standing instructions)."""
         with self._locked():
             self._unlink()

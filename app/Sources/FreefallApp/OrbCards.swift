@@ -63,6 +63,7 @@ final class CardModel: ObservableObject {
         guard let a = s.answer else { return nil }
         // Its own button, since no earlier talk is needed to go on with a job.
         if a == ReplyChoices.tookOver { return .answer(a, choices: ["Continue"]) }
+        if a == ReplyChoices.ready { return .answer(a, choices: ["Go ahead"]) }
         guard !s.answerIsProblem, s.companion.memoryEnabled else { return .answer(a, choices: []) }
         let (text, choices) = ReplyChoices.of(a)  // a short reply needs the talk so far
         return .answer(text, choices: choices)

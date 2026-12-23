@@ -94,7 +94,7 @@ def test_a_button_nobody_knows_is_marked_for_the_planner():
     from freefall.elements import ElementTable
 
     def line(role, title, **kw):
-        return ElementTable("t", 1, 100, 100, {1: {"role": role, "title": title, "x": 1, "y": 1, "w": 9, "h": 9, **kw}}).lines()[0]
+        return ElementTable("t", 1, 100, 100, {1: {"role": role, "title": title, "x": 1, "y": 1, "w": 9, "h": 9, **kw}}).lines(marks=True)[0]
 
     for name in ("Cull animal", "Lift ban", "Administer dose"):
         assert "(ask?)" in line("AXButton", name), name

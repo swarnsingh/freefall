@@ -236,7 +236,7 @@ def unknown_effect(role: str, names: list[str], dialog: str = "") -> bool:
     if role not in _ANY_BUTTON or not flat or not re.search(r"[^\W\d_]{2}", flat):
         return False
     first = flat.split("|")[0].strip()
-    return not (_PLAIN.match(first) or _VIEW_ONLY.match(first)) and classify(role, names, dialog) is None
+    return not (_PLAIN.match(first) or _VIEW_ONLY.match(first) or BACKS_OUT.match(first)) and classify(role, names, dialog) is None
 
 
 # The dialog's text is itself the thing to be done ("Transfer $500 from

@@ -111,6 +111,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         state.checkForUpdates = { [weak self] in self?.updates?.menuAction() }
         state.runOnboarding = { [weak self] in self?.rerunOnboarding() }
         state.shortcutsChanged = { [weak self] in self?.registerShortcuts() }
+        state.dockChanged = { [weak self] in self?.applyDockIcon() }
+        applyDockIcon()
         registerShortcuts()
         state.recordStatus()  // what `freefall-client doctor` reports for this app, not for a terminal
         // Look for a signed-in Codex CLI up front, so a user on the Demo model
@@ -128,6 +130,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         }
     }
+
+    /// Settings > General > Show Freefall in the Dock. Never brings Freefall
+    /// forward over another app; if it was in front (the switch was just
+    /// clicked), it stays there, as leaving the Dock would drop it behind.
+    func applyDockIcon() {
+        let policy = Self.dockPolicy(show: state.showInDock)
+        guard NSApp.activationPolicy() != policy else { return }
+        let wasActive = NSApp.isActive
+        NSApp.setActivationPolicy(policy)
+        if wasActive { DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) } }
+    }
+
+    static func dockPolicy(show: Bool) -> NSApplication.ActivationPolicy { show ? .regular : .accessory }
 
     /// Settings > General > Run onboarding again: a fresh flow from the welcome.
     /// The consent already given stays; the disclosure page asks again only for a new company.

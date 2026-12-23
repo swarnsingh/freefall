@@ -223,6 +223,12 @@ final class AppState: ObservableObject {
     @Published var boxWidth: CGFloat = CommandBox.defaultWidth { didSet { defaults.set(Double(boxWidth), forKey: "boxWidth") } }
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
     @Published var orbPlace: OrbPlace { didSet { defaults.set(orbPlace.rawValue, forKey: "orbPlace") } }
+    /// A Dock icon as well as the menu-bar one. Off unless turned on.
+    @Published var showInDock: Bool {
+        didSet { defaults.set(showInDock, forKey: "showInDock"); if showInDock != oldValue { dockChanged() } }
+    }
+    /// Set by the app delegate, which owns the activation policy.
+    var dockChanged: () -> Void = {}
     @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
     @Published var letModelSeeFreefall: Bool { didSet { defaults.set(letModelSeeFreefall, forKey: "seeFreefall") } }
     /// Drawings (Settings > General): the model may draw on screen, sees its
@@ -561,6 +567,7 @@ final class AppState: ObservableObject {
         boxWidth = CommandBox.width(d.object(forKey: "boxWidth") as? Double)
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
         orbPlace = OrbPlace(rawValue: d.string(forKey: "orbPlace") ?? "") ?? .center
+        showInDock = d.bool(forKey: "showInDock")
         speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeFreefall = d.bool(forKey: "seeFreefall")
         drawingOn = d.object(forKey: "drawingOn") as? Bool ?? true

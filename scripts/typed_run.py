@@ -93,7 +93,7 @@ class FixtureClient:
         }])
         await self.frame()
 
-    async def run_request(self, text, *, interrupt=False):
+    async def run_request(self, text, *, interrupt=False, title=None):
         await self.frame()
         await self.receive("input.text.append", text=text)
         # Replacing a task invalidates every frame captured before it stopped.
@@ -113,7 +113,7 @@ class FixtureClient:
                     self.clarifications += 1
                     await self.receive("confirm.reply", confirm_id=data["confirm_id"], approved=False)
                 case "task.updated" if data["state"] in TERMINAL:
-                    if data["title"] == text:
+                    if data["title"] == (title or text):
                         return data["state"]
                 case "error":
                     raise RuntimeError(data.get("message", "Freefall reported an error"))
@@ -143,11 +143,12 @@ async def exercise(fixture, scenario):
     if name == "route-replace":
         if first != "waiting":
             return "The first task did not reach the wait"
-        first_task = fixture.session.current
-        state = await fixture.run_request(commands[1])
-        cancelled = first_task in fixture.session.stopped
-        if not cancelled or state != "done" or fixture.tabs != [QUERY] or "Delhi" in fixture.typed:
-            return "The old task was still active or the replacement search missed its destination"
+        # A change of plan joins the same job: its old lines are dropped, and
+        # only the new route is searched.
+        old_plan = fixture.session.job
+        state = await fixture.run_request(commands[1], title=commands[0])
+        if not old_plan.done() or state != "done" or fixture.tabs != [QUERY] or "Delhi" in fixture.typed:
+            return "The old plan was still active or the replacement search missed its destination"
         return None
     if first != "done":
         return f"Task ended with state {first}"

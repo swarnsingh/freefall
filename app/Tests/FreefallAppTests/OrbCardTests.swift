@@ -59,7 +59,11 @@ struct OrbCardTests {
         state.answer = ReplyChoices.tookOver
         card.refresh()
         #expect(card.choices.map(\.title) == ["Continue"] && work == 0)
-        // The brain says exactly this line (server/session.py TOOK_OVER).
+        state.answer = ReplyChoices.ready
+        card.refresh()
+        #expect(card.choices.map(\.title) == ["Go ahead"] && work == 0)
+        // The brain says exactly these lines (server/session.py TOOK_OVER, READY).
+        #expect(ReplyChoices.ready == "It is ready, but I did not do the last step. Check it, change what you like, then say go ahead.")
         #expect(ReplyChoices.tookOver == "You took over, so I paused this job.")
     }
 

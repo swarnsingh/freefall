@@ -14,6 +14,12 @@ final class OrbModel: ObservableObject {
     @Published var draft = ""
     /// Why the words in the bar were not taken.
     @Published private(set) var hint: String?
+    /// The orb rests at the bottom: the bar and label sit above it.
+    @Published var atBottom = false
+    /// A drag of the orb: each move, then the release.
+    var onDrag: () -> Void = {}
+    var onDrop: () -> Void = {}
+    private var draggedAt = -Double.infinity
     let state: AppState
     private var watch: [AnyCancellable] = []
 
@@ -75,6 +81,14 @@ final class OrbModel: ObservableObject {
         }
     }
 
+    func drag() { draggedAt = ProcessInfo.processInfo.systemUptime; onDrag() }
+    func drop() { draggedAt = ProcessInfo.processInfo.systemUptime; onDrop() }
+    /// A click on the orb. The release that ends a drag is not one.
+    func tap(now: Double = ProcessInfo.processInfo.systemUptime) {
+        guard now - draggedAt > 0.3 else { return }
+        barOpen ? close() : open()
+    }
+
     func open() { barOpen = true; hint = nil }
     func close() { barOpen = false; hint = nil }
 
@@ -122,21 +136,34 @@ struct OrbHUD: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            Button { model.barOpen ? model.close() : model.open() } label: { OrbView(state: model.orbState, level: model.level) }
-                .buttonStyle(.plain)
-                .help("Click to type. Hold \(model.state.companion.talk.display) to talk.")
-                .voiceControl("Freefall", hint: model.barOpen ? "Close the bar" : "Open the bar to type",
-                              value: model.label?.text ?? "Ready")
-            if model.barOpen {
-                bar
-            } else if let l = model.label {
-                pill(l)
-            }
+            if model.atBottom { words }
+            orbButton
+            if !model.atBottom { words }
         }
         .padding(.horizontal, 14).padding(.bottom, 16)  // room for the shadows
         .fixedSize()
         .animation(Theme.Motion.snappy, value: model.barOpen)
         .animation(Theme.Motion.snappy, value: model.label)
+    }
+
+    private var orbButton: some View {
+        Button { model.tap() } label: { OrbView(state: model.orbState, level: model.level) }
+            .buttonStyle(.plain)
+            // Before the button's own click, so a drag does not press it.
+            .highPriorityGesture(DragGesture(minimumDistance: 5, coordinateSpace: .global)
+                .onChanged { _ in model.drag() }
+                .onEnded { _ in model.drop() })
+            .help("Click to type. Drag to move. Hold \(model.state.companion.talk.display) to talk.")
+            .voiceControl("Freefall", hint: model.barOpen ? "Close the bar" : "Open the bar to type",
+                          value: model.label?.text ?? "Ready")
+    }
+
+    @ViewBuilder private var words: some View {
+        if model.barOpen {
+            bar
+        } else if let l = model.label {
+            pill(l)
+        }
     }
 
     private func pill(_ l: OrbLabel) -> some View {
@@ -199,6 +226,8 @@ final class OrbController {
     private let state: AppState
     private var watch: [AnyCancellable] = []
     private var screen: NSScreen?
+    /// While the orb is dragged: the window's origin less the pointer.
+    private var dragOffset: CGSize?
     private(set) var cards: CardController!
 
     init(state: AppState, openMore: @escaping () -> Void, openSettings: @escaping () -> Void) {
@@ -207,6 +236,8 @@ final class OrbController {
         let host = NSHostingView(rootView: OrbHUD(model: model, openMore: openMore, openSettings: openSettings))
         host.sizingOptions = [.intrinsicContentSize]
         panel.contentView = host
+        model.onDrag = { [weak self] in self?.drag() }
+        model.onDrop = { [weak self] in self?.drop() }
         watch = [
             NotificationCenter.default.publisher(for: NSView.frameDidChangeNotification, object: host).sink { [weak self] _ in
                 MainActor.assumeIsolated { self?.place() }
@@ -238,13 +269,42 @@ final class OrbController {
         if model.barOpen, !panel.isKeyWindow { panel.makeKeyAndOrderFront(nil) }  // typing goes to the bar
     }
 
+    /// The orb's middle above the window's bottom edge, or below its top one.
+    static let orbFromTop: CGFloat = 28, orbFromBottom: CGFloat = 44
+
+    private func drag() {
+        let at = NSEvent.mouseLocation
+        if dragOffset == nil { dragOffset = CGSize(width: panel.frame.minX - at.x, height: panel.frame.minY - at.y) }
+        guard let o = dragOffset else { return }
+        panel.setFrameOrigin(CGPoint(x: at.x + o.width, y: at.y + o.height))
+    }
+
+    /// Let go: snaps to the nearest place on the pointer's screen and keeps it.
+    private func drop() {
+        guard dragOffset != nil else { return }
+        dragOffset = nil
+        let at = NSEvent.mouseLocation
+        screen = NSScreen.screens.first { NSMouseInRect(at, $0.frame, false) } ?? screen
+        guard let screen else { return }
+        let f = panel.frame
+        let orb = CGPoint(x: f.midX, y: model.atBottom ? f.minY + Self.orbFromBottom : f.maxY - Self.orbFromTop)
+        state.orbPlace = OrbPlace.nearest(to: orb, visible: screen.visibleFrame)
+        update()
+        cards?.place()
+    }
+
     private func place() {
-        guard let host = panel.contentView, let screen else { return }
+        guard dragOffset == nil, let host = panel.contentView, let screen else { return }
+        if model.atBottom != state.orbPlace.isBottom {
+            model.atBottom = state.orbPlace.isBottom
+            host.layoutSubtreeIfNeeded()
+        }
         let f = state.orbPlace.frame(size: host.fittingSize, visible: screen.visibleFrame)
         if panel.frame != f { panel.setFrame(f, display: true) }
         // The Drop flies out of the orb: its middle, in the overlay's coordinates.
         let main = NSScreen.screens.first?.frame.height ?? 0
-        state.overlay.model.home = CGPoint(x: f.midX, y: main - f.maxY + 28)
+        let middle = model.atBottom ? f.minY + Self.orbFromBottom : f.maxY - Self.orbFromTop
+        state.overlay.model.home = CGPoint(x: f.midX, y: main - middle)
     }
 
     func openBar() {

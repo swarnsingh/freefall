@@ -423,6 +423,8 @@ class LocalLiveAgent:
                 return
             await s.emit("live.transcript", role="user", text=request)
             s.request_pointer = sentence.pointer
+            if hasattr(s, "mark_spoken"):
+                s.mark_spoken()
             await s.start(request, user=True)
             self.requests.append(request)
             del self.requests[:-20]
@@ -455,6 +457,8 @@ class LocalLiveAgent:
             ):
                 # "keep the chart, but move the legend right": an update to
                 # the running task, planned with what already ran.
+                if hasattr(s, "mark_spoken"):
+                    s.mark_spoken()
                 if await steer(request):
                     self._committed = None
                     self._last_request_t = time.monotonic()
@@ -474,6 +478,8 @@ class LocalLiveAgent:
         if self._closed or generation != self._generation or s.guard_tripped():
             return
         s.request_pointer = sentence.pointer
+        if hasattr(s, "mark_spoken"):
+            s.mark_spoken()
         await s.start(request, user=True)
         self._last_request_t = time.monotonic()
         if sentence.early_commit:

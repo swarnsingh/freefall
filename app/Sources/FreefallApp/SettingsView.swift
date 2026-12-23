@@ -22,6 +22,7 @@ struct SettingsView: View {
     @ViewState var reportNote: String?
     @ViewState var noteApp = ""
     @ViewState var noteText = ""
+    @ViewState var instructionsText = ""
     /// The app whose notes Remove is about to delete (asks first).
     @ViewState var removeNotesApp: String?
 
@@ -97,9 +98,10 @@ struct SettingsView: View {
                 }
                 ToggleRow(title: "Keep the orb on screen", detail: "Off: it shows only while Freefall is doing something, with Stop beside it.",
                           isOn: $state.showBuddy)
-                SettingRow(title: "Where the orb rests") {
-                    Segments(label: "Orb place", options: OrbPlace.allCases.map { ($0, $0.title) }, selection: $state.orbPlace).frame(width: 230)
+                SettingRow(title: "Where the orb rests", detail: "Or drag it there.") {
+                    DropDown(label: "Orb place", options: OrbPlace.allCases.map { ($0, $0.title) }, selection: $state.orbPlace)
                 }
+                ToggleRow(title: "Show Freefall in the Dock", detail: "Click its Dock icon to open the bar.", isOn: $state.showInDock)
                 ToggleRow(title: "Draw on my screen", detail: "Boxes, arrows and written answers. Esc clears them.", isOn: $state.drawingOn)
                 ToggleRow(title: "Let the model see its drawings", detail: "So it can check where it drew. Never in Private mode.", isOn: $state.drawingsVisible)
                 SettingRow(title: "Pointer speed", detail: "How fast the drop flies to what it points at.") {
@@ -228,12 +230,14 @@ struct SettingsView: View {
                 NoteRow(([state.sendingText + "."]
                          + (state.captureMode == .app ? ["Freefall reads and acts in that app only, including its list of controls."] : [])
                          + (state.companion.memoryEnabled ? [state.shownRecipients.isEmpty ? Disclosure.memoryLocal : Disclosure.memorySent] : [])
-                         + (appNotes.answer.enabled && !appNotes.answer.apps.isEmpty ? [Disclosure.appNotesLine(recipient: state.notesRecipient)] : []))
+                         + (appNotes.answer.enabled && !appNotes.answer.apps.isEmpty ? [Disclosure.appNotesLine(recipient: state.notesRecipient)] : [])
+                         + (appNotes.answer.enabled && !(appNotes.answer.instructions ?? "").isEmpty ? [Disclosure.instructionsLine(recipient: state.notesRecipient)] : []))
                     .joined(separator: " "))
                 ToggleRow(title: "Let the model see Freefall", detail: "Off: the orb, its cards and the bar are left out of what it sees.", isOn: $state.letModelSeeFreefall)
             }
             permissionsCard
             memoryCard
+            instructionsCard
             appNotesCard
         }
     }
@@ -410,6 +414,28 @@ struct SettingsView: View {
             }
         }
         .onAppear { memoryContents = state.memory.load() }
+    }
+
+    /// Standing instructions for every task, kept with the per-app notes.
+    var instructionsCard: some View {
+        let length = AppNotes.instructionsLength(instructionsText)
+        let saved = appNotes.answer.instructions ?? ""
+        return Card("Your instructions") {
+            NoteRow("Preferences for every task, such as \"Always use metric units\". They never turn questions off. " + Disclosure.instructionsLine(recipient: state.notesRecipient))
+            TextField("Your instructions", text: $instructionsText, prompt: Text("Empty: none"), axis: .vertical)
+                .lineLimit(2...6).labelsHidden().accessibilityLabel("Your instructions").modifier(FieldBox())
+            HStack(spacing: 10) {
+                Text("\(length) of \(AppNotes.maxInstructions)").font(T.callout)
+                    .foregroundStyle(length > AppNotes.maxInstructions ? P.cutaway : P.ink2)
+                Spacer(minLength: 8)
+                Button("Save") { appNotes.saveInstructions(instructionsText) }
+                    .accessibilityLabel("Save your instructions")
+                    .disabled(appNotes.working || length > AppNotes.maxInstructions
+                              || instructionsText.trimmingCharacters(in: .whitespacesAndNewlines) == saved)
+            }
+        }
+        // The stored text fills the field when it arrives or changes.
+        .onChange(of: saved, initial: true) { _, now in instructionsText = now }
     }
 
     /// Per-app notes (#143): the brain keeps them and sends an app's notes

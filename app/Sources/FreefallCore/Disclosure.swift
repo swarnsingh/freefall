@@ -258,6 +258,14 @@ public enum Disclosure {
         return "Notes for one app go to \(recipient) with requests while that app is the one Freefall works in or the one in front."
     }
 
+    /// The standing instructions (Settings > Privacy), sent with every task.
+    public static func instructionsLine(recipient: String?) -> String {
+        guard let recipient else {
+            return "Your instructions stay on this Mac: the model you picked runs here."
+        }
+        return "Your instructions go to \(recipient) with every request."
+    }
+
     /// Memory (Settings > Privacy), when the model is remote.
     public static let memorySent = "Memory is on: your requests also carry a short list of your recent tasks and stated preferences, kept only on this Mac in ~/.freefall."
     /// Memory with a model on this Mac: nothing leaves it.

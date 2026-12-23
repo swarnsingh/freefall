@@ -2246,7 +2246,7 @@ class Brain:
             hints=self.hints,
             dry_run=self.cfg.dry_run,
             space=self.space,
-            elements=table.lines(self.space) if table else None,
+            elements=table.lines(self.space, marks=True) if table else None,
             elements_truncated=bool(table and table.truncated),
             # An empty table is falsy: still say why it is empty.
             elements_scan=(table.scan or ("" if len(table) else "empty")) if table is not None else None,

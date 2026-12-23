@@ -153,7 +153,7 @@ class ElementTable:
     def fits(self, width: int, height: int) -> bool:
         return (self.width, self.height) == (width, height)
 
-    def lines(self, space: str = "pixels", limit: int = MAX_ELEMENTS) -> list[str]:
+    def lines(self, space: str = "pixels", limit: int = MAX_ELEMENTS, marks: bool = False) -> list[str]:
         """Compact prompt lines: `#2 button "Search" @734,144`.
 
         The point is the element's centre in the coordinate space the model
@@ -179,7 +179,7 @@ class ElementTable:
                 line += f" (in open {el['layer']})"
             if el.get("closes"):
                 line += f" (closes a {el['closes']})"
-            if not el.get("closes") and unknown_effect(el["role"], element_names(el), el.get("dialog") or ""):
+            if marks and not el.get("closes") and unknown_effect(el["role"], element_names(el), el.get("dialog") or ""):
                 line += " (ask?)"
             out.append(f"{line} @{cx},{cy}")
         return out

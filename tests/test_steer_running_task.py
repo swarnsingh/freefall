@@ -146,3 +146,52 @@ def test_an_update_with_nothing_running_starts_normally(tmp_path, monkeypatch):
 
     started, _ = run(tmp_path, monkeypatch, script)
     assert [x["text"] for x in started] == ["make it bigger"] and started[0]["notes"] == []
+
+
+def test_only_a_spoken_request_tells_the_planner_that_words_can_be_misheard(tmp_path, monkeypatch):
+    from freefall.server.session import SPOKEN_NOTE
+
+    async def script(say, s):
+        await say("input.text.append", text="flights to Jaipur")
+        await s.stop()
+        await s.heard("flights to Jay poor")
+        await s.stop()
+        await say("input.text.append", text="flights to Goa")
+
+    started, _ = run(tmp_path, monkeypatch, script)
+    assert [SPOKEN_NOTE in x["notes"] for x in started] == [False, True, False]
+
+
+@pytest.mark.parametrize("words", ["send it", "ok, go ahead", "yes, send it please", "looks good, send it", "bhej do"])
+def test_the_last_step_without_a_yes_leaves_the_work_ready_for_go_ahead(tmp_path, monkeypatch, words):
+    from freefall.server.session import READY
+
+    said = []
+
+    async def script(say, s):
+        real = s.emit
+
+        async def emit(kind, **data):
+            said.append(data.get("text")) if kind == "say" else None
+            await real(kind, **data)
+
+        monkeypatch.setattr(s, "emit", emit)
+        await say("input.text.append", text="reply to Lena that Friday works")
+        await s.left_ready()  # what dispatch.ask does on a no or no answer
+        await s.stop()  # and the job ends
+        await say("input.text.append", text=words)
+
+    started, _ = run(tmp_path, monkeypatch, script)
+    assert said == [READY]
+    assert [x["text"] for x in started] == ["reply to Lena that Friday works"] * 2
+    note = started[1]["notes"][-1]
+    assert "do only the last step (with ask)" in note and "click #4" in note and "Unknown whether" not in note
+
+
+def test_send_it_while_the_job_runs_is_an_update_not_ignored(tmp_path, monkeypatch):
+    async def script(say, s):
+        await say("input.text.append", text="write to Lena that Friday works")
+        await say("input.text.append", text="send it")
+
+    started, _ = run(tmp_path, monkeypatch, script)
+    assert len(started) == 2 and "send it" in started[1]["notes"][-1]

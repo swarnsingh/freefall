@@ -105,13 +105,31 @@ REPLACES = re.compile(
 )
 # After the user took over or pressed Stop: go on with that job.
 CONTINUES = re.compile(
-    r"^\W*(?:(?:please|ok|okay|now)\W+)?(?:continue|resume|carry\s+on|go\s+on|keep\s+going|aage\s+badho|jaari\s+rakho|जारी\s+रखो|आगे\s+बढ़ो)"
+    r"^\W*(?:(?:please|ok|okay|now|yes|yeah|done|haan|looks\s+good)\W+)*(?:go\s+ahead|do\s+it|(?:send|post|submit|book|order|pay|publish|share|save|delete)\s+(?:it|them|that)|bhej\s+do|kar\s+do|भेज\s+दो|कर\s+दो|continue|resume|carry\s+on|go\s+on|keep\s+going|aage\s+badho|jaari\s+rakho|जारी\s+रखो|आगे\s+बढ़ो)"
     r"(?:\s+(?:with\s+)?(?:it|that|this|(?:the|my|that)\s+(?:task|job|work)))?(?:\W+(?:please|now))?\W*$",
     re.I,
 )
 CONTINUE_WINDOW_S = 30 * 60.0
 # The app puts a Continue button under exactly this line (OrbCards.swift).
 TOOK_OVER = "You took over, so I paused this job."
+# Prepared up to the step that needs a yes, and no yes came. A "Go ahead"
+# button goes under exactly this line; the last step then asks again, with
+# what is on the screen by then.
+READY = "It is ready, but I did not do the last step. Check it, change what you like, then say go ahead."
+READY_NOTE = (
+    "You had prepared everything and the last step waited for the user. They have now looked and say go ahead. They may have "
+    "changed something: keep their changes, do not write it again, and do only the last step (with ask)."
+)
+
+
+# Speech recognition mishears names and sound-alikes. Put before any job that
+# was spoken, not typed.
+SPOKEN_NOTE = (
+    "The request was spoken and written down by speech recognition, so a word can be misheard. If a word makes no sense "
+    "but one that sounds like it clearly does (\"flights to Jay poor\": Jaipur; \"open know tion\": Notion), take that one and go "
+    "on. If a name, place, date, amount or the action itself stays unclear, or two readings would lead to different results, "
+    "do not guess: write only say \"Did you mean ...?\" with your best reading, and stop. Do not ask about anything else."
+)
 
 
 # A clear correction of what was just asked: "no, sorry, Jaipur to
@@ -158,15 +176,16 @@ def is_steer(text: str) -> bool:
 
 @dataclass
 class PausedTask:
-    """A task the user paused by moving the mouse."""
+    """A task the user paused, stopped or took over, or whose last step got no yes."""
 
     task: int
     at: float
     progress: tuple[list[str], str | None] | None = None  # (lines that ran, line in flight)
+    ready: bool = False  # only the step that needs a yes was left
 
     def note(self) -> str:
         done, unsure = self.progress or ([], None)
-        parts = [RESUMED_NOTE]
+        parts = [READY_NOTE if self.ready else RESUMED_NOTE]
         if done:
             parts.append("Already done before the pause (do not repeat these): " + " | ".join(done[-8:]) + ".")
         if unsure:
@@ -1039,6 +1058,7 @@ class Session:
                 return
             if await self.continues(text):
                 return
+            self.mark_spoken()
             if not self.guard_tripped() and not await self.steer(text):
                 await self.start_now(text)  # spoken by the user
         except MissingSTTKey as exc:
@@ -1531,6 +1551,13 @@ class Session:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0], self.platform)
 
+    async def left_ready(self) -> None:
+        """No yes to the last step: the work stays as it is, and "go ahead" goes on with it."""
+        if self.current in self.user_tasks:
+            done, _ = self.progress_note() or ([], None)
+            self.kept = PausedTask(self.current, self.clock.now(), (done, None), ready=True)
+            await self.emit("say", text=READY)
+
     def at_work(self) -> bool:
         """The user's own job is running and planned (not a quick command)."""
         return bool(self.job and not self.job.done() and self.planning is not None and self.current in self.user_tasks)
@@ -1541,13 +1568,18 @@ class Session:
         if not CONTINUES.match(text or ""):
             return False
         if self.at_work():
-            return True  # it is already at it
+            # "Continue": it is already at it. "Send it" is news for the job.
+            return re.search(r"continue|resume|carry|going|go\s+on|badho|rakho", text, re.I) is not None
         kept, self.kept = self.kept, None
         if kept is None or self.turn_busy() or self.clock.now() - kept.at > CONTINUE_WINDOW_S or not self.tasks.get(kept.task):
             return False
         self.draw_notes = (self.draw_notes + [kept.note()])[-4:]
         await self.start(self.tasks.get(kept.task).title, key=kept.task, user=True)
         return True
+
+    def mark_spoken(self) -> None:
+        """The next job's words came from a microphone (SPOKEN_NOTE)."""
+        self.draw_notes = ([n for n in self.draw_notes if n != SPOKEN_NOTE] + [SPOKEN_NOTE])[-4:]
 
     async def start_now(self, text: str) -> None:
         """A new command from the user (typed or spoken) that is not an update
@@ -2696,7 +2728,7 @@ class Session:
         return self.job
 
     async def stop(self, notify=True):
-        if self.at_work():
+        if self.at_work() and not (self.kept and self.kept.ready):
             self.kept = PausedTask(self.current, self.clock.now(), self.progress_note())
         elif self.paused_by_move is not None and self.paused_by_move.task in self.user_tasks:
             self.kept = self.paused_by_move
