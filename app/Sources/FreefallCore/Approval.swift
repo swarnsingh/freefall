@@ -57,6 +57,20 @@ public enum ApprovalScope {
     static let ignoredRoles: Set<String> = [
         "AXScrollBar", "AXValueIndicator", "AXBusyIndicator", "AXProgressIndicator", "AXMenuBar",
     ]
+
+    /// A group with no text and nothing in it. Chrome drops one and adds it
+    /// back when its window gets the keyboard again, which is what happens as
+    /// the review card closes.
+    static func saysNothing<N>(_ f: Facts<N>) -> Bool {
+        f.role == "AXGroup" && f.children.isEmpty && f.title.isEmpty && f.label.isEmpty && (f.value ?? "").isEmpty
+    }
+
+    /// A tab that is not the one on show: its name ("(3) Inbox") can change at
+    /// any time and says nothing about this page. Which tab is on show counts.
+    static func isOtherTab<N>(_ f: Facts<N>) -> Bool {
+        f.role == "AXRadioButton" && f.subrole == "AXTabButton" && ["0", "false"].contains(f.value ?? "")
+    }
+
     static let editableRoles: Set<String> = ["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"]
 
     /// The nearest dialog or window that holds `target`, and the window's
@@ -92,24 +106,26 @@ public enum ApprovalScope {
         }
         add(window)
         var stack: [(node: N, depth: Int)] = [(root, 0)]
-        var seen = 0, texts = 0
+        var read = 0, seen = 0, texts = 0
         var place: Int?
         var fields: [(node: N, value: String)] = []
         var details = ReviewDetails()
         while let (n, depth) = stack.popLast() {
             if expired() { throw Unreadable.tooSlow }
-            seen += 1
-            guard seen <= maxNodes else { throw Unreadable.tooLarge }
+            read += 1
+            guard read <= maxNodes else { throw Unreadable.tooLarge }
             let f = facts(n)
             if ignoredRoles.contains(f.role) { continue }
-            guard !ElementContext.isSecure(role: f.role, subrole: f.subrole) else { throw Unreadable.password }
             let isTarget = same(n, target)
+            if !isTarget, saysNothing(f) { continue }
+            seen += 1
+            guard !ElementContext.isSecure(role: f.role, subrole: f.subrole) else { throw Unreadable.password }
             if isTarget {
                 place = seen
                 details.target = f.title.isEmpty ? f.label : f.title
             }
             let value = f.value ?? ""
-            let own = [f.title, f.label, value]
+            let own = !isTarget && isOtherTab(f) ? ["", "", value] : [f.title, f.label, value]
             add(String(depth)); add(f.role); add(f.subrole)
             own.forEach(add)
             if !isTarget, own.contains(where: { !$0.isEmpty }) { texts += 1 }

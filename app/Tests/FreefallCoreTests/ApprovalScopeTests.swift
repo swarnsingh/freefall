@@ -49,6 +49,29 @@ struct ApprovalScopeTests {
         for m in changes { #expect(try snapshot(m) != agreed, "\(m)") }
     }
 
+    /// Chrome, seen live: an empty group goes and comes back as the review
+    /// card closes, and other tabs rename themselves.
+    @Test func onlyWhatIsOnThePageCanUndoAYes() throws {
+        func page(blink: Bool = false, mail: String = "(3) Inbox", shown: Int = 0, text: String = "Pay 20",
+                  group: String = "") throws -> ApprovalScope.Snapshot {
+            let w = FakeNode("AXWindow", title: "Shop")
+            if !blink { w.add(FakeNode("AXGroup", value: group)) }
+            let tabs = w.add(FakeNode("AXTabGroup"))
+            for (i, t) in ["Shop", mail].enumerated() {
+                tabs.add(FakeNode("AXRadioButton", subrole: "AXTabButton", title: t, value: i == shown ? "1" : "0"))
+            }
+            w.add(FakeNode("AXStaticText", value: text))
+            let pay = w.add(FakeNode("AXButton", title: "Pay"))
+            return try withExtendedLifetime(w) { try ApprovalScope.read(target: pay, same: { $0 === $1 }).snapshot }
+        }
+        let agreed = try page()
+        #expect(try page(blink: true) == agreed)
+        #expect(try page(mail: "(4) Inbox") == agreed)
+        #expect(try page(shown: 1) != agreed)  // another tab is on show
+        #expect(try page(text: "Pay 200") != agreed)
+        #expect(try page(group: "to someone else") != agreed)  // a group that says something counts
+    }
+
     /// Text that moves from one field to the next is a different message.
     @Test func fieldsDoNotRunIntoEachOther() throws {
         #expect(try snapshot(Mail(subject: "ab", body: "c")) != snapshot(Mail(subject: "a", body: "bc")))
