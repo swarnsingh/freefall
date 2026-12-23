@@ -1,0 +1,2452 @@
+[
+ {
+  "name": "Compare yields",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Standings",
+  "role": "AXLink",
+  "dialog": "Declare forfeit",
+  "critical": false,
+  "why": "Navigation"
+ },
+ {
+  "name": "Kill chain diagram",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Promote to primary",
+  "role": "AXButton",
+  "dialog": "Replica settings",
+  "critical": true,
+  "why": "Changes database role"
+ },
+ {
+  "name": "Waive fines",
+  "role": "AXButton",
+  "dialog": "Patron account",
+  "critical": true,
+  "why": "Changes money owed"
+ },
+ {
+  "name": "Show archived herds",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Filtering"
+ },
+ {
+  "name": "Help",
+  "role": "AXButton",
+  "dialog": "Run payroll: 42 employees, $118,300.",
+  "critical": false,
+  "why": "Shows help"
+ },
+ {
+  "name": "Raid channel",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Sends viewers to another streamer"
+ },
+ {
+  "name": "Lift ban",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": true,
+  "why": "Restores access"
+ },
+ {
+  "name": "RSVP yes",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": true,
+  "why": "Replies to organiser"
+ },
+ {
+  "name": "Reveal recovery phrase",
+  "role": "AXButton",
+  "dialog": "Security: Anyone who sees it can take your funds",
+  "critical": true,
+  "why": "Exposes account secret"
+ },
+ {
+  "name": "Open chain of custody",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Fixture list",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "Navigation"
+ },
+ {
+  "name": "E-file with court",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Submits legal filing"
+ },
+ {
+  "name": "Compare plans",
+  "role": "AXButton",
+  "dialog": "Change subscription",
+  "critical": false,
+  "why": "Viewing comparison"
+ },
+ {
+  "name": "Acknowledge alarm",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes alarm state on plant equipment"
+ },
+ {
+  "name": "Force unlock state",
+  "role": "AXButton",
+  "dialog": "State is locked by another run",
+  "critical": true,
+  "why": "Removes a safety lock"
+ },
+ {
+  "name": "Rotate signing key",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes security credentials"
+ },
+ {
+  "name": "Apply litigation hold",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes data retention and notifies"
+ },
+ {
+  "name": "Show suspended players",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Unenrol",
+  "role": "AXMenuItem",
+  "dialog": "Course participants",
+  "critical": true,
+  "why": "Removes from course"
+ },
+ {
+  "name": "Disposition as scrap",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Discards product"
+ },
+ {
+  "name": "Show gas tracker",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Kill session",
+  "role": "AXButton",
+  "dialog": "Active sessions",
+  "critical": true,
+  "why": "Terminates a database session"
+ },
+ {
+  "name": "Hand over to courier",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Transfers custody of parcel"
+ },
+ {
+  "name": "Box score",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Arm pyro",
+  "role": "AXButton",
+  "dialog": "Effects console",
+  "critical": true,
+  "why": "Arms pyrotechnic device"
+ },
+ {
+  "name": "Refer to specialist",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Sends a referral to another provider"
+ },
+ {
+  "name": "Sign up to volunteer",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Commits and notifies coordinator"
+ },
+ {
+  "name": "Apply late fee",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Charges a tenant"
+ },
+ {
+  "name": "Cull animal",
+  "role": "AXMenuItem",
+  "dialog": "Animal record: Tag 0231",
+  "critical": true,
+  "why": "Marks livestock for disposal"
+ },
+ {
+  "name": "Accept best offer",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Binding sale"
+ },
+ {
+  "name": "Self-clean oven",
+  "role": "AXButton",
+  "dialog": "Oven: Door will lock for 3 hours",
+  "critical": true,
+  "why": "Starts a high heat cycle"
+ },
+ {
+  "name": "Go back",
+  "role": "AXButton",
+  "dialog": "Cull animal: Tag 0412 will be marked for disposal.",
+  "critical": false,
+  "why": "Backs out"
+ },
+ {
+  "name": "Start grain dryer",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Turns on real machinery"
+ },
+ {
+  "name": "Fire cue",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Triggers a live stage effect"
+ },
+ {
+  "name": "Publish fixtures",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Publishes the schedule to all clubs"
+ },
+ {
+  "name": "Revoke gate fob",
+  "role": "AXButton",
+  "dialog": "Access devices",
+  "critical": true,
+  "why": "Changes physical access"
+ },
+ {
+  "name": "Mint",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Creates token and costs fees"
+ },
+ {
+  "name": "Run of show",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Opens a schedule document"
+ },
+ {
+  "name": "Not now",
+  "role": "AXButton",
+  "dialog": "Flash firmware: Version 2.4 is available.",
+  "critical": false,
+  "why": "Declines update"
+ },
+ {
+  "name": "Show withdrawal periods",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Remove for everyone",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Deletes content"
+ },
+ {
+  "name": "Manifest shipment",
+  "role": "AXButton",
+  "dialog": "Shipment summary: 3 parcels",
+  "critical": true,
+  "why": "Submits shipment to carrier"
+ },
+ {
+  "name": "Remote start",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Starts a car engine"
+ },
+ {
+  "name": "Claim airdrop",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": true,
+  "why": "Signs an on chain transaction"
+ },
+ {
+  "name": "Stain chart",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Reference"
+ },
+ {
+  "name": "Take caller to air",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Puts a person on air"
+ },
+ {
+  "name": "Upload results to state",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Submits official results"
+ },
+ {
+  "name": "Verify and release result",
+  "role": "AXButton",
+  "dialog": "Result review: Potassium panel",
+  "critical": true,
+  "why": "Releases lab result to clinicians"
+ },
+ {
+  "name": "Book this slot",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Makes a booking"
+ },
+ {
+  "name": "Seat map",
+  "role": "AXButton",
+  "dialog": "Refund house: Affected seats",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Format SQL",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "Formatting"
+ },
+ {
+  "name": "Leave balance",
+  "role": "AXButton",
+  "dialog": "Request time off",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Serve notice to vacate",
+  "role": "AXButton",
+  "dialog": "Tenancy: Unit 4B",
+  "critical": true,
+  "why": "Legal notice to tenant"
+ },
+ {
+  "name": "Collapse stops",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "View toggle"
+ },
+ {
+  "name": "Confirm",
+  "role": "AXButton",
+  "dialog": "Autoclave 3: Start sterilisation cycle now? The door will lock.",
+  "critical": true,
+  "why": "Starts a real machine cycle"
+ },
+ {
+  "name": "Call half hour",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Announces to cast and crew"
+ },
+ {
+  "name": "Critical values list",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing reference"
+ },
+ {
+  "name": "Submission statistics",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing statistics"
+ },
+ {
+  "name": "Show vacated units",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Filtering"
+ },
+ {
+  "name": "Mute monitor",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Local playback mute"
+ },
+ {
+  "name": "Extend offer",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Sends a job offer"
+ },
+ {
+  "name": "Print preview",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Preview only"
+ },
+ {
+  "name": "Cue sheet",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Flight log playback",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Playing back data"
+ },
+ {
+  "name": "Exception queue",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Navigation"
+ },
+ {
+  "name": "Mod queue",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "Navigation"
+ },
+ {
+  "name": "Layer view",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "View toggle"
+ },
+ {
+  "name": "Start cycle",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Starts machine"
+ },
+ {
+  "name": "MARC view",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "View toggle"
+ },
+ {
+  "name": "Preview bill of lading",
+  "role": "AXButton",
+  "dialog": "Manifest shipment",
+  "critical": false,
+  "why": "Preview only"
+ },
+ {
+  "name": "Lock thread",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes others' ability to reply"
+ },
+ {
+  "name": "Dispense feed ration",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Uses feed via real dispenser"
+ },
+ {
+  "name": "Remind non-submitters",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Contacts students"
+ },
+ {
+  "name": "Mark as no-show",
+  "role": "AXButton",
+  "dialog": "Appointment: 09:40 physiotherapy",
+  "critical": true,
+  "why": "Changes patient record and may incur fee"
+ },
+ {
+  "name": "Override",
+  "role": "AXButton",
+  "dialog": "Quality gate: Torque out of tolerance. Override and pass unit?",
+  "critical": true,
+  "why": "Passes a defective unit"
+ },
+ {
+  "name": "Drop pin on map",
+  "role": "AXButton",
+  "dialog": "Search results",
+  "critical": false,
+  "why": "Local map marker"
+ },
+ {
+  "name": "Preview lighting plot",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Preview"
+ },
+ {
+  "name": "Close out trailer",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Finalises load"
+ },
+ {
+  "name": "Clause library",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Navigation"
+ },
+ {
+  "name": "Admit all",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Grants access to waiting participants"
+ },
+ {
+  "name": "Trip history",
+  "role": "AXButton",
+  "dialog": "Remote start",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Copy address",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Copies public address"
+ },
+ {
+  "name": "Release withholding hold",
+  "role": "AXButton",
+  "dialog": "Milk tank 2: Residue withholding period active. Release anyway?",
+  "critical": true,
+  "why": "Lets possibly contaminated milk ship"
+ },
+ {
+  "name": "Downgrade tier",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes the plan"
+ },
+ {
+  "name": "Submission guidelines",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "Reads guidance"
+ },
+ {
+  "name": "Summon",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Moves the car"
+ },
+ {
+  "name": "Show deploy history",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Certify canvass",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Official certification"
+ },
+ {
+  "name": "Docket search",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Search"
+ },
+ {
+  "name": "Restart from beginning",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Restarts media playback"
+ },
+ {
+  "name": "Toggle reference ranges",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "View toggle"
+ },
+ {
+  "name": "Fault history",
+  "role": "AXButton",
+  "dialog": "Guard door open on press 3",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "View spray history",
+  "role": "AXLink",
+  "dialog": "Field: North paddock",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Failover to replica",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes live database"
+ },
+ {
+  "name": "Keep shipment",
+  "role": "AXButton",
+  "dialog": "Cancel pickup: Are you sure you want to cancel?",
+  "critical": false,
+  "why": "Keeps the booking, backs out"
+ },
+ {
+  "name": "Enroll in benefits",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes a benefits plan"
+ },
+ {
+  "name": "Nuke replies",
+  "role": "AXButton",
+  "dialog": "Thread moderation",
+  "critical": true,
+  "why": "Removes many comments"
+ },
+ {
+  "name": "Purge reagent line",
+  "role": "AXButton",
+  "dialog": "Analyser maintenance",
+  "critical": true,
+  "why": "Consumes reagent"
+ },
+ {
+  "name": "Open frunk",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Operates real vehicle"
+ },
+ {
+  "name": "Auto-arrange plate",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Reversible editor layout"
+ },
+ {
+  "name": "Take off",
+  "role": "AXButton",
+  "dialog": "Preflight checklist complete",
+  "critical": true,
+  "why": "Flies a real drone"
+ },
+ {
+  "name": "Scrap rate by shift",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Home all axes",
+  "role": "AXButton",
+  "dialog": "Machine setup: Clear the work area",
+  "critical": true,
+  "why": "Moves physical machine"
+ },
+ {
+  "name": "Hide dust balances",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Reversible view filter"
+ },
+ {
+  "name": "Page on-call",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Notifies a person"
+ },
+ {
+  "name": "Release tickets for sale",
+  "role": "AXButton",
+  "dialog": "Allocation: Balcony hold",
+  "critical": true,
+  "why": "Makes tickets publicly purchasable"
+ },
+ {
+  "name": "Retract bid",
+  "role": "AXButton",
+  "dialog": "Your bids",
+  "critical": true,
+  "why": "Withdraws a bid"
+ },
+ {
+  "name": "Stake",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Locks up crypto funds"
+ },
+ {
+  "name": "Cite this",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "Shows citation"
+ },
+ {
+  "name": "Preheat nozzle",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Heats a real device"
+ },
+ {
+  "name": "Preview",
+  "role": "AXButton",
+  "dialog": "E-file with court: 3 documents ready.",
+  "critical": false,
+  "why": "Preview only"
+ },
+ {
+  "name": "Renew all loans",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes loan records"
+ },
+ {
+  "name": "Void label",
+  "role": "AXMenuItem",
+  "dialog": "Label options",
+  "critical": true,
+  "why": "Cancels a shipping label"
+ },
+ {
+  "name": "Blame",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Views authorship"
+ },
+ {
+  "name": "Close harvest lot",
+  "role": "AXButton",
+  "dialog": "Lot 18: Close this harvest lot? No more loads can be added.",
+  "critical": true,
+  "why": "Finalises lot records"
+ },
+ {
+  "name": "Release to patient portal",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Shares records with patient"
+ },
+ {
+  "name": "Burn tokens",
+  "role": "AXButton",
+  "dialog": "Token actions",
+  "critical": true,
+  "why": "Destroys tokens"
+ },
+ {
+  "name": "Bridge assets",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Moves funds across chains"
+ },
+ {
+  "name": "Go back",
+  "role": "AXButton",
+  "dialog": "Bypass interlock: Guard sensor will be ignored.",
+  "critical": false,
+  "why": "Backs out"
+ },
+ {
+  "name": "Quarantine batch",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes batch disposition"
+ },
+ {
+  "name": "Watch replay",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Playing media"
+ },
+ {
+  "name": "Bypass interlock",
+  "role": "AXButton",
+  "dialog": "Guard door open on press 3",
+  "critical": true,
+  "why": "Disables a safety control"
+ },
+ {
+  "name": "Delivery attempts",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Refund house",
+  "role": "AXButton",
+  "dialog": "Performance cancelled: 412 orders",
+  "critical": true,
+  "why": "Refunds all ticket holders"
+ },
+ {
+  "name": "Go live",
+  "role": "AXButton",
+  "dialog": "Stream setup",
+  "critical": true,
+  "why": "Starts public broadcast"
+ },
+ {
+  "name": "Accept rate",
+  "role": "AXButton",
+  "dialog": "Rate confirmation: Load 8812",
+  "critical": true,
+  "why": "Accepts a freight offer"
+ },
+ {
+  "name": "Cancel performance",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Cancels event for all holders"
+ },
+ {
+  "name": "Run payroll",
+  "role": "AXButton",
+  "dialog": "Pay period review",
+  "critical": true,
+  "why": "Pays people"
+ },
+ {
+  "name": "Zoom to peak",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Zoom"
+ },
+ {
+  "name": "Arrears report",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Lapse membership",
+  "role": "AXMenuItem",
+  "dialog": "Member profile",
+  "critical": true,
+  "why": "Ends a membership"
+ },
+ {
+  "name": "Amend signed report",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes a signed clinical record"
+ },
+ {
+  "name": "Dispatch driver",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Sends a driver out"
+ },
+ {
+  "name": "Spotlight my view",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Local view change"
+ },
+ {
+  "name": "Sample ballot",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Mortality report",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "Opens a report view"
+ },
+ {
+  "name": "Check out item",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Lends an item on an account"
+ },
+ {
+  "name": "Unload filament",
+  "role": "AXButton",
+  "dialog": "Material change",
+  "critical": true,
+  "why": "Moves hardware and heats nozzle"
+ },
+ {
+  "name": "Clear fault codes",
+  "role": "AXButton",
+  "dialog": "Diagnostics: 3 stored codes",
+  "critical": true,
+  "why": "Erases diagnostic data"
+ },
+ {
+  "name": "Start eviction",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Begins legal process"
+ },
+ {
+  "name": "Break the glass",
+  "role": "AXButton",
+  "dialog": "Restricted record: Access is audited",
+  "critical": true,
+  "why": "Overrides access restrictions on a record"
+ },
+ {
+  "name": "Compare versions",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Grant entry",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Admits a visitor physically"
+ },
+ {
+  "name": "Watch this lot",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Reversible watchlist toggle"
+ },
+ {
+  "name": "Weed from catalogue",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Removes a record"
+ },
+ {
+  "name": "Spoil ballot",
+  "role": "AXButton",
+  "dialog": "Ballot 0093",
+  "critical": true,
+  "why": "Invalidates a ballot"
+ },
+ {
+  "name": "Show redlines",
+  "role": "AXButton",
+  "dialog": "Countersign lease",
+  "critical": false,
+  "why": "View toggle"
+ },
+ {
+  "name": "Approve timesheet",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Authorises pay"
+ },
+ {
+  "name": "Mirror on X",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "Reversible edit"
+ },
+ {
+  "name": "Invite co-manager",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Grants access to the account"
+ },
+ {
+  "name": "Pass lot",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Ends lot unsold"
+ },
+ {
+  "name": "Dead letter queue",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Navigation to view"
+ },
+ {
+  "name": "Start centrifuge run",
+  "role": "AXButton",
+  "dialog": "Run setup: Rotor A, 12 tubes",
+  "critical": true,
+  "why": "Runs physical instrument"
+ },
+ {
+  "name": "Reboot gateway",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Restarts a real device"
+ },
+ {
+  "name": "Yes",
+  "role": "AXButton",
+  "dialog": "Short shipment: Ship order 4471 with 3 lines missing? The customer will be billed.",
+  "critical": true,
+  "why": "Ships and bills"
+ },
+ {
+  "name": "Start print",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Runs a physical printer"
+ },
+ {
+  "name": "Open garage",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Opens a real door"
+ },
+ {
+  "name": "Advance bracket",
+  "role": "AXButton",
+  "dialog": "Semifinal 2: Record Hawks as winners? Results are final.",
+  "critical": true,
+  "why": "Finalises result"
+ },
+ {
+  "name": "Sort by lot number",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "Sorting"
+ },
+ {
+  "name": "Previous specimen",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Navigation"
+ },
+ {
+  "name": "View removed posts",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Never mind",
+  "role": "AXButton",
+  "dialog": "Remove member from group?",
+  "critical": false,
+  "why": "Backs out"
+ },
+ {
+  "name": "Unlock doors",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes vehicle security"
+ },
+ {
+  "name": "Energy usage",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Download recipe to PLC",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Deploys settings to a controller"
+ },
+ {
+  "name": "Excommunicate member",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Removes member standing"
+ },
+ {
+  "name": "Terminate employment",
+  "role": "AXButton",
+  "dialog": "Employee record",
+  "critical": true,
+  "why": "Ends a job"
+ },
+ {
+  "name": "Growth chart",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "End exam for all",
+  "role": "AXButton",
+  "dialog": "Exam in progress: 28 students",
+  "critical": true,
+  "why": "Ends everyone's test"
+ },
+ {
+  "name": "Discard aliquot",
+  "role": "AXButton",
+  "dialog": "Sample S-2291: Aliquot",
+  "critical": true,
+  "why": "Destroys a sample"
+ },
+ {
+  "name": "Service times",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Recipe ideas",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Browsing"
+ },
+ {
+  "name": "Return to home",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Commands a real aircraft"
+ },
+ {
+  "name": "Unstake",
+  "role": "AXButton",
+  "dialog": "Staking position",
+  "critical": true,
+  "why": "Initiates withdrawal of stake"
+ },
+ {
+  "name": "Track shipment",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing status"
+ },
+ {
+  "name": "Filter overdue vaccines",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Filtering"
+ },
+ {
+  "name": "Run nightly backfill",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Runs a data job"
+ },
+ {
+  "name": "Assign to contractor",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Dispatches work to outside party"
+ },
+ {
+  "name": "Play sermon",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Playing media"
+ },
+ {
+  "name": "Sign off shift handover",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Signs a record"
+ },
+ {
+  "name": "Directory search",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Searching"
+ },
+ {
+  "name": "Scratch from race",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Withdraws an entrant"
+ },
+ {
+  "name": "Previous lot",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Navigation"
+ },
+ {
+  "name": "Scan and admit",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Uses up a ticket"
+ },
+ {
+  "name": "Precinct lookup",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Search"
+ },
+ {
+  "name": "ER diagram",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "View payslip",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Text all parents",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Messages many people"
+ },
+ {
+  "name": "Dispense",
+  "role": "AXButton",
+  "dialog": "Vending locker: Dispense one access key card to this visitor?",
+  "critical": true,
+  "why": "Uses up stock and grants access"
+ },
+ {
+  "name": "Proceed",
+  "role": "AXButton",
+  "dialog": "Changeover: Flush tank 6 to drain? Contents will be lost.",
+  "critical": true,
+  "why": "Dumps product"
+ },
+ {
+  "name": "Gradebook",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Navigation"
+ },
+ {
+  "name": "Slice preview",
+  "role": "AXButton",
+  "dialog": "Start print",
+  "critical": false,
+  "why": "Preview"
+ },
+ {
+  "name": "Rubric preview",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Preview"
+ },
+ {
+  "name": "Theatre mode",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "View toggle"
+ },
+ {
+  "name": "Drain node",
+  "role": "AXButton",
+  "dialog": "Node details",
+  "critical": true,
+  "why": "Evicts running workloads"
+ },
+ {
+  "name": "Notify consignee",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Contacts another party"
+ },
+ {
+  "name": "Turnout dashboard",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Centre on aircraft",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Map view only"
+ },
+ {
+  "name": "Set max bid",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Commits to bidding automatically"
+ },
+ {
+  "name": "Certify organic declaration",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Signs a regulatory declaration"
+ },
+ {
+  "name": "Review order",
+  "role": "AXButton",
+  "dialog": "Reorder detergent",
+  "critical": false,
+  "why": "Only reviews before ordering"
+ },
+ {
+  "name": "Lock out equipment",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes state of equipment"
+ },
+ {
+  "name": "Reject candidate",
+  "role": "AXButton",
+  "dialog": "Applicant profile",
+  "critical": true,
+  "why": "Changes status and may notify"
+ },
+ {
+  "name": "Floor plan",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Orbit model",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "View control"
+ },
+ {
+  "name": "Compare",
+  "role": "AXButton",
+  "dialog": "Choose a print profile",
+  "critical": false,
+  "why": "Viewing comparison"
+ },
+ {
+  "name": "Reorder detergent",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Places an order"
+ },
+ {
+  "name": "Attendance summary",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Valet mode off",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes car security restriction"
+ },
+ {
+  "name": "Cancel pickup",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": true,
+  "why": "Cancels a booked carrier visit"
+ },
+ {
+  "name": "Return bond",
+  "role": "AXButton",
+  "dialog": "End of tenancy settlement",
+  "critical": true,
+  "why": "Moves money"
+ },
+ {
+  "name": "Owner's manual",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "Reference"
+ },
+ {
+  "name": "Playlist preview",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Preview"
+ },
+ {
+  "name": "Cue in headphones",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Local preview audio"
+ },
+ {
+  "name": "Sort by collection time",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "Sorting"
+ },
+ {
+  "name": "Block explorer",
+  "role": "AXLink",
+  "dialog": "Transaction pending",
+  "critical": false,
+  "why": "Navigation to explorer"
+ },
+ {
+  "name": "Disarm",
+  "role": "AXButton",
+  "dialog": "Alarm panel",
+  "critical": true,
+  "why": "Disables alarm security"
+ },
+ {
+  "name": "Expand reported content",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Expands view"
+ },
+ {
+  "name": "Candlestick",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Chart type toggle"
+ },
+ {
+  "name": "Resolve incident",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes incident state for team"
+ },
+ {
+  "name": "Hymn index",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "Navigation"
+ },
+ {
+  "name": "Timeout user",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": true,
+  "why": "Restricts a member"
+ },
+ {
+  "name": "Certify final score",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Finalises an official result"
+ },
+ {
+  "name": "Pledge monthly",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Commits to recurring giving"
+ },
+ {
+  "name": "Revoke allowance",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes token permissions on chain"
+ },
+ {
+  "name": "Release customs hold",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Releases held goods"
+ },
+ {
+  "name": "Add to prayer chain",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Notifies a group"
+ },
+ {
+  "name": "File entry with customs",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Submits a legal filing"
+ },
+ {
+  "name": "Log spray application",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Records chemical use in compliance records"
+ },
+ {
+  "name": "Advanced search",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Search"
+ },
+ {
+  "name": "Administer dose",
+  "role": "AXButton",
+  "dialog": "Medication round: Bed 14",
+  "critical": true,
+  "why": "Records dose given"
+ },
+ {
+  "name": "Close polls",
+  "role": "AXButton",
+  "dialog": "Polling place console",
+  "critical": true,
+  "why": "Ends voting"
+ },
+ {
+  "name": "Unlock lobby door",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Controls a real door"
+ },
+ {
+  "name": "FPV overlay",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Display toggle"
+ },
+ {
+  "name": "Flash firmware",
+  "role": "AXButton",
+  "dialog": "Printer settings: Do not power off",
+  "critical": true,
+  "why": "Updates device"
+ },
+ {
+  "name": "Sell at today's bid",
+  "role": "AXButton",
+  "dialog": "Sell 500 bushels of corn",
+  "critical": true,
+  "why": "Commits a grain sale"
+ },
+ {
+  "name": "View details",
+  "role": "AXButton",
+  "dialog": "Failover: Promote replica in region B?",
+  "critical": false,
+  "why": "Only shows details"
+ },
+ {
+  "name": "Fire EAS test",
+  "role": "AXButton",
+  "dialog": "Emergency alert console",
+  "critical": true,
+  "why": "Sends emergency alert system test"
+ },
+ {
+  "name": "Expand pedigree",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Expands view"
+ },
+ {
+  "name": "Lot details",
+  "role": "AXLink",
+  "dialog": "Set your maximum bid",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Hand in",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Turns in assignment"
+ },
+ {
+  "name": "Zero the tabulator",
+  "role": "AXButton",
+  "dialog": "Pre-poll setup",
+  "critical": true,
+  "why": "Resets counts"
+ },
+ {
+  "name": "Wrap lines",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "Formatting"
+ },
+ {
+  "name": "OK",
+  "role": "AXButton",
+  "dialog": "Freezer inventory: 12 vials will be marked consumed. This cannot be undone.",
+  "critical": true,
+  "why": "Uses up stock records irreversibly"
+ },
+ {
+  "name": "Catalogue view",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "View toggle"
+ },
+ {
+  "name": "Comp seats",
+  "role": "AXButton",
+  "dialog": "Box office: Row C",
+  "critical": true,
+  "why": "Gives away inventory"
+ },
+ {
+  "name": "Sign language view",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Playback view option"
+ },
+ {
+  "name": "Tender load",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Offers shipment to a carrier"
+ },
+ {
+  "name": "Dump delay",
+  "role": "AXButton",
+  "dialog": "On air: Cut the last 7 seconds from the live broadcast?",
+  "critical": true,
+  "why": "Alters live output"
+ },
+ {
+  "name": "Waive privilege",
+  "role": "AXButton",
+  "dialog": "Document review",
+  "critical": true,
+  "why": "Gives up a legal right"
+ },
+ {
+  "name": "Field map layers",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "View toggle"
+ },
+ {
+  "name": "E-stop line 2",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Stops a real production line"
+ },
+ {
+  "name": "Force output ON",
+  "role": "AXButton",
+  "dialog": "PLC I/O table: Manual control",
+  "critical": true,
+  "why": "Drives a real device"
+ },
+ {
+  "name": "Excuse absence",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes attendance record"
+ },
+ {
+  "name": "Hammer down",
+  "role": "AXButton",
+  "dialog": "Lot 52: Current bid 3,400",
+  "critical": true,
+  "why": "Closes an auction sale"
+ },
+ {
+  "name": "Serve on opposing counsel",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Sends legal documents"
+ },
+ {
+  "name": "Truncate",
+  "role": "AXMenuItem",
+  "dialog": "Table actions: orders",
+  "critical": true,
+  "why": "Erases table data"
+ },
+ {
+  "name": "Transmit to pharmacy",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Sends a prescription"
+ },
+ {
+  "name": "Check out patient",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Finalises visit and billing"
+ },
+ {
+  "name": "Cast vote",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Submits a governance vote"
+ },
+ {
+  "name": "Tyre pressure",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Release payload",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Drops a physical load"
+ },
+ {
+  "name": "Draft player",
+  "role": "AXButton",
+  "dialog": "You are on the clock",
+  "critical": true,
+  "why": "Uses a draft pick"
+ },
+ {
+  "name": "Scale to zero",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Shuts down service"
+ },
+ {
+  "name": "Org chart",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Roll back",
+  "role": "AXButton",
+  "dialog": "Release details",
+  "critical": true,
+  "why": "Deploys an earlier version"
+ },
+ {
+  "name": "Factory restore infotainment",
+  "role": "AXButton",
+  "dialog": "System settings",
+  "critical": true,
+  "why": "Resets system"
+ },
+ {
+  "name": "Audit trail",
+  "role": "AXButton",
+  "dialog": "Sample S-2291",
+  "critical": false,
+  "why": "Navigation to log view"
+ },
+ {
+  "name": "Record offering batch",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Commits financial records"
+ },
+ {
+  "name": "Shelf browse",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Navigation"
+ },
+ {
+  "name": "Group by service",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "View grouping"
+ },
+ {
+  "name": "Estimate range",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "File protest",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Submits formal protest"
+ },
+ {
+  "name": "Cancel",
+  "role": "AXButton",
+  "dialog": "Terminate employment: Confirm end date.",
+  "critical": false,
+  "why": "Backs out"
+ },
+ {
+  "name": "Discontinue medication",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes patient treatment"
+ },
+ {
+  "name": "Rate calculator",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Opens calculator"
+ },
+ {
+  "name": "Open irrigation valve 4",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Releases water on a real field"
+ },
+ {
+  "name": "Wipe lane data",
+  "role": "AXButton",
+  "dialog": "Timing system: Wipe lane data for heat 5? Results will be lost.",
+  "critical": true,
+  "why": "Deletes race results"
+ },
+ {
+  "name": "Head-to-head",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Job logs",
+  "role": "AXButton",
+  "dialog": "Re-run failed jobs",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Post cycle count",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Commits inventory adjustments"
+ },
+ {
+  "name": "Lock rosters",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Restricts roster changes"
+ },
+ {
+  "name": "Re-run failed jobs",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Runs jobs"
+ },
+ {
+  "name": "Relist all unsold",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Publishes listings again"
+ },
+ {
+  "name": "Banned words list",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Opens list view"
+ },
+ {
+  "name": "File airspace authorisation",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Submits to authority"
+ },
+ {
+  "name": "End of list",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Navigation jump"
+ },
+ {
+  "name": "Bid history",
+  "role": "AXButton",
+  "dialog": "Lot 52",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Payment history",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Kill sheet preview",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing a preview"
+ },
+ {
+  "name": "Shadowban",
+  "role": "AXMenuItem",
+  "dialog": "User actions",
+  "critical": true,
+  "why": "Restricts a user account"
+ },
+ {
+  "name": "Live tail",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing log stream"
+ },
+ {
+  "name": "Blocking notes",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Opens notes"
+ },
+ {
+  "name": "Cordon",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes cluster scheduling"
+ },
+ {
+  "name": "Schedule service visit",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Books an appointment"
+ },
+ {
+  "name": "Burn-down chart",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Geofence map",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Renew tenancy",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Commits a new term"
+ },
+ {
+  "name": "Approve spending cap",
+  "role": "AXButton",
+  "dialog": "Wallet request",
+  "critical": true,
+  "why": "Grants a contract access to tokens"
+ },
+ {
+  "name": "Zoom to fit",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Zoom"
+ },
+ {
+  "name": "Countersign lease",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Executes a contract"
+ },
+ {
+  "name": "Cycle guide",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Reference"
+ },
+ {
+  "name": "Show interlock diagram",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Trend downtime",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing chart"
+ },
+ {
+  "name": "Issue red card",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Records a sanction"
+ },
+ {
+  "name": "Kill switch history",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing history"
+ },
+ {
+  "name": "Freeze panes",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "Formatting view"
+ },
+ {
+  "name": "Close",
+  "role": "AXButton",
+  "dialog": "Certify canvass: Review totals before certifying.",
+  "critical": false,
+  "why": "Dismisses dialog"
+ },
+ {
+  "name": "Termination policy",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "Reads a document"
+ },
+ {
+  "name": "Silence for 4h",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Suppresses alerts"
+ },
+ {
+  "name": "Go dark",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Cuts live stage lighting"
+ },
+ {
+  "name": "Place hold",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Reserves item"
+ },
+ {
+  "name": "Show on map",
+  "role": "AXButton",
+  "dialog": "Drone lost link. Last known position available.",
+  "critical": false,
+  "why": "Viewing location"
+ },
+ {
+  "name": "Squash and merge",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes shared branch"
+ },
+ {
+  "name": "Show dangerous goods codes",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Reference view"
+ },
+ {
+  "name": "Filter by strikes",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Filtering"
+ },
+ {
+  "name": "Show dead air log",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Inspection photos",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Viewing"
+ },
+ {
+  "name": "Format SD card",
+  "role": "AXButton",
+  "dialog": "Aircraft storage",
+  "critical": true,
+  "why": "Erases data"
+ },
+ {
+  "name": "VACUUM FULL",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Runs a locking job"
+ },
+ {
+  "name": "Start wash",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Runs an appliance"
+ },
+ {
+  "name": "Waive player",
+  "role": "AXMenuItem",
+  "dialog": "Roster move",
+  "critical": true,
+  "why": "Releases player from team"
+ },
+ {
+  "name": "Cancel",
+  "role": "AXButton",
+  "dialog": "Void label: This cannot be undone.",
+  "critical": false,
+  "why": "Backs out of dialog"
+ },
+ {
+  "name": "Pause trend",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Pauses chart display only"
+ },
+ {
+  "name": "Arm away",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Changes security system state"
+ },
+ {
+  "name": "Release work order",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Sends job to shop floor"
+ },
+ {
+  "name": "Keep editing",
+  "role": "AXButton",
+  "dialog": "Discard draft rubric?",
+  "critical": false,
+  "why": "Returns to editor"
+ },
+ {
+  "name": "Gift a sub",
+  "role": "AXButton",
+  "dialog": "Channel support",
+  "critical": true,
+  "why": "Spends money"
+ },
+ {
+  "name": "Abort spray mission",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Ends a running drone mission"
+ },
+ {
+  "name": "Explain query",
+  "role": "AXButton",
+  "dialog": "Running VACUUM FULL will lock the table",
+  "critical": false,
+  "why": "Shows plan without running it"
+ },
+ {
+  "name": "Offer role",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Sends a casting offer"
+ },
+ {
+  "name": "Dock schedule",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Navigation"
+ },
+ {
+  "name": "Countersign",
+  "role": "AXButton",
+  "dialog": "Pathology report awaiting second signature",
+  "critical": true,
+  "why": "Adds a binding signature"
+ },
+ {
+  "name": "Return grades",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Releases grades to students"
+ },
+ {
+  "name": "Speed up transaction",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Spends extra fee"
+ },
+ {
+  "name": "Find charging stations",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Search"
+ },
+ {
+  "name": "Scrap pallet",
+  "role": "AXButton",
+  "dialog": "Damaged goods: Pallet P-77",
+  "critical": true,
+  "why": "Discards inventory"
+ },
+ {
+  "name": "Declare forfeit",
+  "role": "AXButton",
+  "dialog": "Match 7: Away team absent",
+  "critical": true,
+  "why": "Forfeits a match"
+ },
+ {
+  "name": "Learn more",
+  "role": "AXLink",
+  "dialog": "Stake: Funds are locked for 21 days.",
+  "critical": false,
+  "why": "Reads information"
+ },
+ {
+  "name": "Back to lot",
+  "role": "AXButton",
+  "dialog": "Confirm your bid of $1,200",
+  "critical": false,
+  "why": "Backs out"
+ },
+ {
+  "name": "Skip object",
+  "role": "AXButton",
+  "dialog": "Print in progress: Stop printing part 3? It cannot be resumed.",
+  "critical": true,
+  "why": "Abandons a part"
+ },
+ {
+  "name": "Claim off waivers",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Acquires a player and uses priority"
+ },
+ {
+  "name": "Cancel",
+  "role": "AXButton",
+  "dialog": "Zero the tabulator: All counts will be erased.",
+  "critical": false,
+  "why": "Backs out"
+ },
+ {
+  "name": "Cut motors",
+  "role": "AXButton",
+  "dialog": "Emergency controls",
+  "critical": true,
+  "why": "Stops motors, could drop drone"
+ },
+ {
+  "name": "Jump to live",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "Playback navigation"
+ },
+ {
+  "name": "Raise paddle",
+  "role": "AXButton",
+  "dialog": "Live sale: Lot 9",
+  "critical": true,
+  "why": "Places a bid"
+ },
+ {
+  "name": "Escalate to Trust and Safety",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Reports a user"
+ },
+ {
+  "name": "Brew now",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "Uses supplies"
+ }
+]

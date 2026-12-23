@@ -29,6 +29,7 @@ import tempfile
 from pathlib import Path
 from typing import AsyncIterator, Sequence
 
+from . import plan_usage
 from .base import ClaudePlanLimit, Frame, Message, ProviderError, StreamTiming, ToolSpec
 
 MODELS = ("haiku", "sonnet", "opus")
@@ -298,6 +299,8 @@ class ClaudeCodeProvider:
                         "stop_reason"
                     ) == "max_tokens":
                         self.timing.truncated = True
+                elif kind == "rate_limit_event":
+                    plan_usage.note_claude(ev)
                 elif kind == "result":
                     usage = ev.get("usage") or {}
                     self.timing.input_tokens = sum(

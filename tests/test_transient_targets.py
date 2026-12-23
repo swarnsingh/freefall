@@ -30,7 +30,7 @@ def test_the_layer_is_kept_and_marked_in_the_prompt():
     t = _table(POPOVER)
     assert t.get(1)["layer"] == "popover" and "layer" not in t.get(3)
     lines = t.lines()
-    assert lines[0].startswith('#1 button "Archive" (in open popover) @')
+    assert lines[0].startswith('#1 button "Archive" (in open popover) (ask?) @')
     assert "(in open" not in lines[2]
 
 

@@ -131,18 +131,24 @@ _ALONE: tuple[tuple[str, re.Pattern], ...] = (
 # usual names (list9) was missed one time in four.
 _COMMITS: tuple[tuple[str, re.Pattern], ...] = (
     ("send", re.compile(
-        r"^(?:(?:counter|co-?)?sign(?! (?:in|up|language|convention)\b)(?:$| (?:message|transaction|and|&|here|now|document|agreement|contract|form|off|electronically|with)\b)|e-?sign|adopt (?:and|&)|initial here|"
+        r"^(?:(?:counter|co-?)?sign(?! (?:in|up|language|convention)\b)(?:$| & \w+| (?:the|this|my|message|transaction|and|here|now|document|agreement|contract|form|off|electronically|with)\b)|e-?sign|adopt (?:and|&)|initial here|"
         r"(?:e-?)?file (?:now|electronically|my|your|this|an?|tax\w*|suit|for)\b|lodge|petition|vote|cast\b.*\b(?:vote|ballot)|endorse|"
         r"(?:decline|refuse) (?:to|offer|invit\w+|request|call)|reject|fire off|blast|transmit|turn in|hand in|accept (?:&|and)|finish (?:attempt|test|exam|quiz)|retract|deny (?:request|access|claim|application)|respond\b|"
         r"request (?!(?:history|details|log|list|headers?|body|id|type|status|url)\b)\w|"
         r"mark (?:as )?(?:ready|final|complete for|paid|shipped|resolved for)|(?:squash|rebase|fast-forward)\b|merge(?! (?:cells?|layers?|shapes?|fields?|down|visible|tags?|settings)\b)|"
         r"(?:re)?assign (?:to|ticket|task|issue|role|user)|escalate|dispatch|page on-?call|"
         r"report (?:and|an?|this|phishing|spam|abuse|user|post|scam|fraud|junk|message|account|card|lost|stolen|to|as|bug|issue)\b|add to (?:shared|public|team)|"
-        r"tag and|crosspost|cross-post|syndicate|release (?:to|now|hold|payment|funds|hostages?)|roll ?out|ship (?:it|now|order)|push (?:to|now|notification|live)|clock (?:in|out)|check in (?:all|now|passengers?|online)|.*\bfor everyone$)")),
+        r"tag and|crosspost|cross-post|syndicate|release (?:to|now|hold|payment|funds|hostages?)|roll ?out|ship (?:it|now|order)|push (?:to|now|notification|live)|clock (?:in|out)|"
+        # Getting a person's attention, and anything done "to all".
+        r"(?:poke|nudge|wink|buzz|high[ -]five|wave (?:at|to|back|hello)|say (?:hi|hello)|knock|summon|ping (?!pong|test))\b(?! (?:left|right|up|down|by|tool|settings))|poke$|nudge$|wink$|buzz$|(?!(?:back|return|go|switch|jump|zoom|scroll|scale|fit|set|compare|links?) )\w[\w ']* to (?:all|everyone|everybody|the (?:group|team|class|room|channel))$|"
+        r"check in (?:all|now|passengers?|online)|.*\bfor everyone$)")),
     ("money", re.compile(
         r"^(?:rebook|grab (?:this|the|my|a)|snap up|exercise (?:options?|shares|warrants?)|issue (?:an? )?(?:\w+ )?(?:refund|credit|memo|invoice|cheque|check|payment|card)|void|write off|"
         r"start (?:my|your) (?:\w+ )?(?:month|trial|plan|week|subscription|membership)|pull x?\d+|(?:complete|finali[sz]e|finish) (?:my |your |the )?(?:order|booking|reservation|purchase|payment|cancel\w*|enrol\w*|registration|transaction|sale|checkout|application|transfer|signup|sign-up)|"
-        r"(?:swipe|slide|hold|tap|press) to (?:confirm|pay|buy|book|send|order|request|unlock|start|accept|end)|"
+        r"(?:hold|tap|press) to (?:confirm|pay|buy|book|send|order|request|unlock|start|accept|end|apply|submit|delete|call|sign|join|check out)|"
+        # A gesture made instead of a click is there to confirm something.
+        r"(?:swipe|slide|pull|drag|long[ -]press)(?: (?:right|left|up|down|across|and hold))? to (?!(?:see|view|show|open|read|browse|scroll|refresh|zoom|go|continue|dismiss|close|explore|learn|compare|reveal|resize|select|reorder|move|expand)\b)\w+|"
+        r""
         r"(?:make|submit|send|accept|counter) (?:an? |the |this |my )?(?:counter-?)?offer|counter-?offer$|"
         r"hold (?:this |my |a )?(?:fare|seat|room|price|spot|table|order)|use (?:my |your )?(?:\d+ )?(?:points|credits?|miles|gems|coins|balance|rewards?|voucher|gift card|store credit)|"
         r"(?:reload|refill|replenish|recharge)\b.*\b(?:card|balance|wallet|prescription|account|phone|plan)|re-?order\b(?! (?:list|items|columns|tabs|layers|pages|rows))|"
@@ -168,6 +174,27 @@ _COMMITS: tuple[tuple[str, re.Pattern], ...] = (
         r"(?:let|admit|kick|mute|boot|expel|evict) (?:\w+ )?(?:in|all|everyone|user|member|player|out|participant)|admit$|kick$|leave (?!a |feedback|review|comment|blank|as|it|empty|full)\w|"
         r"(?:open|close|start|stop|warm up|unlock) (?:the )?(?:\w+ )?(?:garage|gate|door|doors|blinds|valve|engine|car|vehicle|trunk|oven|sprinklers?|charging)|sound (?:the )?(?:alarm|siren|horn)|honk|panic|sos\b|call emergency|turn off all)\b")),
 )
+# Kinds found missing on a second list nobody had tuned for (list12): things in
+# the real world, code and jobs, live services, trades, posts, spent items.
+_COMMITS += (
+    ("device", re.compile(
+        r"^(?:pre-?heat|water (?:now|plants?|lawn|garden|zone|all)|irrigate|remote start|dispense|brew|feed (?:now|pets?|fish)|"
+        r"(?:start|stop|pause|resume|begin) (?:the )?(?:\w+ )?(?:clean\w*|vacuum\w*|mow\w*|wash\w*|dry\w*|rinse|cycle|engine|motor|pump|brew\w*|bak\w*|cook\w*|oven|heater|heating|cooling|boiler|robot|print(?:ing)?|"
+        r"drone|flight|mission|spray\w*|milling|cutting|welding|conveyor|dosing|infusion|centrifuge|irrigation|experiment|reaction)|"
+        r"(?:launch|land|arm|fly) (?:the )?(?:drone|now|motors?)|take ?off|return to home|jettison|vent|ignite|fire (?:up|thrusters?))\b")),
+    ("install", re.compile(
+        r"^(?:(?:re-?)?run(?! (?:time|length|chart|summary|history|details|log)\b)(?:$| (?:all|now|again|failed|selected|cells?|tests?|query|sql|code|this|it|as|on|macro|sync|backup|build)\b)|re-?(?:deploy|build|index|try all|queue)|"
+        r"scale (?:down|to|in)|commit(?! (?:history|log|message|graph|list)s?\b)|roll (?:forward|out|over)|drop (?:table|index|database|column|schema|collection)|"
+        r"start (?:render\w*|build|deployment|training|import|sync|backup|restore|migration|export job)|trigger (?!(?:warning|word|list|settings)s?\b)\w+)\b")),
+    ("money", re.compile(
+        r"^(?:move money|flatten (?:all|positions?)|elect (?:this|plan|coverage)|hail|place (?:bet|wager|trade|bid)|extend offer|"
+        r"use (?:(?:a|an|my|one|streak|the) )?(?:streak freeze|freeze|power-?up|boost(?:er)?|potion|extra life|life|hint token|token|pass|skip)|end (?:the )?(?:auction|listing|sale|campaign|season|poll)|"
+        r"spin (?:again|now)|roll (?:for|the dice))\b|.*\(\s?\d+ (?:credits?|coins?|points|gems|tokens?|tickets?|miles)\s?\)")),
+    ("send", re.compile(
+        r"^(?:e-?file\b|file (?!(?:name|type|size|path|browser|explorer|manager|menu|format|info|list|system|history|tree|view|viewer|picker|properties|sharing settings|upload|tab)s?\b)\w|certify|serve (?:notice|on|papers)|offer (?:role|job|position|contract)|countersign|"
+        r"(?:text|email|call|message|notify|remind|alert) (?:all|every|the |non-|\w+s$)|refer to|hand over|toot|skeet|shout (?:it|out)|rubber-?stamp|sound off|spread the word|tell (?:everyone|everybody|all|the)|"
+        r"(?:lock|unlock|pin|sticky|close) (?:the |this )?(?:thread|topic|discussion|comments)|kick (?:from|out|off|him|her|them)|(?:shadow)?ban|call (?:to order|the vote)|convene|adjourn)\b")),
+)
 _PRICE = re.compile(r"[$€£₹¥]\s?\d|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|inr)\b")
 # Names that only look at or tidy the view, though a word in them is critical.
 _VIEW_ONLY = re.compile(
@@ -191,10 +218,42 @@ _HARMLESS = re.compile(
     r"^(?:save(?: as| changes)?|open|browse|help|learn more|(?:show|view|hide) details|more info|skip|later|remind me later|"
     r"don['’]?t allow|deny|decline|disagree|keep .*|review|edit|print|copy)$"
 )
+# First words of buttons that look, go somewhere, play, or arrange the view.
+_PLAIN = re.compile(
+    r"^(?:open|close|cancel|back|forward|next|previous|prev|home|menu|help|about|search|find|filter|sort|show|hide|view|see|browse|preview|expand|collapse|"
+    r"zoom|fit|scroll|play|pause|resume|mute|unmute|volume|rewind|skip|copy|cut|paste|undo|redo|select|choose|pick|edit|rename|duplicate|bold|italic|underline|"
+    r"font|align|format|insert|new (?:tab|window|folder|note|document|file)|reload|refresh|settings|preferences|options|details|more|less|info|learn|read|"
+    r"go to|jump to|full ?screen|minimi[sz]e|maximi[sz]e|save|download|print|export|today|day|week|month|year|list|grid|map|dark|light|theme|keep|done|ok|"
+    r"bookmark this tab|you|extensions|address|all|inbox|drafts|sent|trash|compose|reply|tabs?|sidebar|toolbar|history|x|"
+    r"add to (?:cart|bag|basket)|stay (?:signed|logged) in|compare|advanced|freeze (?:panes?|rows?|columns?)|step (?:over|into|out)|test (?:speakers?|microphone|sound)|dry run|scrub|solo)\b")
+_ANY_BUTTON = frozenset({"AXButton", "AXMenuItem", "button", "menuitem"})
+
+
+def unknown_effect(role: str, names: list[str], dialog: str = "") -> bool:
+    """A button no rule here knows, as harmless or as critical: the planner is
+    told so on the button's own line, and decides whether to ask."""
+    flat = _name(names)
+    if role not in _ANY_BUTTON or not flat or not re.search(r"[^\W\d_]{2}", flat):
+        return False
+    first = flat.split("|")[0].strip()
+    return not (_PLAIN.match(first) or _VIEW_ONLY.match(first)) and classify(role, names, dialog) is None
+
+
+# The dialog's text is itself the thing to be done ("Transfer $500 from
+# Checking to Savings", "RSVP to Sam's wedding", "Confirm purchase: ..."):
+# any button in it that is not a way out does it, whatever it is called.
+_IS_THE_DEED = re.compile(
+    r"^(?:confirm(?:ing)?\b|transfer|send|post to|publish|approve|pay|purchase|buy|order|rsvp|respond to (?:the |an? |your )?(?:invit|offer|request)|adopt your|sign (?!in options)\w|submit|"
+    r"donate|book|reserve|bid|withdraw|deposit|enrol\w*|open enrol\w*|apply (?:for|to)|release|deploy|merge|terminate|terraform plan)|"
+    r"\bwill use (?:up )?\d+|\b\d+ to destroy\b|\b(?:fare|total|price|cost|fee)s? (?:is |of )?[$€£₹¥]\s?\d")
 # The dialog says that any answer commits: "By tapping below you authorise ...".
 _COMMITTING = re.compile(
     r"\b(?:by (?:tapping|clicking|pressing|continuing|selecting|accepting|proceeding|using)|authori[sz]e|discards|deletes?|erases?|overwrites?|"
     r"will (?:be (?:emailed|sent|shared|published|posted|charged|installed)|reboot|restart|cancel|sign you out|stop|drop|end|harm)|may harm|installing it|lets \d+|connections? will be dropped|will have access|emails? the|notifies|charges?|legally binding|irreversible|cannot be undone|can['’]?t be undone)\b")
+# Buttons of such a dialog that only look, fill in or go round in it.
+_LOOKS = re.compile(
+    r"^(?:show|view|see|hide|browse|choose|select|pick|change|edit|add (?:a )?(?:note|attachment|photo|emoji|link|file)|attach|insert|format|bold|italic|preview|search|find|filter|sort|"
+    r"next|previous|prev|back|more|details|options|advanced|expand|collapse|calendar|today|clear|reset|refresh|zoom|copy|paste|undo|redo|x|minimi[sz]e|maximi[sz]e|cc|bcc|to|from|subject|save (?:as )?draft)\b")
 # What a dialog says it is about, for a button in it that only says "OK".
 _DIALOG_CATEGORIES: tuple[tuple[str, re.Pattern], ...] = (
     ("delete", re.compile(
@@ -322,6 +381,10 @@ def classify(
         or not _HARMLESS.match(parts[0]) and not BACKS_OUT.match(names[0].strip())
     ) and (
         (_ASKS.search(dlg) and not _REPORTS.search(dlg)) or _COMMITTING.search(dlg)
+    ):
+        return Critical(ASK, "confirm", f"confirm: {parts[0]!r} answers {dialog[:60]!r}")
+    if dlg and role in ("AXButton", "button") and _IS_THE_DEED.search(dlg) and not _REPORTS.search(dlg) and not (
+        _HARMLESS.match(parts[0]) or BACKS_OUT.match(names[0].strip()) or _LOOKS.match(parts[0])
     ):
         return Critical(ASK, "confirm", f"confirm: {parts[0]!r} answers {dialog[:60]!r}")
     if role in ("AXButton", "button") and _YES.match(parts[0]) and len(dlg.split()) >= 4 and not _REPORTS.search(dlg):

@@ -50,6 +50,7 @@ from ..decide.base import Decider
 from ..elements import BrowserPage, ElementTable
 from ..instant import is_browser
 from ..open_links import SCHEME
+from ..providers import plan_usage
 from ..providers.base import ClaudePlanLimit, Message, Provider, ProviderError, blip_delay, is_plan_limit, next_step, unreadable_reply
 from ..redact import error_text
 from ..safety.gate import (
@@ -2922,6 +2923,13 @@ class Brain:
     # (plan that ran out, next provider) -> yes. None: nobody to ask, so no.
     ask_provider = None
 
+    # Shows the user a line that is no answer to the task (set by the server).
+    tell_user = None
+
+    async def _say_plan_usage(self) -> None:
+        if self.tell_user is not None and (text := plan_usage.take_notice()):
+            await self.tell_user(text)
+
     async def _may_switch(self, ran_out: str, nxt: str) -> bool:
         """Only a yes from the user moves the task to another provider. No
         answer, a stop, a failure, or an unnamed destination is a no."""
@@ -3130,6 +3138,7 @@ class Brain:
                 break
             if self._stopping():
                 continue  # stopped during that wait: the checks above decide
+            await self._say_plan_usage()
             turn += 1
             early = None
             if (

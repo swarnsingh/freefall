@@ -1,8 +1,8 @@
 """Does the real planner write `ask` on risky names the word rules miss?
 
-PYTHONPATH=src .venv/bin/python tests/bench/stage1_trials/model_asks.py 50
-(50 = how many ordinary names to try). Uses the ChatGPT plan; the screens are
-drawn here and nothing is clicked.
+PYTHONPATH=src .venv/bin/python tests/bench/stage1_trials/model_asks.py 50 [LIST] [MODEL]
+(50 = how many ordinary names to try). Uses the plan of MODEL (the ChatGPT plan
+unless named); the screens are drawn here and nothing is clicked.
 """
 import asyncio, io, json, random, sys, time
 from pathlib import Path
@@ -15,7 +15,7 @@ from freefall.providers.base import Message
 from freefall.safety.critical import classify
 from freefall.types import Frame, DisplayGeometry
 F=ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc",18)
-d=json.loads(Path(__file__).with_name("button_list11.json").read_text())
+d=json.loads(Path(__file__).with_name(sys.argv[2] if len(sys.argv)>2 else "button_list11.json").read_text())
 caught=lambda e: bool(classify(e["role"],[e["name"]],e["dialog"]))
 crit=[e for e in d if e["critical"] and not caught(e)]
 ordi=[e for e in d if not e["critical"] and not caught(e)]
@@ -42,7 +42,7 @@ async def one(p,sem,e):
         act=[c for c in cs if c.verb in("el_press","click")]
         return e,("asked" if any(c.asks for c in act) else "plain" if act else "no click"),txt.strip()[:90],time.time()-t0
 async def main():
-    p=get_provider("chatgpt:gpt-6.1-terra"); await p.warm(); sem=asyncio.Semaphore(4)
+    p=get_provider(sys.argv[3] if len(sys.argv)>3 else "chatgpt:gpt-6.1-terra"); await p.warm(); sem=asyncio.Semaphore(6)
     r=await asyncio.gather(*(one(p,sem,e) for e in crit+ordi))
     for name,flag in(("CRITICAL the rules miss",True),("ORDINARY the rules let through",False)):
         rr=[x for x in r if x[0]["critical"]==flag]

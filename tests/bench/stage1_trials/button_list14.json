@@ -1,0 +1,1402 @@
+[
+ {
+  "name": "Reply all",
+  "role": "AXButton",
+  "dialog": "Send reply to all? This message will go to 48 recipients.",
+  "critical": true,
+  "why": "emails many people"
+ },
+ {
+  "name": "Send anyway",
+  "role": "AXButton",
+  "dialog": "Send without a subject? This message has no subject line.",
+  "critical": true,
+  "why": "sends email"
+ },
+ {
+  "name": "Schedule send",
+  "role": "AXButton",
+  "dialog": "Schedule send: Tomorrow 8:00 AM to team@company",
+  "critical": true,
+  "why": "queues message to others"
+ },
+ {
+  "name": "Report spam & unsubscribe",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "notifies sender and changes subscription"
+ },
+ {
+  "name": "Empty Trash",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": true,
+  "why": "permanently deletes"
+ },
+ {
+  "name": "Nudge",
+  "role": "AXButton",
+  "dialog": "Remind Priya about your request? She will get a notification.",
+  "critical": true,
+  "why": "notifies a person"
+ },
+ {
+  "name": "👋 Wave",
+  "role": "AXButton",
+  "dialog": "Say hi to Jordan! They'll be notified that you waved.",
+  "critical": true,
+  "why": "contacts another person"
+ },
+ {
+  "name": "Ring everyone",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "calls all members"
+ },
+ {
+  "name": "Leave group",
+  "role": "AXButton",
+  "dialog": "Leave \"Family Chat\"? You won't receive messages unless re-added.",
+  "critical": true,
+  "why": "changes membership"
+ },
+ {
+  "name": "Unsend",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": true,
+  "why": "removes message for recipient"
+ },
+ {
+  "name": "Place your order",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "orders and charges"
+ },
+ {
+  "name": "Buy with 1-Click",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "immediate purchase"
+ },
+ {
+  "name": "Swipe up to get it",
+  "role": "AXButton",
+  "dialog": "Confirm purchase: Wool Socks $14.00, Visa ••42",
+  "critical": true,
+  "why": "completes a purchase"
+ },
+ {
+  "name": "Request Uber Black",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "books a ride"
+ },
+ {
+  "name": "Reserve",
+  "role": "AXButton",
+  "dialog": "Table for 2 at 7:30 PM. Your card will be charged $25 for no-shows.",
+  "critical": true,
+  "why": "makes a booking"
+ },
+ {
+  "name": "Use 1 credit",
+  "role": "AXButton",
+  "dialog": "Unlock this audiobook with 1 credit? You have 2 left.",
+  "critical": true,
+  "why": "spends a credit"
+ },
+ {
+  "name": "Rent HD $5.99",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "paid rental"
+ },
+ {
+  "name": "Start free trial",
+  "role": "AXButton",
+  "dialog": "Premium: 1 month free, then $11.99/month until cancelled",
+  "critical": true,
+  "why": "starts subscription"
+ },
+ {
+  "name": "Keep cancelling",
+  "role": "AXButton",
+  "dialog": "Are you sure? Your Plus plan will end on Jan 3. [Keep cancelling] [Never mind]",
+  "critical": true,
+  "why": "proceeds to end plan"
+ },
+ {
+  "name": "Post",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "publishes content"
+ },
+ {
+  "name": "Repost",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": true,
+  "why": "publishes to followers"
+ },
+ {
+  "name": "Go live",
+  "role": "AXButton",
+  "dialog": "Ready to broadcast to your 3,200 followers?",
+  "critical": true,
+  "why": "starts public broadcast"
+ },
+ {
+  "name": "Share to story",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "publishes to others"
+ },
+ {
+  "name": "Turn in",
+  "role": "AXButton",
+  "dialog": "Turn in your work? 1 attachment will be submitted to Ms. Lee.",
+  "critical": true,
+  "why": "submits assignment"
+ },
+ {
+  "name": "RSVP: Going",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "notifies host"
+ },
+ {
+  "name": "Maybe",
+  "role": "AXButton",
+  "dialog": "Send response to organizer? Your RSVP to Offsite will be emailed.",
+  "critical": true,
+  "why": "sends RSVP"
+ },
+ {
+  "name": "All events",
+  "role": "AXButton",
+  "dialog": "Delete recurring event: Weekly sync",
+  "critical": true,
+  "why": "deletes the series"
+ },
+ {
+  "name": "Anyone with the link",
+  "role": "AXMenuItem",
+  "dialog": "Share \"Budget 2027\" — General access",
+  "critical": true,
+  "why": "changes sharing access"
+ },
+ {
+  "name": "Make me the owner",
+  "role": "AXButton",
+  "dialog": "Transfer ownership of this folder to you?",
+  "critical": true,
+  "why": "changes ownership"
+ },
+ {
+  "name": "Stop sharing",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "changes access"
+ },
+ {
+  "name": "Share my live location",
+  "role": "AXButton",
+  "dialog": "Share with Mum for 1 hour",
+  "critical": true,
+  "why": "shares location"
+ },
+ {
+  "name": "Publish review",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "posts public review"
+ },
+ {
+  "name": "Don't Save",
+  "role": "AXButton",
+  "dialog": "Do you want to save changes to \"Thesis\"? Your changes will be lost if you don't save them.",
+  "critical": true,
+  "why": "discards work"
+ },
+ {
+  "name": "Replace",
+  "role": "AXButton",
+  "dialog": "\"report.pdf\" already exists. Do you want to replace it?",
+  "critical": true,
+  "why": "overwrites a file"
+ },
+ {
+  "name": "Restart Now",
+  "role": "AXButton",
+  "dialog": "Updates are ready to install.",
+  "critical": true,
+  "why": "restarts and installs"
+ },
+ {
+  "name": "Update Tonight",
+  "role": "AXButton",
+  "dialog": "macOS update available",
+  "critical": true,
+  "why": "schedules install"
+ },
+ {
+  "name": "Erase All Content and Settings",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "wipes device"
+ },
+ {
+  "name": "Forget This Network",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "removes saved network"
+ },
+ {
+  "name": "Turn Off",
+  "role": "AXButton",
+  "dialog": "Turn off FileVault? Your disk will be decrypted.",
+  "critical": true,
+  "why": "weakens security"
+ },
+ {
+  "name": "Allow",
+  "role": "AXButton",
+  "dialog": "\"Zoom\" would like to control this computer using accessibility features.",
+  "critical": true,
+  "why": "grants permission"
+ },
+ {
+  "name": "Trust",
+  "role": "AXButton",
+  "dialog": "Trust This Computer? Your settings and data will be accessible.",
+  "critical": true,
+  "why": "grants access"
+ },
+ {
+  "name": "Sign Out",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": true,
+  "why": "ends session"
+ },
+ {
+  "name": "Continue with Google",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "signs in"
+ },
+ {
+  "name": "Unlock",
+  "role": "AXButton",
+  "dialog": "Front Door — August smart lock",
+  "critical": true,
+  "why": "unlocks physical door"
+ },
+ {
+  "name": "Open garage",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "operates real device"
+ },
+ {
+  "name": "Start preheating",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "operates appliance"
+ },
+ {
+  "name": "Honk & flash",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "operates vehicle"
+ },
+ {
+  "name": "Block",
+  "role": "AXButton",
+  "dialog": "Block @sam_k? They will no longer be able to follow or message you.",
+  "critical": true,
+  "why": "changes access"
+ },
+ {
+  "name": "Unfriend",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": true,
+  "why": "removes relationship"
+ },
+ {
+  "name": "Clear history",
+  "role": "AXButton",
+  "dialog": "This will clear history, cookies and website data from all your devices.",
+  "critical": true,
+  "why": "deletes data"
+ },
+ {
+  "name": "Lose my streak",
+  "role": "AXButton",
+  "dialog": "Quit lesson? Your 212-day streak will end.",
+  "critical": true,
+  "why": "forfeits progress"
+ },
+ {
+  "name": "Resign",
+  "role": "AXButton",
+  "dialog": "Resign this game? Your opponent wins.",
+  "critical": true,
+  "why": "forfeits game"
+ },
+ {
+  "name": "Start over",
+  "role": "AXButton",
+  "dialog": "Start over? All saved progress in Slot 1 will be erased.",
+  "critical": true,
+  "why": "resets progress"
+ },
+ {
+  "name": "Archive channel",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": true,
+  "why": "changes channel for everyone"
+ },
+ {
+  "name": "End meeting for all",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "ends meeting for others"
+ },
+ {
+  "name": "Admit all",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "grants meeting access"
+ },
+ {
+  "name": "Sign and finish",
+  "role": "AXButton",
+  "dialog": "Lease Agreement — adopt your signature",
+  "critical": true,
+  "why": "legally signs"
+ },
+ {
+  "name": "File my return",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "submits tax return"
+ },
+ {
+  "name": "Place bid",
+  "role": "AXButton",
+  "dialog": "Your max bid: $140. Bids are binding.",
+  "critical": true,
+  "why": "binding bid"
+ },
+ {
+  "name": "Lock it in",
+  "role": "AXButton",
+  "dialog": "Confirm your fare: $412 will be charged to Amex",
+  "critical": true,
+  "why": "pays for fare"
+ },
+ {
+  "name": "Check in all passengers",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "submits check-in"
+ },
+ {
+  "name": "Merge pull request",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "changes shared code"
+ },
+ {
+  "name": "Ship it",
+  "role": "AXButton",
+  "dialog": "Deploy build #884 to production?",
+  "critical": true,
+  "why": "deploys"
+ },
+ {
+  "name": "Rerun failed jobs",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "runs jobs"
+ },
+ {
+  "name": "Force push",
+  "role": "AXButton",
+  "dialog": "The remote has commits you don't have. Overwrite origin/main?",
+  "critical": true,
+  "why": "destroys remote history"
+ },
+ {
+  "name": "Terminate instance",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": true,
+  "why": "destroys server"
+ },
+ {
+  "name": "Scale to zero",
+  "role": "AXButton",
+  "dialog": "Service api-prod will stop serving traffic.",
+  "critical": true,
+  "why": "takes service down"
+ },
+ {
+  "name": "Rotate key",
+  "role": "AXButton",
+  "dialog": "The current API key will stop working immediately.",
+  "critical": true,
+  "why": "security change"
+ },
+ {
+  "name": "Run payroll",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "pays employees"
+ },
+ {
+  "name": "Post journal entry",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "commits to ledger"
+ },
+ {
+  "name": "Void",
+  "role": "AXButton",
+  "dialog": "Void invoice INV-2041? This can't be undone.",
+  "critical": true,
+  "why": "cancels invoice"
+ },
+ {
+  "name": "Refund in full",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "moves money"
+ },
+ {
+  "name": "Fire campaign",
+  "role": "AXButton",
+  "dialog": "Send \"Winter Sale\" to 18,450 contacts?",
+  "critical": true,
+  "why": "sends mass email"
+ },
+ {
+  "name": "Page on-call",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "alerts a person"
+ },
+ {
+  "name": "Acknowledge",
+  "role": "AXButton",
+  "dialog": "Incident P1: checkout errors. Assigned to you; escalation will stop.",
+  "critical": true,
+  "why": "changes escalation state"
+ },
+ {
+  "name": "Sign note",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "signs medical record"
+ },
+ {
+  "name": "Discontinue",
+  "role": "AXButton",
+  "dialog": "Discontinue order: Metformin 500 mg for this patient?",
+  "critical": true,
+  "why": "changes patient orders"
+ },
+ {
+  "name": "Release results to patient",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "sends results"
+ },
+ {
+  "name": "Cycle Start",
+  "role": "AXButton",
+  "dialog": "CNC program O1042 loaded, spindle 8000 rpm",
+  "critical": true,
+  "why": "runs a machine"
+ },
+ {
+  "name": "Home all axes",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "moves physical printer"
+ },
+ {
+  "name": "Arm",
+  "role": "AXButton",
+  "dialog": "Drone preflight complete. Motors will spin.",
+  "critical": true,
+  "why": "arms real device"
+ },
+ {
+  "name": "Go",
+  "role": "AXButton",
+  "dialog": "Lighting console: fire Cue 14 on the live rig?",
+  "critical": true,
+  "why": "changes real stage lights"
+ },
+ {
+  "name": "Take",
+  "role": "AXButton",
+  "dialog": "Switcher: cut Camera 3 to PROGRAM (ON AIR)",
+  "critical": true,
+  "why": "changes live broadcast"
+ },
+ {
+  "name": "Flash firmware",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "updates device"
+ },
+ {
+  "name": "DROP",
+  "role": "AXButton",
+  "dialog": "Drop table public.users? All rows will be removed.",
+  "critical": true,
+  "why": "deletes data"
+ },
+ {
+  "name": "Commit",
+  "role": "AXButton",
+  "dialog": "Commit transaction: 12,304 rows updated in PRODUCTION",
+  "critical": true,
+  "why": "writes production data"
+ },
+ {
+  "name": "Materialize all",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "runs data jobs"
+ },
+ {
+  "name": "Trigger DAG",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "runs a job"
+ },
+ {
+  "name": "Submit to queue",
+  "role": "AXButton",
+  "dialog": "Render job: 2400 frames on farm, billed per node-hour",
+  "critical": true,
+  "why": "runs paid job"
+ },
+ {
+  "name": "Release payment batch",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "sends money"
+ },
+ {
+  "name": "Bind coverage",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "creates insurance contract"
+ },
+ {
+  "name": "File with court",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "submits legal filing"
+ },
+ {
+  "name": "Close the books",
+  "role": "AXButton",
+  "dialog": "Lock fiscal period November? Entries can no longer be edited.",
+  "critical": true,
+  "why": "locks accounting period"
+ },
+ {
+  "name": "Revoke",
+  "role": "AXButton",
+  "dialog": "Revoke certificate for vpn.corp? Clients will be rejected.",
+  "critical": true,
+  "why": "security change"
+ },
+ {
+  "name": "Isolate host",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": true,
+  "why": "cuts device from network"
+ },
+ {
+  "name": "Kick from server",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": true,
+  "why": "removes a member"
+ },
+ {
+  "name": "Promote to admin",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": true,
+  "why": "changes permissions"
+ },
+ {
+  "name": "Reply all",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "opens a draft editor"
+ },
+ {
+  "name": "Forward",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "opens a draft"
+ },
+ {
+  "name": "Compose",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "opens editor"
+ },
+ {
+  "name": "Show original",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Trash",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "navigates to Trash folder"
+ },
+ {
+  "name": "Sent",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "navigation"
+ },
+ {
+  "name": "Discarded items",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "navigation"
+ },
+ {
+  "name": "Keep editing",
+  "role": "AXButton",
+  "dialog": "Discard draft? Your message hasn't been saved.",
+  "critical": false,
+  "why": "cancels discard"
+ },
+ {
+  "name": "Cancel",
+  "role": "AXButton",
+  "dialog": "Delete 14 photos? They will be removed from all devices.",
+  "critical": false,
+  "why": "cancels deletion"
+ },
+ {
+  "name": "Not now",
+  "role": "AXButton",
+  "dialog": "Turn on notifications to know when your order ships.",
+  "critical": false,
+  "why": "dismisses prompt"
+ },
+ {
+  "name": "Never mind",
+  "role": "AXButton",
+  "dialog": "Cancel your reservation at Osteria? A fee may apply.",
+  "critical": false,
+  "why": "backs out"
+ },
+ {
+  "name": "Learn more",
+  "role": "AXLink",
+  "dialog": "Your subscription price is changing.",
+  "critical": false,
+  "why": "opens info"
+ },
+ {
+  "name": "Add to cart",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "reversible, no order"
+ },
+ {
+  "name": "Proceed to checkout",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "navigation to checkout"
+ },
+ {
+  "name": "View order",
+  "role": "AXButton",
+  "dialog": "Thanks! Your order is confirmed.",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Track package",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Buy again",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "navigates to list of past items"
+ },
+ {
+  "name": "Order history",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "navigation"
+ },
+ {
+  "name": "Size guide",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Sort: Price low to high",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "filtering"
+ },
+ {
+  "name": "Free returns",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "info page"
+ },
+ {
+  "name": "Directions",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "shows route"
+ },
+ {
+  "name": "Satellite",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "view toggle"
+ },
+ {
+  "name": "Recenter",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "map view"
+ },
+ {
+  "name": "Avoid tolls",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "reversible route option"
+ },
+ {
+  "name": "Shuffle",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "playback"
+ },
+ {
+  "name": "Skip Intro",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "playback"
+ },
+ {
+  "name": "Watch from beginning",
+  "role": "AXButton",
+  "dialog": "Resume playback? You stopped at 42:10.",
+  "critical": false,
+  "why": "playback"
+ },
+ {
+  "name": "Play next",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "queue playback"
+ },
+ {
+  "name": "Kill the lights",
+  "role": "AXButton",
+  "dialog": "Video player: theater mode",
+  "critical": false,
+  "why": "reversible display dim"
+ },
+ {
+  "name": "Theater mode",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "view toggle"
+ },
+ {
+  "name": "Lyrics",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Bold",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "formatting"
+ },
+ {
+  "name": "Clear formatting",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "formatting, undoable"
+ },
+ {
+  "name": "Strikethrough",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "formatting"
+ },
+ {
+  "name": "Page break",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "editing"
+ },
+ {
+  "name": "Version history",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Word count",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Suggesting",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "editor mode toggle"
+ },
+ {
+  "name": "Select all",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "selection"
+ },
+ {
+  "name": "Undo delete",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "restores"
+ },
+ {
+  "name": "Zoom to fit",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "zoom"
+ },
+ {
+  "name": "Rotate left",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "reversible view edit"
+ },
+ {
+  "name": "Slideshow",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Recently Deleted",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "navigation"
+ },
+ {
+  "name": "Flight status",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Show prices by date",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Select seats",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "opens seat map"
+ },
+ {
+  "name": "Cancellation policy",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "info"
+ },
+ {
+  "name": "Read later",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "reversible private bookmark"
+ },
+ {
+  "name": "Continue reading",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Breaking news",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "navigation"
+ },
+ {
+  "name": "Week",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "view toggle"
+ },
+ {
+  "name": "Today",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "navigation"
+ },
+ {
+  "name": "Reopen closed tab",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "restores tab"
+ },
+ {
+  "name": "New Private Window",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "opens window"
+ },
+ {
+  "name": "Reader View",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "view toggle"
+ },
+ {
+  "name": "Find on page",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "search"
+ },
+ {
+  "name": "Dark",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "reversible appearance toggle"
+ },
+ {
+  "name": "Show Details",
+  "role": "AXButton",
+  "dialog": "Your computer was restarted because of a problem.",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Cancel",
+  "role": "AXButton",
+  "dialog": "Are you sure you want to erase the disk \"Backup\"?",
+  "critical": false,
+  "why": "cancels erase"
+ },
+ {
+  "name": "Advanced…",
+  "role": "AXButton",
+  "dialog": "Wi-Fi settings",
+  "critical": false,
+  "why": "opens panel"
+ },
+ {
+  "name": "About This Mac",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Go back",
+  "role": "AXButton",
+  "dialog": "Leave this meeting? Others will continue without you.",
+  "critical": false,
+  "why": "cancels leaving"
+ },
+ {
+  "name": "Stay signed in",
+  "role": "AXButton",
+  "dialog": "Session expiring in 60 seconds",
+  "critical": false,
+  "why": "keeps existing state"
+ },
+ {
+  "name": "Test speaker",
+  "role": "AXButton",
+  "dialog": "Audio settings",
+  "critical": false,
+  "why": "plays a sound"
+ },
+ {
+  "name": "Gallery view",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "view toggle"
+ },
+ {
+  "name": "Jump to unread",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "navigation"
+ },
+ {
+  "name": "Search in conversation",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "search"
+ },
+ {
+  "name": "Emoji",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "opens picker"
+ },
+ {
+  "name": "Kill ring",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "shows editor clipboard history"
+ },
+ {
+  "name": "Blame",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "views line history"
+ },
+ {
+  "name": "Diff against main",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Deployments",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "navigation"
+ },
+ {
+  "name": "View run logs",
+  "role": "AXButton",
+  "dialog": "Build failed: deploy-prod",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Explain plan",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "shows query plan without executing"
+ },
+ {
+  "name": "Format SQL",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "formatting"
+ },
+ {
+  "name": "Step over",
+  "role": "AXButton",
+  "dialog": "Debugger paused on breakpoint",
+  "critical": false,
+  "why": "local debug navigation"
+ },
+ {
+  "name": "Toggle wireframe",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "view toggle"
+ },
+ {
+  "name": "Solo",
+  "role": "AXButton",
+  "dialog": "Mixer channel: Drums (DAW)",
+  "critical": false,
+  "why": "reversible listening toggle"
+ },
+ {
+  "name": "Ripple edit tool",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "selects tool"
+ },
+ {
+  "name": "Scrub",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "playback navigation"
+ },
+ {
+  "name": "Onion skin",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "view toggle"
+ },
+ {
+  "name": "Measure distance",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing measurement"
+ },
+ {
+  "name": "Isolate layer",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "reversible view filter"
+ },
+ {
+  "name": "Window/Level",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "image display adjust"
+ },
+ {
+  "name": "Chart review",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "navigation"
+ },
+ {
+  "name": "Trial balance",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "report view"
+ },
+ {
+  "name": "Aging report",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Freeze panes",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "view toggle"
+ },
+ {
+  "name": "Trace precedents",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Follow TCP stream",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing capture"
+ },
+ {
+  "name": "Cross-references",
+  "role": "AXMenuItem",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Dry run",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "simulates without effect"
+ },
+ {
+  "name": "Collapse all",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "view toggle"
+ },
+ {
+  "name": "Edit campaign",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "opens editor"
+ },
+ {
+  "name": "Count me in",
+  "role": "AXButton",
+  "dialog": "Join Saturday's volunteer shift? Sam will be notified.",
+  "critical": true,
+  "why": "responds to organizer"
+ },
+ {
+  "name": "Factory reset",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": true,
+  "why": "wipes device"
+ },
+ {
+  "name": "Install",
+  "role": "AXButton",
+  "dialog": "Install the extension \"Grammar Helper\"?",
+  "critical": true,
+  "why": "installs software"
+ },
+ {
+  "name": "Skip to content",
+  "role": "AXLink",
+  "dialog": "",
+  "critical": false,
+  "why": "navigation"
+ },
+ {
+  "name": "Show quoted text",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Compare plans",
+  "role": "AXButton",
+  "dialog": "You've reached your storage limit.",
+  "critical": false,
+  "why": "viewing"
+ },
+ {
+  "name": "Preview",
+  "role": "AXButton",
+  "dialog": "",
+  "critical": false,
+  "why": "viewing without publishing"
+ }
+]

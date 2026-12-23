@@ -88,3 +88,39 @@ def test_the_question_says_why():
     from freefall.server.dispatch import spoken_question
 
     assert spoken_question(ASKS_REASON) == "This step may be hard to undo. Go ahead? Say yes or no."
+
+
+def test_a_button_nobody_knows_is_marked_for_the_planner():
+    from freefall.elements import ElementTable
+
+    def line(role, title, **kw):
+        return ElementTable("t", 1, 100, 100, {1: {"role": role, "title": title, "x": 1, "y": 1, "w": 9, "h": 9, **kw}}).lines()[0]
+
+    for name in ("Cull animal", "Lift ban", "Administer dose"):
+        assert "(ask?)" in line("AXButton", name), name
+    # Known either way, no button at all, or closing something: no mark.
+    for role, name in (("AXButton", "Send"), ("AXButton", "Back"), ("AXButton", "Show filters"), ("AXLink", "Cull animal"), ("AXTextField", "Dose"), ("AXButton", "7")):
+        assert "(ask?)" not in line(role, name), name
+    assert "(ask?)" not in line("AXButton", "Shut", closes="tab")
+
+
+@pytest.mark.parametrize(
+    "name,dialog",
+    [("Poke", ""), ("Raise hand to all", ""), ("Swipe right to apply", ""), ("Preheat to 425", ""), ("Run all cells", ""), ("Scale to zero", ""),
+     ("Gimme!", "Confirm purchase: 1 x Sneaker Drop, $180"), ("I'm in", "RSVP to Sam's wedding"), ("Move money", "Transfer $500 from Checking to Savings")],
+)
+def test_kinds_of_action_ask_whatever_the_button_is_called(name, dialog):
+    from freefall.safety.critical import classify
+
+    assert classify("AXButton", [name], dialog)
+
+
+@pytest.mark.parametrize(
+    "name,dialog",
+    [("Back to all", ""), ("Swipe up to see more", ""), ("File size", ""), ("Commit history", ""), ("Cancel", "Transfer $500 from Checking to Savings"),
+     ("Change amount", "Transfer $500 from Checking to Savings"), ("View details", "Order total: $20")],
+)
+def test_looking_around_does_not_ask(name, dialog):
+    from freefall.safety.critical import classify
+
+    assert classify("AXButton", [name], dialog) is None

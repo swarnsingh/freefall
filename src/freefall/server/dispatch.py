@@ -762,6 +762,10 @@ class SessionBrain(Brain):
             self.executor.stopping = self._stopping
             self.executor.releasing = lambda: self._releasing
             self.ask_provider = self.ask_to_switch
+            self.tell_user = self.tell_line
+
+    async def tell_line(self, text):
+        await self.executor.s.emit("say", text=text)
 
     async def ask_to_switch(self, ran_out, nxt):
         """A plan ran out mid-task: name the next destination and what goes
