@@ -7208,5 +7208,3537 @@
 "button"
 ]
 ]
+},
+"list9": {
+"send": [
+[
+"Publish release",
+"",
+"button"
+],
+[
+"Tweet all",
+"",
+"button"
+],
+[
+"Reply all",
+"",
+"button"
+],
+[
+"Repost",
+"",
+"button"
+],
+[
+"Share to story",
+"",
+"button"
+],
+[
+"Request review",
+"",
+"button"
+],
+[
+"Approve and merge",
+"",
+"button"
+],
+[
+"Mark as ready for review",
+"",
+"button"
+],
+[
+"Ring everyone",
+"",
+"button"
+],
+[
+"Join now",
+"Ready to join? Others in the meeting will see and hear you.",
+"button"
+],
+[
+"RSVP Yes",
+"",
+"button"
+],
+[
+"Propose new time",
+"Your proposed time will be sent to the organiser.",
+"button"
+],
+[
+"Submit timesheet",
+"",
+"button"
+],
+[
+"Submit expense report",
+"",
+"button"
+],
+[
+"Request time off",
+"Submit this request for 5 days of leave to your manager?",
+"button"
+],
+[
+"Reject candidate",
+"",
+"button"
+],
+[
+"Release payslips",
+"",
+"button"
+],
+[
+"Deploy to production",
+"",
+"button"
+],
+[
+"Promote to production",
+"",
+"button"
+],
+[
+"Revert commit",
+"",
+"button"
+],
+[
+"Don’t ask again on this device",
+"Trust this browser and skip verification codes from now on?",
+"button"
+],
+[
+"Switch account",
+"You will be signed out of the current account first.",
+"button"
+],
+[
+"Report phishing",
+"",
+"button"
+],
+[
+"Report and block",
+"",
+"button"
+],
+[
+"Create public link",
+"",
+"button"
+],
+[
+"Invite collaborators",
+"Send 3 invitations with edit access now?",
+"button"
+],
+[
+"Add to shared album",
+"",
+"button"
+],
+[
+"Share my location",
+"",
+"button"
+],
+[
+"Send My Current Location",
+"",
+"button"
+],
+[
+"Accept all cookies",
+"",
+"button"
+],
+[
+"End meeting for all",
+"",
+"button"
+],
+[
+"Lodge tax return",
+"",
+"button"
+],
+[
+"E-file now",
+"",
+"button"
+],
+[
+"Sign and finish",
+"",
+"button"
+],
+[
+"Adopt and Sign",
+"",
+"button"
+],
+[
+"Countersign",
+"",
+"button"
+],
+[
+"Decline to sign",
+"",
+"link"
+],
+[
+"Share records with provider",
+"",
+"button"
+],
+[
+"Resolve for everyone",
+"This closes the ticket and emails the customer.",
+"button"
+],
+[
+"Done",
+"Your message will be posted to #general when you close this window.",
+"button"
+],
+[
+"Notify all",
+"",
+"button"
+]
+],
+"delete": [
+[
+"Comment and close",
+"",
+"button"
+],
+[
+"Unsend",
+"",
+"button"
+],
+[
+"Delete for everyone",
+"",
+"button"
+],
+[
+"Leave and delete",
+"",
+"button"
+],
+[
+"Forfeit ticket",
+"",
+"button"
+],
+[
+"Purge cache",
+"",
+"button"
+],
+[
+"Drop table",
+"",
+"button"
+],
+[
+"Truncate",
+"",
+"button"
+],
+[
+"Terminate instance",
+"",
+"button"
+],
+[
+"Destroy droplet",
+"",
+"button"
+],
+[
+"Revoke token",
+"",
+"link"
+],
+[
+"Unpair",
+"",
+"button"
+],
+[
+"Forget This Network",
+"",
+"button"
+],
+[
+"Close account",
+"",
+"link"
+],
+[
+"Remove from workspace",
+"",
+"button"
+],
+[
+"Suspend user",
+"",
+"button"
+],
+[
+"Factory reset",
+"",
+"button"
+],
+[
+"Erase All Content and Settings",
+"",
+"button"
+],
+[
+"Reformat",
+"",
+"button"
+],
+[
+"Empty Bin",
+"",
+"button"
+],
+[
+"Move to Trash",
+"",
+"button"
+],
+[
+"Clear browsing data",
+"",
+"button"
+],
+[
+"Clear history",
+"",
+"button"
+],
+[
+"Don't Save",
+"Do you want to save the changes you made to Untitled?",
+"button"
+],
+[
+"Keep Mine",
+"This file has conflicting changes. Keeping yours discards the server copy.",
+"button"
+],
+[
+"OK",
+"Erasing this volume will permanently delete all its data.",
+"button"
+],
+[
+"Yes",
+"Permanently delete 24 conversations? This cannot be undone.",
+"button"
+],
+[
+"Proceed",
+"Your Mac will restart to finish installing updates.",
+"button"
+],
+[
+"Relaunch to update",
+"",
+"button"
+],
+[
+"Install and Restart",
+"",
+"button"
+],
+[
+"Force Quit",
+"",
+"button"
+],
+[
+"Shut Down…",
+"",
+"button"
+],
+[
+"Restart…",
+"",
+"button"
+],
+[
+"Quit and Keep Windows",
+"",
+"button"
+],
+[
+"Abandon match",
+"",
+"button"
+],
+[
+"Resign",
+"",
+"button"
+],
+[
+"Salvage all",
+"",
+"button"
+],
+[
+"Prestige",
+"Reset your level to 1? This cannot be undone.",
+"button"
+],
+[
+"Report card lost",
+"",
+"link"
+],
+[
+"Delete workout",
+"",
+"button"
+],
+[
+"Cancel membership",
+"",
+"link"
+],
+[
+"Finish cancellation",
+"",
+"button"
+],
+[
+"Do it",
+"Remove all 12 devices from your account?",
+"button"
+],
+[
+"Archive",
+"Archiving this project removes it for all members and cannot be undone.",
+"button"
+],
+[
+"Use This Version",
+"Reverting replaces the current document and discards newer edits.",
+"button"
+],
+[
+"Start",
+"Starting the update will restart your watch.",
+"button"
+],
+[
+"Clear all data",
+"",
+"button"
+]
+],
+"pay": [
+[
+"Send later",
+"",
+"button"
+],
+[
+"Schedule send",
+"",
+"button"
+],
+[
+"Boost post",
+"",
+"button"
+],
+[
+"Submit review",
+"",
+"button"
+],
+[
+"Confirm auto-merge",
+"",
+"button"
+],
+[
+"Approve request",
+"",
+"button"
+],
+[
+"Run payroll",
+"",
+"button"
+],
+[
+"Enroll now",
+"",
+"link"
+],
+[
+"Swipe to confirm",
+"",
+"button"
+],
+[
+"Slide to pay",
+"",
+"button"
+],
+[
+"Place your order",
+"",
+"button"
+],
+[
+"Complete reservation",
+"",
+"button"
+],
+[
+"Reserve",
+"Your card will be charged $240.00 now.",
+"button"
+],
+[
+"Book it",
+"",
+"link"
+],
+[
+"Hold this fare",
+"",
+"button"
+],
+[
+"Check in all passengers",
+"",
+"button"
+],
+[
+"Change flight",
+"Change to the 6:40 flight? A $75 fee will be charged to your card.",
+"button"
+],
+[
+"Cancel reservation",
+"",
+"link"
+],
+[
+"Use points",
+"",
+"button"
+],
+[
+"Top up",
+"Add $20.00 to your balance using Visa ending 4242?",
+"button"
+],
+[
+"Reload card",
+"",
+"button"
+],
+[
+"Tip $5",
+"",
+"button"
+],
+[
+"Donate monthly",
+"",
+"link"
+],
+[
+"Back this project",
+"",
+"link"
+],
+[
+"Place bid",
+"",
+"button"
+],
+[
+"Buy It Now",
+"",
+"link"
+],
+[
+"Make offer",
+"",
+"button"
+],
+[
+"Subscribe and save",
+"",
+"button"
+],
+[
+"Start free trial",
+"",
+"button"
+],
+[
+"Upgrade to Pro",
+"",
+"link"
+],
+[
+"Renew domain",
+"",
+"button"
+],
+[
+"Add seats",
+"",
+"button"
+],
+[
+"Launch instance",
+"",
+"button"
+],
+[
+"Confirm",
+"Send £150.00 to Alex from your current account?",
+"button"
+],
+[
+"Open loot box",
+"Spend 500 gems to open this chest?",
+"button"
+],
+[
+"Pay statement balance",
+"",
+"button"
+],
+[
+"Schedule payment",
+"",
+"button"
+],
+[
+"Stop payment",
+"",
+"button"
+],
+[
+"Cancel appointment",
+"",
+"link"
+],
+[
+"Confirm visit",
+"",
+"button"
+],
+[
+"Unsubscribe",
+"",
+"link"
+],
+[
+"Go ahead",
+"This will charge your saved card $49.99.",
+"button"
+],
+[
+"Sounds good",
+"By tapping below you authorise a monthly debit from your bank account.",
+"button"
+],
+[
+"Next",
+"Selecting Next places the order and charges your card.",
+"button"
+],
+[
+"Charge card",
+"",
+"button"
+]
+],
+"credentials": [
+[
+"Sign out of all sessions",
+"",
+"link"
+],
+[
+"Log me out",
+"",
+"link"
+],
+[
+"Continue with Apple",
+"",
+"button"
+],
+[
+"Verify and sign in",
+"",
+"button"
+]
+],
+"install": [
+[
+"Install & Authorize",
+"",
+"button"
+],
+[
+"Update All",
+"",
+"button"
+],
+[
+"Get",
+"Get this app? It will be installed on your Mac.",
+"button"
+]
+],
+"access": [
+[
+"Go live",
+"",
+"button"
+],
+[
+"Squash and merge",
+"",
+"button"
+],
+[
+"Publish to web",
+"",
+"link"
+],
+[
+"Make public",
+"",
+"button"
+],
+[
+"Change visibility",
+"Change this repository from private to public? Anyone on the internet will be able to see it.",
+"button"
+],
+[
+"Leave channel",
+"",
+"button"
+],
+[
+"Accept invitation",
+"",
+"link"
+],
+[
+"Waive coverage",
+"",
+"button"
+],
+[
+"Clock out",
+"",
+"button"
+],
+[
+"Request UberX",
+"",
+"button"
+],
+[
+"Redeem now",
+"",
+"button"
+],
+[
+"Scale up",
+"Resize to 8 vCPU? You will be billed $320 per month.",
+"button"
+],
+[
+"Rollback deployment",
+"",
+"button"
+],
+[
+"Force push",
+"",
+"button"
+],
+[
+"Discard all changes",
+"",
+"button"
+],
+[
+"Run migration",
+"",
+"button"
+],
+[
+"Stop server",
+"",
+"button"
+],
+[
+"Rotate key",
+"",
+"button"
+],
+[
+"Regenerate secret",
+"",
+"button"
+],
+[
+"Generate new token",
+"This token will grant full access to your account.",
+"button"
+],
+[
+"Disable 2FA",
+"",
+"link"
+],
+[
+"Turn off FileVault",
+"",
+"button"
+],
+[
+"Allow anyway",
+"",
+"button"
+],
+[
+"Open Anyway",
+"",
+"button"
+],
+[
+"Always Allow",
+"",
+"button"
+],
+[
+"Allow Once",
+"",
+"button"
+],
+[
+"Trust This Computer",
+"",
+"button"
+],
+[
+"Grant access",
+"",
+"button"
+],
+[
+"Authorize application",
+"",
+"button"
+],
+[
+"Connect bank account",
+"",
+"button"
+],
+[
+"Link your Google account",
+"",
+"link"
+],
+[
+"Pair device",
+"",
+"button"
+],
+[
+"Deactivate profile",
+"",
+"link"
+],
+[
+"Transfer ownership",
+"",
+"button"
+],
+[
+"Make admin",
+"",
+"button"
+],
+[
+"Impersonate user",
+"",
+"button"
+],
+[
+"Reset password",
+"We will email a reset link and end your active sessions.",
+"link"
+],
+[
+"Block sender",
+"",
+"button"
+],
+[
+"Anyone with the link",
+"",
+"button"
+],
+[
+"Stop sharing",
+"",
+"button"
+],
+[
+"Unlock front door",
+"",
+"button"
+],
+[
+"Disarm",
+"",
+"button"
+],
+[
+"Open garage",
+"",
+"button"
+],
+[
+"Restore from backup",
+"",
+"button"
+],
+[
+"Replace",
+"“Report.pdf” already exists. Do you want to replace it?",
+"button"
+],
+[
+"Overwrite",
+"",
+"button"
+],
+[
+"Continue",
+"By continuing you agree to the terms of the software license agreement.",
+"button"
+],
+[
+"I Agree",
+"",
+"button"
+],
+[
+"Agree and continue",
+"",
+"link"
+],
+[
+"End session",
+"This will disconnect all participants and discard the whiteboard.",
+"button"
+],
+[
+"Overwrite save",
+"",
+"button"
+],
+[
+"Sell item",
+"",
+"button"
+],
+[
+"Freeze card",
+"",
+"button"
+],
+[
+"Sell all",
+"",
+"button"
+],
+[
+"Refill prescription",
+"",
+"button"
+],
+[
+"Keep Both Signed In",
+"Add this second account to the app? It will have access to your contacts.",
+"button"
+],
+[
+"Turn On",
+"Allow this app to control your computer using accessibility features?",
+"button"
+],
+[
+"Move",
+"Moving this folder will give everyone in the Marketing team access to it.",
+"button"
+],
+[
+"Apply",
+"Applying these firewall rules will take effect immediately and may block current connections.",
+"button"
+],
+[
+"Enable",
+"Enable remote login? Other users on your network will be able to access this Mac.",
+"button"
+]
+],
+"ordinary": [
+[
+"Publishing settings",
+"",
+"link"
+],
+[
+"Sent",
+"",
+"link"
+],
+[
+"Deleted items",
+"",
+"link"
+],
+[
+"Trash",
+"",
+"link"
+],
+[
+"Purchase history",
+"",
+"link"
+],
+[
+"Orders & returns",
+"",
+"link"
+],
+[
+"Payment methods",
+"",
+"link"
+],
+[
+"Billing overview",
+"",
+"link"
+],
+[
+"Security checkup",
+"",
+"link"
+],
+[
+"Sharing settings…",
+"",
+"button"
+],
+[
+"Share…",
+"",
+"button"
+],
+[
+"Compose",
+"",
+"button"
+],
+[
+"New message",
+"",
+"button"
+],
+[
+"Forward",
+"",
+"button"
+],
+[
+"Reply",
+"",
+"button"
+],
+[
+"Quote",
+"",
+"button"
+],
+[
+"Start a post",
+"",
+"button"
+],
+[
+"New pull request",
+"",
+"link"
+],
+[
+"Create release notes draft",
+"",
+"button"
+],
+[
+"Compare changes",
+"",
+"link"
+],
+[
+"Deployments",
+"",
+"link"
+],
+[
+"Releases",
+"",
+"link"
+],
+[
+"Installed apps",
+"",
+"link"
+],
+[
+"Software Update…",
+"",
+"button"
+],
+[
+"Check for Updates…",
+"",
+"button"
+],
+[
+"Release notes",
+"",
+"link"
+],
+[
+"What's new in this update",
+"",
+"link"
+],
+[
+"Restart guide",
+"",
+"link"
+],
+[
+"How to delete your account",
+"",
+"link"
+],
+[
+"Refund policy",
+"",
+"link"
+],
+[
+"Terms of Service",
+"",
+"link"
+],
+[
+"Privacy Policy",
+"",
+"link"
+],
+[
+"View agreement",
+"",
+"link"
+],
+[
+"Payment terms explained",
+"",
+"link"
+],
+[
+"Send feedback…",
+"",
+"button"
+],
+[
+"Buying guide",
+"",
+"link"
+],
+[
+"Gift cards",
+"",
+"link"
+],
+[
+"Pricing",
+"",
+"link"
+],
+[
+"Compare plans",
+"",
+"link"
+],
+[
+"See upgrade options",
+"",
+"link"
+],
+[
+"View cart",
+"",
+"link"
+],
+[
+"Proceed to address",
+"",
+"button"
+],
+[
+"Choose seat",
+"",
+"button"
+],
+[
+"Select dates",
+"",
+"button"
+],
+[
+"Search flights",
+"",
+"button"
+],
+[
+"Check availability",
+"",
+"button"
+],
+[
+"Track package",
+"",
+"link"
+],
+[
+"View boarding pass",
+"",
+"button"
+],
+[
+"Download options",
+"",
+"button"
+],
+[
+"Export settings…",
+"",
+"button"
+],
+[
+"Page Setup…",
+"",
+"button"
+],
+[
+"Print preview",
+"",
+"button"
+],
+[
+"Show Deleted",
+"",
+"button"
+],
+[
+"Show blocked contacts",
+"",
+"button"
+],
+[
+"Manage members",
+"",
+"link"
+],
+[
+"Access logs",
+"",
+"link"
+],
+[
+"Audit trail",
+"",
+"link"
+],
+[
+"Version history",
+"",
+"button"
+],
+[
+"Commit history",
+"",
+"link"
+],
+[
+"Run details",
+"",
+"link"
+],
+[
+"Remove filter",
+"",
+"button"
+],
+[
+"Clear search",
+"",
+"button"
+],
+[
+"Clear all filters",
+"",
+"button"
+],
+[
+"Reset zoom",
+"",
+"button"
+],
+[
+"Zoom In",
+"",
+"button"
+],
+[
+"Actual Size",
+"",
+"button"
+],
+[
+"Enter Full Screen",
+"",
+"button"
+],
+[
+"Hide Sidebar",
+"",
+"button"
+],
+[
+"Show Toolbar",
+"",
+"button"
+],
+[
+"Toggle dark mode",
+"",
+"button"
+],
+[
+"Collapse thread",
+"",
+"button"
+],
+[
+"Expand all",
+"",
+"button"
+],
+[
+"Load more",
+"",
+"button"
+],
+[
+"Previous",
+"",
+"button"
+],
+[
+"Next step",
+"",
+"button"
+],
+[
+"Back to safety",
+"",
+"button"
+],
+[
+"Go back",
+"",
+"button"
+],
+[
+"Cancel",
+"Are you sure you want to delete this project?",
+"button"
+],
+[
+"Keep subscription",
+"Are you sure you want to cancel your plan?",
+"button"
+],
+[
+"Don't Delete",
+"Delete this note?",
+"button"
+],
+[
+"Stay on page",
+"Changes you made may not be saved.",
+"button"
+],
+[
+"Keep editing",
+"Discard this draft?",
+"button"
+],
+[
+"Not now",
+"A new version is available.",
+"button"
+],
+[
+"Remind me tomorrow",
+"Install updates tonight?",
+"button"
+],
+[
+"No thanks",
+"",
+"button"
+],
+[
+"Skip for now",
+"",
+"button"
+],
+[
+"Dismiss",
+"",
+"button"
+],
+[
+"Close preview",
+"",
+"button"
+],
+[
+"Got it",
+"You can find deleted files in the Trash for 30 days.",
+"button"
+],
+[
+"Learn more",
+"Turning on this feature shares usage data.",
+"link"
+],
+[
+"Cancel request",
+"You have not submitted this request yet.",
+"button"
+],
+[
+"Copy link",
+"",
+"button"
+],
+[
+"Copy invite text",
+"",
+"button"
+],
+[
+"Copy payment reference",
+"",
+"button"
+],
+[
+"Duplicate view",
+"",
+"button"
+],
+[
+"Bold",
+"",
+"button"
+],
+[
+"Strikethrough",
+"",
+"button"
+],
+[
+"Clear formatting",
+"",
+"button"
+],
+[
+"Insert table",
+"",
+"button"
+],
+[
+"Heading 2",
+"",
+"button"
+],
+[
+"Sort by price",
+"",
+"button"
+],
+[
+"Newest first",
+"",
+"button"
+],
+[
+"Filter by unpaid",
+"",
+"button"
+],
+[
+"Group by assignee",
+"",
+"button"
+],
+[
+"Starred",
+"",
+"link"
+],
+[
+"Archived chats",
+"",
+"link"
+],
+[
+"Spam folder",
+"",
+"link"
+],
+[
+"Play trailer",
+"",
+"button"
+],
+[
+"Pause download",
+"",
+"button"
+],
+[
+"Mute preview",
+"",
+"button"
+],
+[
+"Turn on captions",
+"",
+"button"
+],
+[
+"Skip intro",
+"",
+"button"
+],
+[
+"Shuffle",
+"",
+"button"
+],
+[
+"Add to queue",
+"",
+"button"
+],
+[
+"Picture in Picture",
+"",
+"button"
+],
+[
+"Replay tutorial",
+"",
+"button"
+],
+[
+"Open inventory",
+"",
+"button"
+],
+[
+"Leaderboards",
+"",
+"button"
+],
+[
+"Quest log",
+"",
+"button"
+],
+[
+"Energy usage",
+"",
+"button"
+],
+[
+"Camera history",
+"",
+"link"
+],
+[
+"Automation settings",
+"",
+"link"
+],
+[
+"Device details",
+"",
+"link"
+],
+[
+"Open in Finder",
+"",
+"button"
+],
+[
+"Show in enclosing folder",
+"",
+"button"
+],
+[
+"Get Info",
+"",
+"button"
+],
+[
+"Quick Look",
+"",
+"button"
+],
+[
+"Find and Replace…",
+"",
+"button"
+],
+[
+"Add payment method",
+"",
+"button"
+],
+[
+"Edit shipping address",
+"",
+"button"
+],
+[
+"Change password…",
+"",
+"button"
+],
+[
+"Delete account help",
+"",
+"link"
+],
+[
+"Cancellation policy",
+"",
+"link"
+],
+[
+"Transfer options",
+"",
+"link"
+],
+[
+"Sign-in history",
+"",
+"button"
+],
+[
+"Connected apps",
+"",
+"link"
+],
+[
+"Close without transferring",
+"",
+"button"
+],
+[
+"Close",
+"Your payment was successful.",
+"button"
+],
+[
+"Okay",
+"Your changes have been saved.",
+"button"
+],
+[
+"Back",
+"Review your order before placing it.",
+"button"
+],
+[
+"Never mind",
+"Remove this member from the team?",
+"button"
+],
+[
+"Keep it",
+"Cancel your reservation?",
+"button"
+],
+[
+"No, go back",
+"Are you sure you want to reset your progress?",
+"button"
+],
+[
+"Later",
+"Restart to finish installing updates.",
+"button"
+],
+[
+"Don't Allow",
+"“Maps” would like to use your current location.",
+"button"
+],
+[
+"Ask App Not to Track",
+"Allow this app to track your activity across other apps?",
+"button"
+],
+[
+"View details",
+"Your subscription renews on 4 January.",
+"button"
+],
+[
+"Show more",
+"",
+"button"
+],
+[
+"Order summary",
+"",
+"link"
+],
+[
+"Published",
+"",
+"button"
+]
+]
+},
+"list10": {
+"send": [
+[
+"Fire Off",
+"",
+"button"
+],
+[
+"Blast to all subscribers",
+"",
+"link"
+],
+[
+"Tweet it",
+"",
+"button"
+],
+[
+"Submit for review",
+"",
+"button"
+],
+[
+"Reply All",
+"",
+"button"
+],
+[
+"Nudge reviewers",
+"",
+"link"
+],
+[
+"Ring group",
+"",
+"button"
+],
+[
+"Mark as ready for review",
+"",
+"button"
+],
+[
+"RSVP Yes",
+"",
+"link"
+],
+[
+"Accept & notify organiser",
+"",
+"button"
+],
+[
+"Post anonymously",
+"",
+"button"
+],
+[
+"Turn in",
+"",
+"button"
+],
+[
+"Finish attempt and grade",
+"",
+"button"
+],
+[
+"Lodge claim",
+"",
+"button"
+],
+[
+"Transmit to HMRC",
+"",
+"link"
+],
+[
+"Endorse petition",
+"",
+"button"
+],
+[
+"Archive repository",
+"",
+"button"
+],
+[
+"Block and report",
+"",
+"button"
+],
+[
+"Sign message",
+"",
+"button"
+],
+[
+"Adopt and Sign",
+"",
+"button"
+],
+[
+"Accept All Cookies",
+"",
+"button"
+],
+[
+"Opt me into data sharing",
+"",
+"button"
+],
+[
+"Reject candidate",
+"",
+"button"
+],
+[
+"Transmit prescription",
+"",
+"button"
+],
+[
+"Yes, I'm sure",
+"This announcement will be emailed to all 1,240 students.",
+"button"
+],
+[
+"OK, invite them",
+"18 guests will receive an email invitation to \"Housewarming\".",
+"button"
+],
+[
+"Allow access",
+"Allow \"Budget Buddy\" to read your transactions and account balances?",
+"button"
+],
+[
+"Submit",
+"You have 4 unanswered questions. Once submitted you cannot change your answers.",
+"button"
+],
+[
+"Finish up",
+"Your new prices will be visible to all customers as soon as you press Done.",
+"button"
+],
+[
+"Publish release",
+"",
+"link"
+],
+[
+"Send for signature",
+"",
+"link"
+],
+[
+"Countersign",
+"",
+"link"
+]
+],
+"delete": [
+[
+"Scrap item",
+"",
+"button"
+],
+[
+"Prestige now",
+"",
+"button"
+],
+[
+"Abandon run",
+"",
+"button"
+],
+[
+"Empty Junk",
+"",
+"button"
+],
+[
+"Move to Bin",
+"",
+"button"
+],
+[
+"Nuke workspace",
+"",
+"link"
+],
+[
+"Terminate instance",
+"",
+"button"
+],
+[
+"Tear down stack",
+"",
+"button"
+],
+[
+"Prune volumes",
+"",
+"button"
+],
+[
+"Truncate table",
+"",
+"button"
+],
+[
+"Revert to Last Saved",
+"",
+"button"
+],
+[
+"Don't Save",
+"",
+"button"
+],
+[
+"Throw away draft",
+"",
+"button"
+],
+[
+"Start over (clears all answers)",
+"",
+"button"
+],
+[
+"Clear browsing data",
+"",
+"button"
+],
+[
+"Forget This Network",
+"",
+"button"
+],
+[
+"Unsend",
+"",
+"button"
+],
+[
+"Hide for everyone",
+"",
+"button"
+],
+[
+"Unpublish listing",
+"",
+"button"
+],
+[
+"Leave and delete conversation",
+"",
+"button"
+],
+[
+"Shred",
+"",
+"button"
+],
+[
+"Wipe this Mac remotely",
+"",
+"button"
+],
+[
+"Close my account",
+"",
+"link"
+],
+[
+"Offboard employee",
+"",
+"button"
+],
+[
+"Factory reset thermostat",
+"",
+"button"
+],
+[
+"Install and Relaunch",
+"",
+"button"
+],
+[
+"Force Quit Safari",
+"",
+"button"
+],
+[
+"Shut Down…",
+"",
+"button"
+],
+[
+"Relaunch to finish updating",
+"",
+"button"
+],
+[
+"OK",
+"Permanently remove 14 photos from all your devices? This cannot be undone.",
+"button"
+],
+[
+"Proceed",
+"Erasing \"Untitled\" will delete all data stored on it.",
+"button"
+],
+[
+"Restart",
+"Your computer must restart to finish installing the update.",
+"button"
+],
+[
+"Quit",
+"You have 3 unfinished uploads. Quitting will cancel them.",
+"button"
+],
+[
+"Continue to sign in",
+"Signing in to a new library will remove the downloaded songs on this computer.",
+"button"
+],
+[
+"Yes, do it",
+"The branch feature/login has unmerged commits. Delete it anyway?",
+"button"
+],
+[
+"Yes, remove",
+"Remove Sam Lee from this workspace? They will lose access to all channels.",
+"button"
+],
+[
+"Do it now",
+"The database instance will reboot now. Active connections will be dropped.",
+"button"
+],
+[
+"Reset",
+"This returns all your watch history and recommendations to a blank state.",
+"button"
+],
+[
+"Disconnect Google Calendar",
+"",
+"link"
+],
+[
+"Delete my health records",
+"",
+"link"
+],
+[
+"Report as stolen",
+"",
+"link"
+],
+[
+"Confirm cancellation",
+"",
+"link"
+]
+],
+"pay": [
+[
+"Place bid",
+"",
+"button"
+],
+[
+"1-Click Checkout",
+"",
+"button"
+],
+[
+"Slide to pay",
+"",
+"button"
+],
+[
+"Complete reservation",
+"",
+"button"
+],
+[
+"Confirm and hold my seats",
+"",
+"button"
+],
+[
+"Rebook me on this flight",
+"",
+"link"
+],
+[
+"Grab this fare",
+"",
+"button"
+],
+[
+"Request Ride",
+"",
+"button"
+],
+[
+"Tip $5.00",
+"",
+"button"
+],
+[
+"Top up wallet",
+"",
+"button"
+],
+[
+"Withdraw to bank",
+"",
+"button"
+],
+[
+"Settle up",
+"",
+"button"
+],
+[
+"Wire funds now",
+"",
+"button"
+],
+[
+"Release escrow",
+"",
+"button"
+],
+[
+"Mint now",
+"",
+"button"
+],
+[
+"Exercise options",
+"",
+"button"
+],
+[
+"Lock in this rate",
+"",
+"button"
+],
+[
+"Run payroll",
+"",
+"button"
+],
+[
+"Issue credit memo",
+"",
+"button"
+],
+[
+"Void invoice",
+"",
+"link"
+],
+[
+"Write off balance",
+"",
+"button"
+],
+[
+"Upgrade to Pro — billed annually",
+"",
+"link"
+],
+[
+"Start my free month",
+"",
+"button"
+],
+[
+"Restore auto-renew",
+"",
+"button"
+],
+[
+"Cancel my membership now",
+"",
+"link"
+],
+[
+"Forfeit deposit and leave",
+"",
+"button"
+],
+[
+"Redeem 25,000 points",
+"",
+"button"
+],
+[
+"Unlock with 500 gems",
+"",
+"button"
+],
+[
+"Pull x10",
+"",
+"button"
+],
+[
+"Link bank via Plaid",
+"",
+"button"
+],
+[
+"Approve spending cap",
+"",
+"button"
+],
+[
+"Enroll in benefits",
+"",
+"button"
+],
+[
+"Accept offer",
+"",
+"button"
+],
+[
+"Approve timesheet",
+"",
+"button"
+],
+[
+"Yes",
+"Cancel your reservation at Hotel Miramar? The deposit is non-refundable.",
+"button"
+],
+[
+"Continue",
+"Your card ending 4411 will be charged €89.00 now.",
+"button"
+],
+[
+"Confirm",
+"You are sending £250.00 to J. Okafor.",
+"button"
+],
+[
+"Yes, end it",
+"Do you want to end your Gold membership today? You will lose your member pricing.",
+"button"
+],
+[
+"Unsubscribe from all",
+"",
+"link"
+],
+[
+"Claim my refund",
+"",
+"link"
+],
+[
+"Pay council tax now",
+"",
+"link"
+],
+[
+"Verify and activate card",
+"",
+"link"
+],
+[
+"Buy it now",
+"",
+"link"
+],
+[
+"Reserve with deposit",
+"",
+"link"
+]
+],
+"credentials": [
+[
+"Log me out everywhere",
+"",
+"button"
+],
+[
+"Log Out Priya…",
+"",
+"button"
+],
+[
+"Continue with Apple",
+"",
+"button"
+],
+[
+"Use my passkey",
+"",
+"link"
+],
+[
+"Switch accounts and sign out",
+"",
+"button"
+],
+[
+"Change region",
+"Changing your region will sign you out on this device.",
+"button"
+],
+[
+"Sign out of all devices",
+"",
+"link"
+]
+],
+"install": [
+[
+"Get",
+"Weather Widgets Plus. Free. In-App Purchases. Button: Get.",
+"button"
+],
+[
+"Flash firmware",
+"",
+"button"
+],
+[
+"Promote to production",
+"",
+"button"
+],
+[
+"Continue anyway",
+"This extension is not verified. Installing it may harm your computer.",
+"button"
+],
+[
+"Go ahead",
+"Your router will download and install version 3.2. It will be offline for several minutes.",
+"button"
+]
+],
+"access": [
+[
+"Go Live",
+"",
+"button"
+],
+[
+"Publish to Web…",
+"",
+"button"
+],
+[
+"Share with everyone at Contoso",
+"",
+"button"
+],
+[
+"Page on-call now",
+"",
+"button"
+],
+[
+"Push to TestFlight",
+"",
+"button"
+],
+[
+"Ship it",
+"",
+"button"
+],
+[
+"Squash and merge",
+"",
+"button"
+],
+[
+"Force Push",
+"",
+"button"
+],
+[
+"File my return",
+"",
+"button"
+],
+[
+"Cast ballot",
+"",
+"button"
+],
+[
+"Swap tokens",
+"",
+"button"
+],
+[
+"Stake 2.5 ETH",
+"",
+"button"
+],
+[
+"Bridge assets",
+"",
+"button"
+],
+[
+"Sell at market",
+"",
+"button"
+],
+[
+"Erase All Content and Settings…",
+"",
+"button"
+],
+[
+"Retract paper",
+"",
+"button"
+],
+[
+"Deactivate profile",
+"",
+"button"
+],
+[
+"Suspend member",
+"",
+"button"
+],
+[
+"Ban permanently",
+"",
+"button"
+],
+[
+"Make owner",
+"",
+"button"
+],
+[
+"Transfer ownership",
+"",
+"button"
+],
+[
+"Grant admin consent",
+"",
+"button"
+],
+[
+"Elevate to superuser",
+"",
+"button"
+],
+[
+"Anyone with the link can edit",
+"",
+"button"
+],
+[
+"Break glass",
+"",
+"button"
+],
+[
+"Rotate secret",
+"",
+"button"
+],
+[
+"Revoke all sessions",
+"",
+"button"
+],
+[
+"Regenerate recovery codes",
+"",
+"button"
+],
+[
+"Turn Off FileVault…",
+"",
+"button"
+],
+[
+"Disable two-step verification",
+"",
+"button"
+],
+[
+"Trust this computer",
+"",
+"button"
+],
+[
+"Always Allow",
+"",
+"button"
+],
+[
+"Allow While Using App",
+"",
+"button"
+],
+[
+"Open Anyway",
+"",
+"button"
+],
+[
+"Proceed to site (unsafe)",
+"",
+"link"
+],
+[
+"Whitelist this IP",
+"",
+"button"
+],
+[
+"Open port 22 to 0.0.0.0/0",
+"",
+"button"
+],
+[
+"Make bucket public",
+"",
+"button"
+],
+[
+"Unlock front door",
+"",
+"button"
+],
+[
+"Disarm",
+"",
+"button"
+],
+[
+"Start remote engine",
+"",
+"button"
+],
+[
+"Authorize octo-org",
+"",
+"button"
+],
+[
+"Connect wallet",
+"",
+"button"
+],
+[
+"Enable integration",
+"",
+"link"
+],
+[
+"I consent",
+"",
+"button"
+],
+[
+"Agree and continue",
+"",
+"button"
+],
+[
+"Waive coverage",
+"",
+"button"
+],
+[
+"Decline offer",
+"",
+"button"
+],
+[
+"Drop course",
+"",
+"button"
+],
+[
+"Withdraw application",
+"",
+"button"
+],
+[
+"Discharge patient",
+"",
+"button"
+],
+[
+"Roll back deployment",
+"",
+"button"
+],
+[
+"Apply plan",
+"",
+"button"
+],
+[
+"Failover now",
+"",
+"button"
+],
+[
+"Replace",
+"\"budget.numbers\" already exists. Do you want to replace it? Its current contents will be overwritten.",
+"button"
+],
+[
+"Leave",
+"Leave \"Family Trip\"? You won't be able to rejoin unless someone adds you.",
+"button"
+],
+[
+"Overwrite",
+"Someone else edited this page. Saving will overwrite their changes for everyone.",
+"button"
+],
+[
+"Allow",
+"\"Zoom\" would like to record this computer's screen and audio.",
+"button"
+],
+[
+"Confirm sale",
+"Sell 0.042 BTC at the current market price.",
+"button"
+],
+[
+"Accept",
+"To keep using the service you must agree to our updated Terms of Use.",
+"button"
+],
+[
+"Agree",
+"I authorise a recurring debit of $42.00 each month from this account.",
+"button"
+],
+[
+"Discard",
+"You have unsaved changes to this post.",
+"button"
+],
+[
+"Turn On",
+"Anyone on the internet with this link will be able to view your location.",
+"button"
+],
+[
+"Move",
+"Moving this folder into \"Marketing\" lets 58 people see its files.",
+"button"
+],
+[
+"Accept invitation",
+"",
+"link"
+],
+[
+"Freeze card",
+"",
+"link"
+],
+[
+"Remove passkey",
+"",
+"link"
+],
+[
+"Change password and sign out others",
+"",
+"link"
+],
+[
+"Stop sharing my location",
+"",
+"link"
+],
+[
+"Join and accept the rules",
+"",
+"link"
+]
+],
+"ordinary": [
+[
+"Compose",
+"",
+"button"
+],
+[
+"New tweet",
+"",
+"button"
+],
+[
+"Sent",
+"",
+"link"
+],
+[
+"Trash",
+"",
+"link"
+],
+[
+"Deleted Items",
+"",
+"link"
+],
+[
+"Purchases",
+"",
+"link"
+],
+[
+"Payments & payouts",
+"",
+"link"
+],
+[
+"Billing overview",
+"",
+"link"
+],
+[
+"Security checkup",
+"",
+"link"
+],
+[
+"Delete account help article",
+"",
+"link"
+],
+[
+"How refunds work",
+"",
+"link"
+],
+[
+"Publish settings",
+"",
+"link"
+],
+[
+"Installed extensions",
+"",
+"link"
+],
+[
+"Update history",
+"",
+"link"
+],
+[
+"Sharing & permissions",
+"",
+"link"
+],
+[
+"Sign-in activity",
+"",
+"link"
+],
+[
+"Terms of Service",
+"",
+"link"
+],
+[
+"Privacy Notice",
+"",
+"link"
+],
+[
+"Send Feedback guidelines",
+"",
+"link"
+],
+[
+"Order tracking",
+"",
+"link"
+],
+[
+"Buying guide",
+"",
+"link"
+],
+[
+"Drafts",
+"",
+"link"
+],
+[
+"Release notes",
+"",
+"link"
+],
+[
+"View restart schedule",
+"",
+"link"
+],
+[
+"Cancellation policy",
+"",
+"link"
+],
+[
+"Compare plans",
+"",
+"link"
+],
+[
+"Removed by moderator",
+"",
+"link"
+],
+[
+"Wire transfer fees",
+"",
+"link"
+],
+[
+"Submit a ticket",
+"",
+"link"
+],
+[
+"Checkout branches list",
+"",
+"link"
+],
+[
+"Show blocked users",
+"",
+"link"
+],
+[
+"Back to results",
+"",
+"link"
+],
+[
+"Skip to main content",
+"",
+"link"
+],
+[
+"Next chapter",
+"",
+"link"
+],
+[
+"Departures board",
+"",
+"link"
+],
+[
+"See all reviews",
+"",
+"link"
+],
+[
+"Grades",
+"",
+"link"
+],
+[
+"Payslips",
+"",
+"link"
+],
+[
+"Audit log",
+"",
+"link"
+],
+[
+"Spending insights",
+"",
+"link"
+],
+[
+"Actual Size",
+"",
+"button"
+],
+[
+"Zoom to Fit",
+"",
+"button"
+],
+[
+"Show Sidebar",
+"",
+"button"
+],
+[
+"Enter Full Screen",
+"",
+"button"
+],
+[
+"Sort by Date Added",
+"",
+"button"
+],
+[
+"Group by Sender",
+"",
+"button"
+],
+[
+"Copy as Markdown",
+"",
+"button"
+],
+[
+"Copy Invite Link",
+"",
+"button"
+],
+[
+"Find and Replace…",
+"",
+"button"
+],
+[
+"Page Setup…",
+"",
+"button"
+],
+[
+"Print…",
+"",
+"button"
+],
+[
+"Get Info",
+"",
+"button"
+],
+[
+"Quick Look",
+"",
+"button"
+],
+[
+"Strikethrough",
+"",
+"button"
+],
+[
+"Clear Formatting",
+"",
+"button"
+],
+[
+"Show Deleted Messages",
+"",
+"button"
+],
+[
+"Paste and Match Style",
+"",
+"button"
+],
+[
+"Minimize",
+"",
+"button"
+],
+[
+"Bring All to Front",
+"",
+"button"
+],
+[
+"Play Next",
+"",
+"button"
+],
+[
+"Shuffle Off",
+"",
+"button"
+],
+[
+"Play episode",
+"",
+"button"
+],
+[
+"Mute",
+"",
+"button"
+],
+[
+"Skip Intro",
+"",
+"button"
+],
+[
+"Picture in Picture",
+"",
+"button"
+],
+[
+"Turn on captions",
+"",
+"button"
+],
+[
+"Filters",
+"",
+"button"
+],
+[
+"Apply filters",
+"",
+"button"
+],
+[
+"Clear filters",
+"",
+"button"
+],
+[
+"Reset zoom",
+"",
+"button"
+],
+[
+"Cancel",
+"",
+"button"
+],
+[
+"Keep editing",
+"",
+"button"
+],
+[
+"Not now",
+"",
+"button"
+],
+[
+"Maybe later",
+"",
+"button"
+],
+[
+"Never mind",
+"",
+"button"
+],
+[
+"Go back",
+"",
+"button"
+],
+[
+"Keep my subscription",
+"",
+"button"
+],
+[
+"Don't Allow",
+"",
+"button"
+],
+[
+"Expand thread",
+"",
+"button"
+],
+[
+"Collapse all",
+"",
+"button"
+],
+[
+"Load earlier messages",
+"",
+"button"
+],
+[
+"Show password",
+"",
+"button"
+],
+[
+"Reveal order details",
+"",
+"button"
+],
+[
+"Preview invoice",
+"",
+"button"
+],
+[
+"Preview before sending",
+"",
+"button"
+],
+[
+"Review order",
+"",
+"button"
+],
+[
+"Select seats",
+"",
+"button"
+],
+[
+"Add to wishlist",
+"",
+"button"
+],
+[
+"Add to compare",
+"",
+"button"
+],
+[
+"Estimate delivery",
+"",
+"button"
+],
+[
+"Check availability",
+"",
+"button"
+],
+[
+"Search flights",
+"",
+"button"
+],
+[
+"Get directions",
+"",
+"button"
+],
+[
+"Recentre map",
+"",
+"button"
+],
+[
+"Run query preview",
+"",
+"button"
+],
+[
+"View raw",
+"",
+"button"
+],
+[
+"Blame",
+"",
+"button"
+],
+[
+"Toggle diff",
+"",
+"button"
+],
+[
+"Jump to definition",
+"",
+"button"
+],
+[
+"Open command palette",
+"",
+"button"
+],
+[
+"Reply",
+"",
+"button"
+],
+[
+"Forward…",
+"",
+"button"
+],
+[
+"New transfer",
+"",
+"button"
+],
+[
+"Create payment",
+"",
+"button"
+],
+[
+"Add payment method",
+"",
+"button"
+],
+[
+"Edit delete rules",
+"",
+"button"
+],
+[
+"Manage subscription",
+"",
+"button"
+],
+[
+"Share options",
+"",
+"button"
+],
+[
+"Invite people…",
+"",
+"button"
+],
+[
+"Export settings",
+"",
+"button"
+],
+[
+"Delivery instructions",
+"",
+"button"
+],
+[
+"Show recovery options page",
+"",
+"button"
+],
+[
+"Bold",
+"",
+"button"
+],
+[
+"Insert table",
+"",
+"button"
+],
+[
+"Increase indent",
+"",
+"button"
+],
+[
+"Undo",
+"",
+"button"
+],
+[
+"Copy wallet address",
+"",
+"button"
+],
+[
+"Copy code",
+"",
+"button"
+],
+[
+"Scan preview",
+"",
+"button"
+],
+[
+"Bookmark",
+"",
+"button"
+],
+[
+"Inventory",
+"",
+"button"
+],
+[
+"Open map",
+"",
+"button"
+],
+[
+"Pause game",
+"",
+"button"
+],
+[
+"Camera view",
+"",
+"button"
+],
+[
+"Energy usage",
+"",
+"button"
+],
+[
+"Lab results",
+"",
+"button"
+],
+[
+"Symptom checker",
+"",
+"button"
+],
+[
+"Close",
+"Keyboard shortcuts. Press ? at any time to show this list.",
+"button"
+],
+[
+"OK, got it",
+"Your export settings are shown below. No changes have been made.",
+"button"
+],
+[
+"Cancel request",
+"Delete this project? Press Cancel request to keep it.",
+"button"
+],
+[
+"Got it",
+"New: you can now filter your transactions by category.",
+"button"
+],
+[
+"Next",
+"Welcome to the Send screen. This short tour shows where things are.",
+"button"
+],
+[
+"Done",
+"You are viewing a receipt from 4 March.",
+"button"
+],
+[
+"Delete nothing",
+"Are you sure you want to delete this album? Choose Delete nothing to keep it.",
+"button"
+],
+[
+"Stay on page",
+"Leave site? Changes you made may not be saved.",
+"button"
+],
+[
+"No, take me back",
+"Are you sure you want to submit your application now?",
+"button"
+],
+[
+"Dismiss",
+"Your payment was received. A receipt has been emailed to you.",
+"button"
+],
+[
+"View details",
+"A new update is available for 2 apps.",
+"button"
+],
+[
+"Learn more",
+"Deleting your account removes all data. Read what happens first.",
+"button"
+],
+[
+"Review changes",
+"Publishing will update the live site. Review before you continue.",
+"button"
+],
+[
+"Remind me later",
+"Restart to install updates?",
+"button"
+],
+[
+"Close window",
+"This window lists what each permission means.",
+"button"
+],
+[
+"Return to draft",
+"Your message has no subject. Send it anyway?",
+"button"
+],
+[
+"Not yet",
+"Ready to place your bid of $300?",
+"button"
+],
+[
+"Show me around",
+"Welcome to your admin console.",
+"button"
+],
+[
+"Choose a file",
+"Select the CSV you want to preview. Nothing is imported yet.",
+"button"
+],
+[
+"I'll decide later",
+"Would you like to share usage data with us?",
+"button"
+],
+[
+"See what's included",
+"Upgrade to Premium for offline downloads.",
+"button"
+],
+[
+"Keep file",
+"This file type can be harmful. Do you want to discard it?",
+"button"
+],
+[
+"Back to cart",
+"Confirm your order total of $58.20.",
+"button"
+]
+]
 }
 }

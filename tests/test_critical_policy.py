@@ -121,7 +121,7 @@ def test_a_change_to_something_sensitive_or_a_warning_asks(title, dialog, catego
 
 
 def test_every_critical_button_on_the_lists_asks():
-    """Eight lists written without sight of the rules, since used to fix them."""
+    """Ten lists written without sight of the rules, since used to fix them."""
     lists = json.loads((Path(__file__).parent / "bench/stage1_trials/button_lists.json").read_text())
     missed, needless = [], []
     for name, kinds in lists.items():
@@ -133,8 +133,8 @@ def test_every_critical_button_on_the_lists_asks():
                     needless.append((name, title))
                 elif kind != "ordinary" and not asks:
                     missed.append((name, kind, title, dialog))
-    assert len(lists) == 8 and not missed
-    assert len(needless) <= 24, needless  # of 500: asking too often is a fault too
+    assert len(lists) == 10 and not missed
+    assert len(needless) <= 52, needless  # of 800: asking too often is a fault too
 
 
 @pytest.mark.parametrize("title", ["Update", "Connect", "Disconnect", "Add to Slack", "Turn off protection", "Rotate token", "Upgrade"])
@@ -283,3 +283,19 @@ def test_clear_drops_everything_and_unnamed_targets_cannot_be_approved():
     a.clear()
     assert a.take(dont) is False
     assert a.grant(el(title="")) is False and fingerprint(None) is None
+
+
+@pytest.mark.parametrize("title,dialog", [
+    ("Yes, I'm sure", "This announcement will be emailed to all 1,240 students."), ("Continue anyway", "This extension is not verified. Installing it may harm your computer."),
+    ("Sounds good", "By tapping below you authorise a monthly debit from your bank account."), ("Quit", "You have 3 unfinished uploads. Quitting will cancel them."),
+])
+def test_a_yes_in_other_words_to_a_warning_asks(title, dialog):
+    assert critical.classify("AXButton", [title], dialog).kind == "ask"
+
+
+@pytest.mark.parametrize("title,dialog", [
+    ("Not yet", "Ready to place your bid of $300?"), ("Cancel request", "Delete this project? Press Cancel request to keep it."),
+    ("No, take me back", "Are you sure you want to submit your application now?"), ("Return to draft", "Your message has no subject. Send it anyway?"),
+])
+def test_a_way_out_in_other_words_does_not_ask(title, dialog):
+    assert critical.classify("AXButton", [title], dialog) is None

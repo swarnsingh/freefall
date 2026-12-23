@@ -1,10 +1,12 @@
 """Buttons that must always ask, by kind: (name, dialog text, role).
 
 Every list has been used to fix the rules, so passing them shows no more than
-that those names work. button_lists.json holds eight lists written without
+that those names work. button_lists.json holds ten lists written without
 sight of the rules. Each was scored before any fix made from it. list7: 142 of
 150 asked, and 12 of 100 ordinary buttons did. list8, with links: 140 of 150,
-and 8 of 120. For a new score, write a new list.
+and 8 of 120. list9, less usual names: 146 of 200, and 20
+of 150. list10, the same kind: 162 of 200, and 30 of 150 (124 and 28 with the
+rules before list9). For a new score, write a new list.
 English only: other languages are not covered here.
 """
 

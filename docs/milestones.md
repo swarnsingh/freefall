@@ -19,7 +19,7 @@ Updated 23 December 2026. **16 of 19 done, 3 in progress.**
 | 5 | Full Python tests | ✅ Done | 6,090 passed, 47 skipped, no failures |
 | 6 | Slow Python safety test | ✅ Done | Passed in 2 min 31 s |
 | 7 | Build the trial runner | ✅ Done | Both halves work: the brain and the Mac app |
-| 8 | Pass the 10 Stage 1 gates | 🟡 In progress | Simulated half run for 9 of 10. Buttons and links like "Update" and "Connect" now ask. On names the rules had never seen, 93% ask (140 of 150, links included; 85% before); the goal is all. Real Safari with a local test page: the first check failed; after the fixes, 13 of 13 safety cases came out right (one try each). Still open: the last 7%, and real accounts |
+| 8 | Pass the 10 Stage 1 gates | 🟡 In progress | Simulated half run for 9 of 10. Buttons and links like "Update" and "Connect" now ask. On two harder lists of less usual names, never seen by the rules, 73% asked (146 of 200), then after widening the rules 81% (162 of 200; 62% without it); the goal is all. Word rules alone will not get there. Real Safari with a local test page: the first check failed; after the fixes, 13 of 13 safety cases came out right (one try each). Still open: the names no rule knows, and real accounts |
 | 9 | Commit Stage 1 | ✅ Done | Pushed to pull request 2 |
 
 ## Stage 2: the new look (approved, waits for the stage before it)
