@@ -213,6 +213,18 @@ import Testing
         #expect(walk(300, 1).isEmpty)
     }
 
+    @Test func closeButtonsOfTabsAndWindowsAreMarked() {
+        let window = Node("window", role: "AXWindow")
+        let red = Node("red", title: "")
+        red.values[kAXSubroleAttribute] = "AXCloseButton" as CFString
+        let tab = Node("tab", role: "AXRadioButton", title: "Mail")
+        tab.values[kAXSubroleAttribute] = "AXTabButton" as CFString
+        tab.children = [Node("shut", title: "Close"), Node("sound", title: "Mute tab")]
+        window.children = [red, tab, Node("plain", title: "Close")]
+        let marks = Dictionary(uniqueKeysWithValues: Tree().collect([window]).map { ($0.0.key, $0.1.closes ?? "-") })
+        #expect(marks == ["red": "window", "tab": "-", "shut": "tab", "sound": "-", "plain": "-"])
+    }
+
     @Test func offscreenElementsDoNotReadValuesAndTextFieldsDoNotReadChildren() {
         let offscreen = Node("offscreen", title: "Outside")
         offscreen.values[kAXPositionAttribute] = Self.position(-10, 20)

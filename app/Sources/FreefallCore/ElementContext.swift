@@ -67,6 +67,20 @@ public enum ElementContext {
         pressable && !(help.isEmpty && ancestor.isEmpty)
     }
 
+    public static func isTab(role: String, subrole: String) -> Bool { subrole == "AXTabButton" }
+
+    /// What pressing a button closes: "window" for a window's own close
+    /// button, "tab" for a button in a tab of the tab strip. Chrome calls
+    /// that one just "Close", as many harmless buttons are called, and the
+    /// name changes with the language, so its place decides. The other
+    /// button found there is the one for sound.
+    public static func closes(role: String, subrole: String, name: String, inTab: Bool) -> String? {
+        if subrole == "AXCloseButton" { return "window" }
+        guard inTab, role == "AXButton" else { return nil }
+        let n = name.lowercased()
+        return ["mute", "audio", "sound"].contains(where: n.contains) ? nil : "tab"
+    }
+
     /// A password field: never read, and nothing under it either.
     public static func isSecure(role: String, subrole: String) -> Bool {
         role == "AXSecureTextField" || subrole == "AXSecureTextField"

@@ -836,6 +836,22 @@ CLOSE_COMBOS = [{"cmd", "q"}, {"cmd", "w"}]
 # a tab or document, Ctrl+Q quits (Linux apps, Firefox, Chrome).
 WINDOWS_CLOSE_COMBOS = [{"option", "f4"}, {"control", "f4"}, {"control", "w"}, {"control", "q"}]
 CLOSE_REASON = "quits or closes"
+# The same by mouse: a tab's or window's close button (the client marks it),
+# a button that names a tab or window, and the Close and Quit menu items.
+_CLOSE_NAME = re.compile(r"close (?:(?:this|the|all|other|current) )*(?:tab|window)s?\b", re.I)
+_CLOSE_ITEM = re.compile(r"(?:close(?: all)?|quit(?: .+)?)$", re.I)
+
+
+def closes_what(el: dict) -> str:
+    """What pressing `el` closes or quits ("a tab"), or ""."""
+    if el.get("closes") in ("tab", "window"):
+        return f"a {el['closes']}"
+    name = element_name(el).strip().rstrip("…. ")
+    if hit := _CLOSE_NAME.match(name):
+        return "a tab" if "tab" in hit[0].casefold() else "a window"
+    if str(el.get("role") or "").endswith("MenuItem") and _CLOSE_ITEM.match(name):
+        return "the app" if name.casefold().startswith("quit") else "a window"
+    return ""
 
 
 # $'...' as bash reads it (ANSI-C quoting). One linear scan per string, no
@@ -2374,6 +2390,10 @@ class SafetyGate:
         critical target on a cut-short screen read asks as well."""
         if cmd.verb not in critical.ACTIVATING or v.action == "deny":
             return v
+        if v.action == "allow":
+            shut = next(filter(None, map(closes_what, self._elements(cmd, targets))), "")
+            if shut:
+                v = Verdict("confirm", f"{CLOSE_REASON}: {shut}", v.risk, v.decision_ms, v.backend)
         found = None
         for el in self._elements(cmd, targets):
             found = critical.classify(

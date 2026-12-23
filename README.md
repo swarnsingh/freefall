@@ -581,7 +581,7 @@ Each row names the test that holds it in place. "Live" means it still needs a ru
 | Answer by words | Yes or no, a button by name or place, "which one?" on a tie, silence is no | `tests/test_answer_by_words.py` | not yet |
 | Save offer | Offers once on the second success; a skill that fails twice stops being used | `tests/test_skill_book.py` | not yet |
 | Own-window guard | Refuses type and press while Freefall's own window is in front | `tests/test_own_window_input.py` | not yet |
-| Close means close | "Close the window" closes it without a prompt | `tests/test_close_means_close.py` | yes |
+| Close means close | Closing a tab or window, or quitting, asks first, by key or by button | `tests/test_close_means_close.py` | yes |
 | Multi-line text | Multi-line text in an editor | `tests/test_multiline_in_editors.py` | pending |
 | New command replaces | A new request replaces the earlier one | `tests/test_new_command_replaces.py` | not yet |
 | Clipboard changed while asking | The paste does not run | `tests/test_gate_paste.py` | not yet |

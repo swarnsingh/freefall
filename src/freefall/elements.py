@@ -37,6 +37,8 @@ TEXT_KEYS = ("title", "label", "placeholder", "id", "value", "help", "ancestor",
 # client lists those elements first; the prompt marks them, so the model
 # targets what is on top instead of a control behind it with the same name.
 LAYERS = ("menu", "popover", "sheet", "dialog")
+# What pressing an element closes (`closes`).
+CLOSABLE = ("tab", "window")
 ACTIONABLE = {
     "AXButton",
     "AXCheckBox",
@@ -173,6 +175,8 @@ class ElementTable:
                 line += " (disabled)"
             if el.get("layer"):
                 line += f" (in open {el['layer']})"
+            if el.get("closes"):
+                line += f" (closes a {el['closes']})"
             out.append(f"{line} @{cx},{cy}")
         return out
 
@@ -228,6 +232,8 @@ def parse_table(data: dict) -> ElementTable:
             el["enabled"] = False
         if e.get("layer") in LAYERS:
             el["layer"] = e["layer"]
+        if e.get("closes") in CLOSABLE:
+            el["closes"] = e["closes"]
         out[n] = el
         if len(out) >= MAX_ELEMENTS:
             break

@@ -105,11 +105,11 @@ public enum AXSearch {
         var out: [(Node, AXElementInfo)] = []
         // Preserve open-container priority, inherited safety context and the
         // original walk caps. An open container is not walked twice.
-        var stack: [(Node, String, String, String?, Bool)] = roots.map { ($0, "", "", nil, false) }
-        stack += transient.reversed().map { ($0.node, "", $0.dialog, $0.layer, true) }
+        var stack: [(Node, String, String, String?, Bool, Bool)] = roots.map { ($0, "", "", nil, false, false) }
+        stack += transient.reversed().map { ($0.node, "", $0.dialog, $0.layer, true, false) }
         var seen = 0
         // The caps come first, so the stack keeps what was never walked.
-        while seen < maxNodes, out.count < limit, let (n, ancestor, dialog, inherited, isRoot) = stack.popLast() {
+        while seen < maxNodes, out.count < limit, let (n, ancestor, dialog, inherited, isRoot, inTab) = stack.popLast() {
             seen += 1
             if !isRoot, transient.contains(where: { isSame($0.node, n) }) { continue }
             let identity = read(n, [kAXRoleAttribute, kAXSubroleAttribute])
@@ -130,13 +130,14 @@ public enum AXSearch {
                 let help = String((detail.string(kAXHelpAttribute) ?? "").prefix(ElementContext.nameLimit))
                 let value = String((detail.string(kAXValueAttribute) ?? "").prefix(120))
                 let named = !(title.isEmpty && label.isEmpty && id.isEmpty && placeholder.isEmpty && value.isEmpty)
-                if named || ElementContext.listsUnnamed(pressable: AXNode.pressRoles.contains(role), help: help, ancestor: ancestor) {
+                let closes = ElementContext.closes(role: role, subrole: subrole, name: title.isEmpty ? label : title, inTab: inTab)
+                if named || closes != nil || ElementContext.listsUnnamed(pressable: AXNode.pressRoles.contains(role), help: help, ancestor: ancestor) {
                     let unnamed = title.isEmpty && label.isEmpty && placeholder.isEmpty && help.isEmpty && id.isEmpty
                     out.append((n, AXElementInfo(role: reportedRole(role: role, subrole: subrole), title: title.nilIfEmpty, label: label.nilIfEmpty, placeholder: placeholder.nilIfEmpty,
                                                  id: id.nilIfEmpty, value: value.nilIfEmpty,
                                                  x: p0.x, y: p0.y, w: max(1, p1.x - p0.x), h: max(1, p1.y - p0.y),
                                                  help: help.nilIfEmpty, ancestor: unnamed ? ancestor.nilIfEmpty : nil,
-                                                 dialog: dialog.nilIfEmpty, layer: layer)))
+                                                 dialog: dialog.nilIfEmpty, layer: layer, closes: closes)))
                 }
             }
             // Text fields and buttons rarely hold more actionable children.
@@ -145,7 +146,8 @@ public enum AXSearch {
                 let childAncestor = ElementContext.ancestor(role: role, ownName: own, inherited: ancestor)
                 let childDialog = ElementContext.isDialog(role: role, subrole: subrole, title: own)
                     ? dialogText(roots: children(n), title: own, read: read, children: children) : dialog
-                stack.append(contentsOf: children(n).reversed().map { ($0, childAncestor, childDialog, layer, false) })
+                let tab = inTab || ElementContext.isTab(role: role, subrole: subrole)
+                stack.append(contentsOf: children(n).reversed().map { ($0, childAncestor, childDialog, layer, false, tab) })
             }
         }
         // Out of nodes with more left to walk (not out of room in the table,

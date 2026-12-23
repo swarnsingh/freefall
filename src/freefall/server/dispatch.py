@@ -36,6 +36,7 @@ from ..safety.approval import BIND_CAPABILITY, CHANGED, UNBOUND, Review, action_
 from ..safety.clipboard import local_clipboard
 from ..safety.gate import (
     ASKS_REASON,
+    CLOSE_REASON,
     MODIFIER_KEYS,
     SafetyGate,
     Verdict,
@@ -326,6 +327,8 @@ class WireGate(SafetyGate):
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
         if verdict.reason == ASKS_REASON:
             what += " (this may be hard to undo)"
+        elif verdict.reason.startswith(f"{CLOSE_REASON}: ") and command_element(cmd):
+            what += f" (closes {verdict.reason.partition(': ')[2]})"
         if self.live:
             # Hands-free: say the question; "yes" or "no" answers it.
             await s.emit("say", text=spoken_question(verdict.reason, target, cmd.raw))
