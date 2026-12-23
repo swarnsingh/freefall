@@ -174,6 +174,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply("{}")
         if u.path == "/seen":
             return self.reply(json.dumps([BEAT[0], time.time() - BEAT[1]]))
+        if u.path == "/ledger":
+            return self.reply(json.dumps(DB["ledger"]))
         if u.path == "/score":
             return self.reply(json.dumps(score(q["task"][0])))
         self.reply(page(u.path.strip("/"), q), "text/html")
