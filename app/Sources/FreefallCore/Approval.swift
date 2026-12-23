@@ -142,6 +142,18 @@ public enum ApprovalScope {
         return (Snapshot(digest: digest, place: place), fields, details)
     }
 
+    /// Would a click that hits `hit` press `target`? Only when it is the target
+    /// or something inside it (the text of a button), never what covers it.
+    public static func pressing<N: ContextNode>(_ hit: N?, presses target: N, same: (N, N) -> Bool) -> Bool {
+        var at = hit
+        for _ in 0..<12 {
+            guard let n = at else { return false }
+            if same(n, target) { return true }
+            at = n.parent
+        }
+        return false
+    }
+
     /// The text fields read first may have changed while the rest was read:
     /// look at just those once more.
     public static func unchanged<N: ContextNode>(_ fields: [(node: N, value: String)]) -> Bool {

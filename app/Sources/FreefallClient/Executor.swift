@@ -1209,13 +1209,19 @@ public final class Executor {
         // The pixel path at the element's centre, for elements without the AX action.
         func atCenter(_ c: Command) -> ExecOutcome {
             if axOnly { return Self.axFocusFailed }
-            if check?.approval != nil, mode == .drive {
-                // The yes was for this element. A real click goes to whatever
-                // is on top at that point, which nothing here ties to it.
-                return fail(Self.approvalUnbound)
-            }
             guard let p = center, let m = mapping, let shot = m.toShot(Double(p.x), Double(p.y)) else {
                 return fail("no_frame_mapping")
+            }
+            if let approval = check?.approval, mode == .drive {
+                // The yes was for this element, and a real click goes to
+                // whatever is on top at that point. So the last thing asked
+                // before the click is whether that is still this element.
+                // (Chrome offers no press of its own for a page's buttons.)
+                guard case .click = c, mayAct(preparing: true) else { return fail(Self.approvalUnbound) }
+                let bound = check
+                check?.approval = { approval() && self.clickPresses(node, at: p, pid: pid) }
+                defer { check = bound }
+                return execute(.click(x: shot.x, y: shot.y, button: .left, count: 1), mapping: m)
             }
             switch c {
             case .click: return execute(.click(x: shot.x, y: shot.y, button: .left, count: 1), mapping: m)
@@ -1256,6 +1262,12 @@ public final class Executor {
         default:
             return fail("bad_command: not an element command")
         }
+    }
+
+    /// The app owns the top window at `p`, and the control there is `node`.
+    func clickPresses(_ node: AXNode, at p: CGPoint, pid: pid_t) -> Bool {
+        guard clickRecipient(at: p)?.pid == pid, Apps.pidAt(p, excluding: [ownPID]) == pid else { return false }
+        return ApprovalScope.pressing(AXNode.application(pid: pid).element(at: p), presses: node) { CFEqual($0.element, $1.element) }
     }
 
     /// `type #N`: focus the field (or click it), insert the text through AX,

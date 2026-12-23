@@ -72,6 +72,16 @@ struct ApprovalScopeTests {
         #expect(try page(group: "to someone else") != agreed)  // a group that says something counts
     }
 
+    @Test func aClickMustHitTheApprovedButtonItself() {
+        let page = FakeNode("AXWebArea")
+        let send = page.add(FakeNode("AXButton", title: "Send")), text = send.add(FakeNode("AXStaticText", value: "Send"))
+        let cover = page.add(FakeNode("AXButton", title: "Send"))  // the same name, on top of it
+        func presses(_ hit: FakeNode?) -> Bool { ApprovalScope.pressing(hit, presses: send) { $0 === $1 } }
+        #expect(presses(send) && presses(text))
+        #expect(!presses(cover) && !presses(page) && !presses(nil))
+        withExtendedLifetime(page) {}
+    }
+
     /// Text that moves from one field to the next is a different message.
     @Test func fieldsDoNotRunIntoEachOther() throws {
         #expect(try snapshot(Mail(subject: "ab", body: "c")) != snapshot(Mail(subject: "a", body: "bc")))
