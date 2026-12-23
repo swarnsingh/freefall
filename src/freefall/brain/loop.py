@@ -90,6 +90,10 @@ NO_SCREEN = (
     "under Accessibility (newer macOS calls it System & App Protection Override), then reopen it. If a password field is open, click somewhere else first."
 )
 UNSEEN_TIMEOUT_S = 30.0
+# A model that shows it is thinking gets this much longer for its first line,
+# as long as it is never quiet for WORKING_QUIET_S.
+WORKING_EXTRA_S = 65.0
+WORKING_QUIET_S = 12.0
 UNSEEN_PROMPT = (
     "You are Freefall, a voice assistant on the user's computer. You cannot see the screen right now and cannot act. "
     "Answer the user's question directly in one or two short plain sentences, without markdown and without repeating "
@@ -2400,9 +2404,22 @@ class Brain:
                             return
                     elif deadline is not None and not n_cmds:
                         timer = asyncio.timeout_at(deadline)
+                        loop, hard = asyncio.get_running_loop(), deadline + WORKING_EXTRA_S
+
+                        def working():
+                            # Thinking about a full page is no stall: silence is.
+                            if not timer.expired():
+                                timer.reschedule(min(hard, max(deadline, loop.time() + WORKING_QUIET_S)))
+
                         try:
                             async with timer:
-                                chunk = await anext(stream)
+                                if hasattr(self.provider, "on_working"):
+                                    self.provider.on_working = working
+                                try:
+                                    chunk = await anext(stream)
+                                finally:
+                                    if hasattr(self.provider, "on_working"):
+                                        self.provider.on_working = None
                         except TimeoutError as exc:
                             if timer.expired():
                                 raise PlannerStalled("The planner did not return a command in time") from exc

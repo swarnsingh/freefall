@@ -326,3 +326,35 @@ def test_a_close_that_could_not_be_seen_is_not_sent_again(monkeypatch):
             assert not [e for e in kinds if e["type"] == "computer.commands"]
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("quiet", [False, True])
+def test_a_model_that_shows_it_is_thinking_gets_more_time(monkeypatch, quiet):
+    """A long table takes longer than the first-line limit. Thinking keeps the
+    turn alive; a model that then goes silent is still dropped."""
+    import freefall.brain.loop as loop
+
+    monkeypatch.setattr(loop, "WORKING_EXTRA_S", 0.6)
+    monkeypatch.setattr(loop, "WORKING_QUIET_S", 0.1)
+    brain, provider, backend, _ = make("", max_turns=4)
+    provider.first_command_timeout_s, provider.on_working = 0.05, None
+    attempts = []
+
+    async def stream(*args, **kwargs):
+        attempts.append(True)
+        for _ in range(6):
+            await asyncio.sleep(0.03)
+            provider.on_working()
+        if quiet:
+            await asyncio.Future()
+        yield 'click 70 30\ndone "ok"\n'
+
+    provider.stream = stream
+
+    async def run():
+        async with asyncio.timeout(5):
+            return await brain.run("click Search")
+
+    result = asyncio.run(run())
+    assert (result.status, _clicks(backend)) == (("error", 0) if quiet else ("done", 1))
+    assert len(attempts) == (2 if quiet else 1) and provider.on_working is None
