@@ -180,6 +180,11 @@ public final class Executor {
         return (Double(p.x), Double(p.y))
     }
 
+    /// Whole screen, Drive, before a key: take the keyboard from Freefall's own
+    /// bar or card. false: it still has it. Never set with a fake poster.
+    var yieldKeyboard: () -> Bool = { true }
+    var ownKeyboard: () -> Bool = { false }
+
     /// Whole screen, Drive: the app whose window a click at this point needs
     /// brought forward first (`Apps.behind`). Never set with a fake poster.
     var behindClick: (CGPoint) -> pid_t? = { _ in nil }
@@ -259,6 +264,7 @@ public final class Executor {
     private(set) var keyPID: pid_t?
     static func isKey(_ e: OSEvent) -> Bool { e.kind == .keyDown || e.kind == .keyUp || e.kind == .unicode }
     static let keysOffTarget = "target_not_front: the shared app is not in front; keys would reach another app"
+    static let ownKeyboardError = "target_not_front: Freefall's own bar or card still has the keyboard, so no key was pressed"
     static let targetChanged = "target_changed: the shared app left the front while typing; stopped and released held keys"
     /// How long drive mode waits for the target to come forward after a click.
     public var frontmostWait: Double = 0.5
@@ -275,6 +281,10 @@ public final class Executor {
         self.poster = poster ?? (mode == .dryRun || mode == .guide ? RecordingPoster() : CGEventPoster())
         self.clock = clock
         // Only an executor that posts real clicks moves real windows.
+        if mode == .drive, poster == nil {
+            yieldKeyboard = OwnWindows.giveBackKeyboard
+            ownKeyboard = { OwnWindows.hasKeyboard }
+        }
         if mode == .drive, poster == nil { behindClick = { [unowned self] p in
             guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
             return Apps.behind(info, at: p, front: self.frontmostPID(), own: self.ownPID, clickThrough: OwnWindows.snapshot().clickThrough)
@@ -485,6 +495,13 @@ public final class Executor {
                     return ExecOutcome(ok: false, error: "off_target_window: the window there could not be brought forward, so nothing was clicked",
                                        via: "none", planned: planned, cursor: cursor)
                 }
+            }
+            if targetApp == nil, check?.isCurrent() != false, planned.contains(where: { $0.kind == .keyDown || $0.kind == .unicode }) {
+                guard yieldKeyboard() else {
+                    releaseAll()
+                    return ExecOutcome(ok: false, error: Self.ownKeyboardError, via: "none", planned: planned, cursor: cursor)
+                }
+                keyGuard = { [unowned self] in !self.ownKeyboard() }
             }
             if targetApp != nil, restrictClicksToTarget {
                 if planned.contains(where: { $0.kind == .keyDown || $0.kind == .unicode }) {

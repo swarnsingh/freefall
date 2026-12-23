@@ -68,6 +68,42 @@ import Testing
         #expect(owner([]) == nil)
     }
 
+    /// Real, 23 Dec: an approved Cmd+Q for Calculator quit Freefall, whose card still had the keyboard.
+    @Test func noKeyGoesOutWhileFreefallHasTheKeyboard() {
+        let display = DisplayGeometry(id: 1, x: 0, y: 0, widthPt: 1280, heightPt: 800, scale: 1)
+        for cmd in [Command.press(keys: ["cmd", "q"]), .type(text: "hi")] {
+            for gives in [true, false] {
+                let poster = RecordingPoster(), e = Executor(mode: .drive, poster: poster)
+                var postedBefore: Int?
+                e.yieldKeyboard = { postedBefore = poster.log.count; return gives }
+                let out = e.execute(cmd, mapping: Displays.mapping(for: display))
+                #expect(out.ok == gives && postedBefore == 0 && poster.log.isEmpty == !gives)
+            }
+            let poster = RecordingPoster(), e = Executor(mode: .drive, poster: poster)
+            e.ownKeyboard = { true }  // a card opened just after
+            #expect(!e.execute(cmd, mapping: Displays.mapping(for: display)).ok)
+            #expect(!poster.log.contains { $0.0.kind == .keyDown || $0.0.kind == .unicode })
+        }
+        let poster = RecordingPoster(), e = Executor(mode: .drive, poster: poster)
+        var asked = false
+        e.yieldKeyboard = { asked = true; return false }
+        #expect(e.execute(.click(x: 50, y: 50, button: .left, count: 1), mapping: Displays.mapping(for: display)).ok && !asked)
+    }
+
+    @MainActor @Test func freefallNeverObeysItsOwnShortcut() {
+        func key(_ flags: CGEventFlags, ours: Bool) -> CGEvent? {
+            let e = CGEvent(keyboardEventSource: nil, virtualKey: 12, keyDown: true)
+            e?.flags = flags
+            if ours { e?.setIntegerValueField(.eventSourceUserData, value: Freefall.eventTag) }
+            return e
+        }
+        let panel = OrbPanel()
+        #expect(OwnWindows.ignores(key(.maskCommand, ours: true), key: panel) && OwnWindows.ignores(key(.maskCommand, ours: true), key: nil))
+        #expect(!OwnWindows.ignores(key(.maskCommand, ours: false), key: panel), "the user's own Cmd+Q still works")
+        #expect(!OwnWindows.ignores(key([], ours: true), key: panel))
+        #expect(!OwnWindows.ignores(key(.maskCommand, ours: true), key: NSWindow()))
+    }
+
     @Test func aPageFromAnotherAppNamesItsBrowser() {
         #expect(PageReader.otherApp("Safari", pid: 5, worked: 6) == "Safari")
         #expect(PageReader.otherApp("Safari", pid: 5, worked: 5) == nil)
