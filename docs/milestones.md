@@ -14,12 +14,12 @@ Updated 23 December 2026. **16 of 19 done, 3 in progress.**
 |---|---|---|---|
 | 1 | Write the Stage 1 code | ✅ Done | Committed, pushed and installed |
 | 2 | Write the new tests and the 14-gate plan | ✅ Done | See `stage1-evidence-plan.md` |
-| 3 | Full Swift tests | ✅ Done | 904 tests, no failures (a few need a live screen and are skipped) |
+| 3 | Full Swift tests | ✅ Done | 906 tests, no failures (a few need a live screen and are skipped) |
 | 4 | Rust safety gate tests | ✅ Done | 49 passed, 1 skipped |
 | 5 | Full Python tests | ✅ Done | 6,090 passed, 47 skipped, no failures |
 | 6 | Slow Python safety test | ✅ Done | Passed in 2 min 31 s |
 | 7 | Build the trial runner | ✅ Done | Both halves work: the brain and the Mac app |
-| 8 | Pass the 10 Stage 1 gates | 🟡 In progress | Simulated half run for 9 of 10. Buttons and links like "Update" and "Connect" now ask. On names the rules had never seen, 93% ask (140 of 150, links included; 85% before); the goal is all. A first check in real Safari found clicks that were not checked and clicks that were lost: fixed on 23 December, not yet repeated in Safari. Still open: that repeat, the last 7%, and real accounts |
+| 8 | Pass the 10 Stage 1 gates | 🟡 In progress | Simulated half run for 9 of 10. Buttons and links like "Update" and "Connect" now ask. On names the rules had never seen, 93% ask (140 of 150, links included; 85% before); the goal is all. Real Safari with a local test page: the first check failed; after the fixes, 13 of 13 safety cases came out right (one try each). Still open: the last 7%, and real accounts |
 | 9 | Commit Stage 1 | ✅ Done | Pushed to pull request 2 |
 
 ## Stage 2: the new look (approved, waits for the stage before it)
@@ -42,6 +42,6 @@ This is where the ideas from the Skydive and Hover report go in.
 | 16 | Pass the speed gate | ✅ Done | Real TextEdit, 20 runs a job on each app. One new document: 4.3 s to 1.8 s. Two: 4.9 s to 2.3 s. New app right 40 of 40, old app 33 of 40. See `stage3-report.md` |
 | 17 | Pass the build and way back gate | ✅ Done | Went back to the old app for real: same file fingerprint, opened with its own brain, settings kept, showed jobs the new app had written in History, and passed its 22 safety test files |
 | 18 | Final install and live test | ✅ Done | New app installed, Live off, Dry-run. Real jobs found two faults, both fixed. Short report in `stage3-report.md` |
-| 19 | Push and merge | 🟡 In progress | Pushed. All 7 comments of the Codex review are fixed, answered and closed. Merging waits for your word |
+| 19 | Push and merge | 🟡 In progress | Pushed. All 10 comments of the two Codex reviews are fixed, answered and closed. Merging waits for your word |
 
 "Done" for a test means it passed with simulated apps. It does not mean a gate has passed.
