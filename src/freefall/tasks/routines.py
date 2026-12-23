@@ -233,6 +233,9 @@ class Recording:
     def acknowledge(self, cmd: Command, hit: dict | None = None, expect: dict | None = None) -> None:
         if not self.eligible or cmd.verb not in MUTATING:
             return
+        if cmd.asks:
+            self.eligible = False  # a replay has no model to say "ask first" again
+            return
         el0 = (hit or command_element(cmd)) if cmd.verb == "el_type" else None
         if el0 and el0.get("role") in SLOT_ROLES and not _search_field(el0):
             # Typing into a text area or an ordinary field: only text the

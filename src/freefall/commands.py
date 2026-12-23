@@ -216,6 +216,9 @@ class Command:
     # The line as the model wrote it, when `raw` was rewritten (coordinates
     # converted from the model's grid). Shown back to that model.
     source: str | None = None
+    # The model wrote `ask` in front: the user is asked first. It only ever
+    # adds a question; without it every rule of the gate still applies.
+    asks: bool = False
 
     def summary(self) -> str:
         return self.raw
@@ -682,6 +685,10 @@ THINK_UNCLOSED = (
 )
 
 
+# `ask press #4`: in front of a command line only ("ask the user ..." is prose).
+_ASK_FIRST = re.compile(r"\s*ask(?:\s+first)?:?\s+(?=[a-z])")
+
+
 @dataclass
 class LineParser:
     """Feed streamed text; get complete, validated commands back immediately.
@@ -750,6 +757,9 @@ class LineParser:
             if not rest or re.fullmatch(r"[A-Za-z0-9_-]+", rest) and rest.lower() not in VERBS:
                 return []
             line = rest
+        asks = _ASK_FIRST.match(line)
+        if asks:
+            line = line[asks.end():]
         if self.space == NORM1000:
             # Validate on the grid (0..1000 inclusive), then convert.
             p = parse_line(line, width=GRID + 1, height=GRID + 1, index=self.count, elements=self.elements)
@@ -761,6 +771,8 @@ class LineParser:
             if stripped:
                 self.prose.append(stripped)
             return []
+        if asks and isinstance(p, Command):
+            p.asks = True
         self.count += 1
         return [p]
 

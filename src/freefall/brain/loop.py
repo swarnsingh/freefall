@@ -1847,6 +1847,7 @@ class Brain:
             sub = parse_line(line, width=f.width, height=f.height)
             if not isinstance(sub, Command) or sub.verb == "point":
                 return False
+            sub.asks = cmd.asks
             sub_index += 1
             now = self.clock.now()
             t = ActionTiming(timing.turn, timing.index, f"{line}  [point {sub_index}]", f.t, now, now, now, now)
@@ -2138,7 +2139,7 @@ class Brain:
         self._step_to_verify = None
         status, expect = verify.step_result(before, after, acted)
         self._log("verify", status=status, line=cmd.raw, expect=next(iter(expect)))
-        if status == verify.OK or not is_critical(acted):
+        if status == verify.OK or not (is_critical(acted) or cmd.asks):
             return
         if cmd.verb in PRESSES:  # what was typed may never show (a password field)
             self._unseen = True  # a done after it is not taken as done
@@ -2151,7 +2152,9 @@ class Brain:
         """Before a done counts: a critical last step (Send, Update) must show
         some result in the app. Waits a moment for the app's next table; the
         same table still holding for a newer frame means nothing changed."""
-        if self.elements is None or self._step_to_verify is None or not is_critical(self._step_to_verify[2]):
+        if self.elements is None or self._step_to_verify is None or not (
+            is_critical(self._step_to_verify[2]) or self._step_to_verify[0].asks
+        ):
             return
         cmd, before, acted = self._step_to_verify
         if before is None or cmd.verb not in PRESSES:

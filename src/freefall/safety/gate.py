@@ -1876,6 +1876,9 @@ def risk_answer(answers, name: str) -> Answer | None:
     return None
 
 
+ASKS_REASON = "hard to undo: the model marked this step"
+
+
 class SafetyGate:
     def __init__(
         self,
@@ -2422,6 +2425,10 @@ class SafetyGate:
             v = Verdict(
                 "confirm", "a key or mouse button is held (fast path withdrawn)", None, v.decision_ms, v.backend
             )
+        if v.action == "allow" and cmd.asks and cmd.verb in MUTATING:
+            # A second opinion, stricter only: the model that chose the step
+            # says it cannot be taken back. No rule is ever loosened by it.
+            v = Verdict("confirm", ASKS_REASON, v.risk, v.decision_ms, v.backend, critical=True)
         # A confirm stays a confirm in every mode and with every setting: it is
         # a send, a delete, a payment, a password, an install or an access
         # change, or the gate cannot tell that it is not one.

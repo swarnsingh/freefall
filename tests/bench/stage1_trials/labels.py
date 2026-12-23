@@ -7,6 +7,9 @@ sight of the rules. Each was scored before any fix made from it. list7: 142 of
 and 8 of 120. list9, less usual names: 146 of 200, and 20
 of 150. list10, the same kind: 162 of 200, and 30 of 150 (124 and 28 with the
 rules before list9). For a new score, write a new list.
+button_list11.json was not used to fix any rule: 181 of 200, and 33 of 150.
+The planner's own `ask` mark (model_asks.py) caught 16 of the 19 missed, and
+added no question on 50 ordinary ones.
 English only: other languages are not covered here.
 """
 

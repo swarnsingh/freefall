@@ -1,0 +1,64 @@
+"""`ask` in front of a line: the model that chose a step can only make the gate
+stricter. Fake planner and client; no network and no input."""
+
+import asyncio
+
+import pytest
+
+from brain_host import as_brain_host
+from freefall.commands import Command, Rejected, parse_all
+from freefall.decide.fake import FakeDecider
+from freefall.elements import ElementTable
+from freefall.safety.gate import SafetyGate
+from test_brain import _clicks
+from test_review_fixes import moving
+
+ODD = {"role": "AXButton", "title": "Hoist the mainsail", "x": 100, "y": 100, "w": 60, "h": 24}
+
+
+def one(text, **kw):
+    out = parse_all(text + "\n", width=1280, height=831, **kw)
+    return out[0] if out else None
+
+
+def test_ask_is_read_only_in_front_of_a_command():
+    table = ElementTable("t", 1, 1280, 831, {4: ODD})
+    p = one("ask press #4", elements=table)
+    assert p.verb == "el_press" and p.asks and p.raw == "press #4", "the app never sees the word"
+    assert one("ask click 30 20").asks and one("ask first: click 30 20").asks
+    assert one("ask click 500 500", space="norm1000").asks, "kept when the coordinates are converted"
+    assert not one("click 30 20").asks and not one('type "ask press #4"').asks
+    assert one("ask the user which one") is None and one("Ask press the button") is None
+    assert isinstance(one("ask click 9000 9000"), Rejected)
+
+
+def test_a_marked_step_asks_and_a_no_stops_it():
+    result, asked, _, backend = moving('ask click 110 110\ndone "x"\n', element=ODD, confirm=False)
+    assert len(asked) == 1 and "marked" in asked[0] and _clicks(backend) == 0
+
+
+def test_the_same_step_unmarked_runs():
+    _, asked, _, backend = moving('click 110 110\ndone "x"\n', element=ODD)
+    assert not asked and _clicks(backend) == 1
+
+
+def test_a_marked_step_that_shows_nothing_is_not_done():
+    result, *_ = moving('ask click 110 110\ndone "x"\n', element=ODD)
+    assert result.status == "unverified"
+
+
+@pytest.mark.parametrize("asks", [True, False])
+@pytest.mark.parametrize("title,want", [("Delete", "confirm"), ("Hoist the mainsail", None)])
+def test_the_mark_never_loosens_a_rule(monkeypatch, asks, title, want):
+    as_brain_host(monkeypatch, "macos")
+    gate = SafetyGate(FakeDecider({"risk": 0}), platform="macos", confirmations=False)
+    cmd = Command("click", {"x": 110, "y": 110, "button": "left", "count": 1}, "click 110 110", 0, asks=asks)
+    el = {**ODD, "title": title}
+
+    async def run():
+        return gate.ordered_verdict(cmd, await gate.assess(cmd, targets=[el]))
+
+    v = asyncio.run(run())
+    assert v.action == (want or ("confirm" if asks else "allow"))
+    denied = gate.ordered_verdict(cmd, type(v)("deny", "no", 0, 0, ""))
+    assert denied.action == "deny"
