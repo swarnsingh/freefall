@@ -191,3 +191,28 @@ def test_a_window_that_went_away_is_changed():
 def test_the_apps_question_is_asked():
     sheet = _table(2, dict(n=1, role="AXButton", title="Save", layer="sheet", dialog="Keep this?", x=1, y=1, w=9, h=9))
     assert _outcome(sheet) == "asked"
+
+
+def test_only_other_apps_seen_is_no_proof_that_the_close_failed():
+    from dataclasses import replace
+
+    finder = replace(_table(2, dict(n=1, role="AXButton", title="New Folder", x=1, y=1, w=9, h=9)), app="Finder")
+    assert _outcome(finder) == "away"
+
+
+@pytest.mark.parametrize("seen, was, now, want", [
+    ("away", True, False, "changed"),  # it quit
+    ("away", True, True, "away"),
+    ("away", None, False, "away"),  # never known by that name: proves nothing
+    ("unchanged", True, None, "unchanged"),
+    ("asked", True, False, "asked"),
+])
+def test_an_app_that_is_no_longer_running_did_close(monkeypatch, seen, was, now, want):
+    import freefall.server.session as session
+
+    class S:
+        async def watch_close_sheet(self, app, before):
+            return seen
+
+    monkeypatch.setattr(session, "app_open", lambda name: now)
+    assert asyncio.run(Session.close_outcome(S(), "TextEdit", None, was)) == want

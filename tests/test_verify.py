@@ -1,6 +1,7 @@
 """T2: the model-free step verifier (brain/verify.py)."""
 
-from freefall.brain.verify import MISMATCH, OK, UNKNOWN, check, diff
+from freefall.brain import verify
+from freefall.brain.verify import MISMATCH, OK, UNKNOWN, check, diff, step_result
 from freefall.elements import ElementTable
 
 
@@ -109,3 +110,13 @@ def test_a_long_text_is_not_proved_by_its_start():
     assert check(want, None, field("x" * 180 + "WRONG"), {"body": sent}) == UNKNOWN
     assert check(want, None, field("x" * 120), {"body": sent}) == UNKNOWN
     assert check(want, None, field("bread"), {"body": "milk"}) == MISMATCH
+
+
+def test_a_control_missing_from_a_cut_short_first_read_has_not_appeared():
+    from dataclasses import replace
+
+    want, body = {"appears": {"role": "AXTextArea"}}, table(AREA)
+    cut = replace(table(), truncated=True)
+    assert check(want, cut, body) == UNKNOWN
+    assert step_result(cut, body)[0] == UNKNOWN
+    assert check(want, table(), body) == OK

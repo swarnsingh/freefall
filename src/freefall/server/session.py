@@ -5,6 +5,7 @@ import json
 import math
 import re
 import struct
+import subprocess
 import sys
 import time
 import unicodedata
@@ -380,6 +381,20 @@ LIVE_TOOL_STOP_WAIT_S = 2.0
 MAX_TALK_S = 120
 
 
+def app_open(name: str) -> bool | None:
+    """Whether macOS lists a running app with this name now; None when it
+    cannot be told. Read only (NSWorkspace's own list goes stale here: it is
+    only refreshed by a run loop, which the brain does not have)."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        r = subprocess.run(["/usr/bin/lsappinfo", "find", f"LSDisplayName={name}"], capture_output=True, timeout=1)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return bool(r.stdout.strip()) if r.returncode == 0 else None
+
+
+
 class Session:
     def __init__(self, cfg, ws=None, task_ids=None):
         self.ws = ws
@@ -636,13 +651,14 @@ class Session:
         Returns what the screen showed: "asked" (the app's question was read out),
         "changed" (the window or its contents changed, so the close did something),
         "unchanged" (nothing on screen changed: the shortcut did not reach the app,
-        as Cmd+W sent to an app that is not in front), or "unknown" (no element
+        as Cmd+W sent to an app that is not in front), "away" (only other apps
+        were seen since: it may have closed or not), or "unknown" (no element
         tables to judge by)."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + CLOSE_SHEET_WAIT_S
         table = before
         base = self.screen_signature(before)
-        changed = False
+        changed = own = away = False
         while (left := deadline - loop.time()) > 0:
             try:
                 async with asyncio.timeout(left):
@@ -650,7 +666,9 @@ class Session:
             except TimeoutError:
                 break
             if table.app and table.app != app:
+                away = True
                 continue  # whole screen: another app's table is not this dialog
+            own = True
             changed = changed or self.screen_signature(table) != base
             names, question = [], ""
             for e in table.elements.values():
@@ -673,7 +691,17 @@ class Session:
                 return "asked"
         if changed:
             return "changed"
-        return "unchanged" if self.uses_elements else "unknown"
+        if not self.uses_elements:
+            return "unknown"
+        return "away" if away and not own else "unchanged"
+
+    async def close_outcome(self, app: str, before, was_open: bool | None) -> str:
+        """watch_close_sheet, and for an app that was running and is not any
+        more: "changed". An app that quit sends no table to see it by."""
+        outcome = await self.watch_close_sheet(app, before)
+        if outcome in ("unchanged", "away") and was_open and await asyncio.to_thread(app_open, app) is False:
+            return "changed"
+        return outcome
 
     async def request(self, key, kind, timeout, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
@@ -2215,6 +2243,10 @@ class Session:
                     if named_button:
                         b.gate.approvals.grant(table.get(intent.element[1]), task_id=t.id)
                 before = self.elements.latest
+                closing = intent.expected_app or followup or "The app"
+                was_open = None
+                if (intent.user_close or followup) and not b.cfg.dry_run:
+                    was_open = await asyncio.to_thread(app_open, closing)
                 pages = await self.open_pages(t, b, intent.links, lines) if intent.kind == "links" else ""
                 if not pages:
                     await b.raw(lines)
@@ -2222,15 +2254,21 @@ class Session:
                 ran = not failed and len(b.timings) >= len(lines)
                 outcome = ""
                 if ran and not b.cfg.dry_run and (intent.user_close or followup):
-                    closing = intent.expected_app or followup or "The app"
-                    outcome = await self.watch_close_sheet(closing, before)
+                    outcome = await self.close_outcome(closing, before, was_open)
                     if outcome == "unchanged" and intent.user_close and not followup and intent.expected_app:
                         # Keys sent to an app that is not in front can miss its menu shortcuts
                         # (live: Cmd+W to a background TextEdit did nothing yet was reported done).
                         # Bring it forward once and send the same shortcut again.
                         before = self.elements.latest
                         await b.raw([f'open "{closing}"', *lines])
-                        outcome = await self.watch_close_sheet(closing, before)
+                        outcome = await self.close_outcome(closing, before, was_open)
+                    if outcome == "away":
+                        # Never sent again: it may have worked, and opening the
+                        # app to retry would undo it or close something else.
+                        raise instant.InstantError(
+                            f"I pressed the close shortcut in {closing}, but could not see whether it closed. "
+                            "I did not press it again."
+                        )
                     if outcome == "unchanged":
                         raise instant.InstantError(
                             f"I pressed the close shortcut in {closing}, but nothing changed on screen, "

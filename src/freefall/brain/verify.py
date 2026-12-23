@@ -145,7 +145,8 @@ def check(
             return OK if now > 0 else (UNKNOWN if partial else MISMATCH)
         was = _find(before, arg)
         if now > was:
-            return OK
+            # A first read that was cut short may just have missed it.
+            return UNKNOWN if _incomplete(before) else OK
         if now == 0:
             return UNKNOWN if partial else MISMATCH
         return UNKNOWN  # it was already there: this step proves nothing

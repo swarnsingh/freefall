@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import asyncio
+import json
 from unittest.mock import AsyncMock
 
 import pytest
@@ -300,3 +301,28 @@ def test_planner_that_goes_quiet_after_a_command_ends_the_reply(monkeypatch):
 
     asyncio.run(run())
     assert len(attempts) == 1 and _clicks(backend) == 1
+
+
+def test_a_close_that_could_not_be_seen_is_not_sent_again(monkeypatch):
+    """Quitting TextEdit left only Finder on screen; it was reopened and quit again."""
+    as_brain_host(monkeypatch, "macos")
+
+    async def run():
+        async with client("drive", decider="local") as (ws, s):
+            async def outcome(*_):
+                return "away"
+
+            s.close_outcome = outcome
+            await send(ws, "client.state", frontmost_app="Safari")
+            await send(ws, "input.text.append", text="close this tab in Safari")
+            q = await until(ws, "confirm.request")
+            await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=True)
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            await ack(ws, cmd)
+            kinds = []
+            while not kinds or kinds[-1]["type"] != "error":
+                kinds.append(json.loads(await asyncio.wait_for(ws.recv(), 3)))
+            assert "could not see whether it closed" in kinds[-1]["data"]["message"]
+            assert not [e for e in kinds if e["type"] == "computer.commands"]
+
+    asyncio.run(run())

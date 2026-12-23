@@ -3156,11 +3156,15 @@ class Brain:
             if early is not None:
                 try:
                     p = await early
+                    if p is not None and p >= self.cfg.early_done_threshold:
+                        # The last step's own check may not have run yet when
+                        # this one began: its answer counts first.
+                        await self._verify_critical_step()
                 except BaseException:
                     turn_task.cancel()
                     await asyncio.gather(turn_task, return_exceptions=True)
                     raise
-                if p is not None and p >= self.cfg.early_done_threshold:
+                if p is not None and p >= self.cfg.early_done_threshold and not self._unseen:
                     turn_task.cancel()
                     await asyncio.gather(turn_task, return_exceptions=True)
                     self._hold = None
