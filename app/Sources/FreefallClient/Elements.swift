@@ -34,6 +34,16 @@ public enum ElementReader {
         return (true, st)
     }
 
+    /// Chrome answers AXManualAccessibility with "unsupported". It builds the
+    /// tree of its pages (about 250 ms, Chrome 159) once an assistive app asks
+    /// for the role of the application itself; reading its windows is not
+    /// enough. Only a read, so nothing in the browser is changed, and done for
+    /// every table because Chrome may drop the tree again.
+    static func wakePageTree(_ app: AXUIElement) {
+        var role: CFTypeRef?
+        AXUIElementCopyAttributeValue(app, kAXRoleAttribute as CFString, &role)
+    }
+
     static func enableElectronAccessibility(_ app: NSRunningApplication) {
         let pid = app.processIdentifier
         electronLock.lock()
@@ -82,7 +92,10 @@ public enum ElementReader {
     public static func read(of app: NSRunningApplication?, mapping: Mapping?, limit: Int = ElementOrdering.defaultLimit)
         -> (entries: [ElementEntry<AXNode>], truncated: Bool, scan: String?)
     {
-        if let app { enableElectronAccessibility(app) }
+        if let app {
+            if app.processIdentifier != getpid() { wakePageTree(AXUIElementCreateApplication(app.processIdentifier)) }
+            enableElectronAccessibility(app)
+        }
         var scan: String?
         let (_, found) = AXSearch.collect(of: app, mapping: mapping, limit: limit * 3, maxNodes: maxNodes) { scan = $0 }
         let entries: [ElementEntry<AXNode>] = found.compactMap { node, info in

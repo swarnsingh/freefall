@@ -914,6 +914,9 @@ public final class SecureFieldMask: @unchecked Sendable {
         }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, messagingTimeout)
+        // Chrome refuses the flag, so this runs again every `retryAfter`: its
+        // password fields are only in the tree while its pages are awake.
+        ElementReader.wakePageTree(app)
         let outcome = turnOn(app, read: { el in
             var current: CFTypeRef?
             let err = AXUIElementCopyAttributeValue(el, manualAccessibility, &current)
