@@ -318,6 +318,14 @@ public final class Executor {
         return nil
     }
 
+    /// The app a click at `p` reaches. A real click (Drive, whole screen)
+    /// lands on whatever is on top, a floating panel included; elsewhere it
+    /// goes to the app the command is for.
+    func clickRecipient(at p: CGPoint) -> (pid: pid_t, panel: Bool)? {
+        if mode == .drive, targetApp == nil { return Apps.clickOwner(at: p, own: ownPID) }
+        return targetPID(at: p, waitForLaunch: false).map { ($0, false) }
+    }
+
     // MARK: - Execute
 
     /// Marks the time this executor acts, so nothing it posts can approve

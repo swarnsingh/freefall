@@ -1081,11 +1081,15 @@ class Brain:
             el = {**el, "role": "AXLink"}
         self._point_hit = (cmd, el)
         known = self._hit(cmd.args["x"], cmd.args["y"])
+        plan = plan or {}
         if el is None:
+            spot = {"role": "", "x": cmd.args["x"], "y": cmd.args["y"], "w": 1, "h": 1}
+            v = self.gate.judge_targets(cmd, v, [spot], plan.get("app"), plan.get("table"))
+            if v.action == "deny":
+                return v
             if kind == "plain" or known is not None or v.action == "confirm":
                 return v
             return Verdict("confirm", "what is under this point could not be read", v.risk, v.decision_ms, v.backend)
-        plan = plan or {}
         return self.gate.judge_targets(cmd, v, [el], plan.get("app"), plan.get("table"))
 
     def _names(self, cmd: Command) -> str:

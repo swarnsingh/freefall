@@ -293,6 +293,28 @@ public enum Apps {
         return nil
     }
 
+    /// Whose window a real click at `p` lands on, floating panels, menus and
+    /// the Dock included. `panel`: it is not an ordinary window.
+    static func clickOwner(_ info: [[String: Any]], at p: CGPoint, front: pid_t?, own: pid_t) -> (pid: pid_t, panel: Bool)? {
+        for w in info {
+            let layer = (w[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
+            guard layer < Int(CGWindowLevelForKey(.cursorWindow)),
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat],
+                  CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0).contains(p),
+                  (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 > 0,
+                  let pid = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, pid != own else { continue }
+            // The menu bar is drawn by the system and belongs to the app in front.
+            if layer == Int(CGWindowLevelForKey(.mainMenuWindow)), let front { return (front, true) }
+            return (pid, layer != 0)
+        }
+        return nil
+    }
+
+    static func clickOwner(at p: CGPoint, own: pid_t) -> (pid: pid_t, panel: Bool)? {
+        guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        return clickOwner(info, at: p, front: frontmost?.processIdentifier, own: own)
+    }
+
     /// The app to bring forward before a click at `p`: the owner of the
     /// ordinary window there when another app is in front or one of Freefall's
     /// own windows covers it (the first click on a window behind only brings

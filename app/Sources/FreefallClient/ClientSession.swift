@@ -850,8 +850,8 @@ public final class ClientSession {
             if at.count == 2, let m = mapping {
                 let g = m.toGlobal(Double(at[0]), Double(at[1]))
                 let p = CGPoint(x: g.x, y: g.y)
-                if let pid = executor.targetPID(at: p, waitForLaunch: false) {
-                    hit = AXSearch.hit(at: p, pid: pid, mapping: m)
+                if let (pid, panel) = executor.clickRecipient(at: p) {
+                    hit = AXSearch.hit(at: p, pid: pid, panel: panel, mapping: m)
                     name = NSRunningApplication(processIdentifier: pid)?.localizedName
                 }
             }

@@ -2347,6 +2347,12 @@ class SafetyGate:
     ) -> Verdict:
         """`v` once more, now that what the line lands on is known: its name
         can only make it stricter."""
+        if v.action != "deny" and cmd.verb in MUTATING and targets:
+            # The first look did not know the target, so agent text right next
+            # to it counted as far away.
+            hit = inject.scan(table, targets[0])
+            if hit is not None and hit.near:
+                return Verdict("deny", inject.reason(hit), v.risk, v.decision_ms, v.backend)
         if v.action == "allow" and (why := self.floor(cmd, "", targets)):
             v = Verdict("confirm", why, v.risk, v.decision_ms, v.backend)
         return self.apply_critical(cmd, v, targets, "", app, table)

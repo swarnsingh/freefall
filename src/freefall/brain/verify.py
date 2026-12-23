@@ -25,12 +25,13 @@ import re
 from collections import Counter
 
 from ..commands import element_name
-from ..elements import LAYERS, MAX_TEXT, ElementTable
+from ..elements import LAYERS, ElementTable
 
 OK, MISMATCH, UNKNOWN = "ok", "mismatch", "unknown"
 NONE = {"none": True}
 FIELD_ROLES = ("AXTextArea", "AXTextField", "AXSearchField", "AXComboBox")
 SECURE_ROLES = ("AXSecureTextField",)
+CUT_VALUE = 100  # the client sends at most 120 characters of a value, spaces then collapse
 WINDOW_ROLE = "AXWindow"
 
 
@@ -165,8 +166,11 @@ def check(
         role, value = _focused_value(after)
         if role is None or role in SECURE_ROLES:
             return UNKNOWN
-        needle = _norm(text)[: MAX_TEXT - 20]
-        return OK if needle in _norm(value or "") else MISMATCH
+        if _norm(text) in _norm(value or ""):
+            return OK
+        # A long value is cut on its way here: the rest of it was not read, so
+        # neither the start of the text nor its absence proves anything.
+        return UNKNOWN if len(value or "") >= CUT_VALUE else MISMATCH
     if kind == "window_count_delta" and type(arg) is int:
         if before is None or partial:
             return UNKNOWN

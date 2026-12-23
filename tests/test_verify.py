@@ -97,3 +97,15 @@ def test_a_control_missing_from_a_cut_short_read_has_not_disappeared():
     assert check(gone, table(send), table()) == OK
     assert check(gone, table(send), table(truncated=True)) == UNKNOWN
     assert check(gone, table(send), table(scan="node_budget")) == UNKNOWN
+
+
+def test_a_long_text_is_not_proved_by_its_start():
+    want, sent = {"focused_value_contains": "slot:body"}, "x" * 180 + "CORRECT"
+
+    def field(value):
+        return table({"role": "AXTextArea", "value": value, "focused": True})
+
+    assert check(want, None, field(sent), {"body": sent}) == OK
+    assert check(want, None, field("x" * 180 + "WRONG"), {"body": sent}) == UNKNOWN
+    assert check(want, None, field("x" * 120), {"body": sent}) == UNKNOWN
+    assert check(want, None, field("bread"), {"body": "milk"}) == MISMATCH

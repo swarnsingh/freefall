@@ -57,6 +57,17 @@ import Testing
         #expect(stack.count == 1 && stack[0].isTarget, "nor does it block a click in Private mode")
     }
 
+    @Test func aFloatingPanelTakesTheClickNotTheWindowUnderIt() {
+        func owner(_ w: [[String: Any]], front: pid_t? = 2) -> [Int32]? {
+            Apps.clickOwner(w, at: p, front: front, own: own).map { [$0.pid, $0.panel ? 1 : 0] }
+        }
+        let pointer = Self.win(1, layer: Int(CGWindowLevelForKey(.cursorWindow)))
+        #expect(owner([pointer, Self.win(5, layer: 3), Self.win(2)]) == [5, 1])
+        #expect(owner([pointer, Self.win(9), Self.win(2)]) == [2, 0], "Freefall's own window is moved out of the way")
+        #expect(owner([Self.win(1, layer: Int(CGWindowLevelForKey(.mainMenuWindow))), Self.win(3)]) == [2, 1], "the menu bar is the front app's")
+        #expect(owner([]) == nil)
+    }
+
     @Test func aPageFromAnotherAppNamesItsBrowser() {
         #expect(PageReader.otherApp("Safari", pid: 5, worked: 6) == "Safari")
         #expect(PageReader.otherApp("Safari", pid: 5, worked: 5) == nil)

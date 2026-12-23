@@ -90,7 +90,8 @@ extension ApprovalBinding {
             guard let point else { return nil }
             let mode = executor.mode
             return contentReader {
-                guard let pid = executor.targetPID(at: point, waitForLaunch: false) else { return nil }
+                guard let pid = executor.clickRecipient(at: point)?.pid else { return nil }
+                if mode == .drive, executor.targetApp == nil { return AXNode.application(pid: pid).elementOrDeepest(at: point) }
                 // In Drive the click lands on whatever window is on top there.
                 if mode == .drive, Apps.pidAt(point, excluding: [executor.ownPID]) != pid { return nil }
                 return AXNode.application(pid: pid).elementOrDeepest(at: point)

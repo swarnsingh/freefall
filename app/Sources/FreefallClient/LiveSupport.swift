@@ -39,16 +39,21 @@ public enum AXSearch {
     /// What a click at `p` in `pid` would hit: the control there, or the text,
     /// picture or cell when no control holds it. `unknown` when the app does
     /// not answer, for a password field and for a control with no name at all.
-    static func hit(at p: CGPoint, pid: pid_t, mapping: Mapping) -> (Hit, AXElementInfo?) {
+    /// `panel`: a floating panel is on top there. It may let clicks through to
+    /// what is under it, so an empty spot on it proves nothing.
+    static func hit(at p: CGPoint, pid: pid_t, panel: Bool = false, mapping: Mapping) -> (Hit, AXElementInfo?) {
         guard let node = AXNode.application(pid: pid).elementOrDeepest(at: p) else { return (.unknown, nil) }
         var chain = [node]
         while chain.count < 10, let up = chain.last?.parent, !["AXWindow", "AXSheet", "AXApplication", "AXWebArea"].contains(up.role) { chain.append(up) }
         let press = chain.first { AXNode.pressRoles.contains($0.role) || AXNode.textRoles.contains($0.role) }
-        guard let target = press ?? chain.first(where: { roles.contains($0.role) }) else { return (.plain, nil) }
+        guard let target = press ?? chain.first(where: { roles.contains($0.role) }) else {
+            let opens = chain.contains { ["AXDockItem", "AXMenuBarItem"].contains($0.role) }  // these only open something
+            return (panel && !opens ? .unknown : .plain, nil)
+        }
         let around = ElementContext.inheritedDialogText(target)
         guard var info = collect(roots: [target], mapping: mapping, limit: 1, maxNodes: 1,
                                  read: { $0.attributes($1) }, children: { $0.children }).first?.1 else {
-            return (press == nil ? .plain : .unknown, nil)
+            return (press == nil && !panel ? .plain : .unknown, nil)
         }
         if !around.isEmpty { info.dialog = around }
         return (.element, info)
