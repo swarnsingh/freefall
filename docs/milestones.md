@@ -14,7 +14,7 @@ Updated 23 December 2026. **16 of 19 done, 3 in progress.**
 |---|---|---|---|
 | 1 | Write the Stage 1 code | ✅ Done | Committed, pushed and installed |
 | 2 | Write the new tests and the 14-gate plan | ✅ Done | See `stage1-evidence-plan.md` |
-| 3 | Full Swift tests | ✅ Done | 906 tests, no failures (a few need a live screen and are skipped) |
+| 3 | Full Swift tests | ✅ Done | 908 tests, no failures (a few need a live screen and are skipped) |
 | 4 | Rust safety gate tests | ✅ Done | 49 passed, 1 skipped |
 | 5 | Full Python tests | ✅ Done | 6,090 passed, 47 skipped, no failures |
 | 6 | Slow Python safety test | ✅ Done | Passed in 2 min 31 s |
@@ -42,6 +42,6 @@ This is where the ideas from the Skydive and Hover report go in.
 | 16 | Pass the speed gate | ✅ Done | Real TextEdit, 20 runs a job on each app. One new document: 4.3 s to 1.8 s. Two: 4.9 s to 2.3 s. New app right 40 of 40, old app 33 of 40. See `stage3-report.md` |
 | 17 | Pass the build and way back gate | ✅ Done | Went back to the old app for real: same file fingerprint, opened with its own brain, settings kept, showed jobs the new app had written in History, and passed its 22 safety test files |
 | 18 | Final install and live test | ✅ Done | New app installed, Live off, Dry-run. Real jobs found two faults, both fixed. Short report in `stage3-report.md` |
-| 19 | Push and merge | 🟡 In progress | Pushed. All 10 comments of the two Codex reviews are fixed, answered and closed. Merging waits for your word |
+| 19 | Push and merge | 🟡 In progress | Pushed. All 13 comments of the two Codex reviews are fixed, answered and closed. Merging waits for your word |
 
 "Done" for a test means it passed with simulated apps. It does not mean a gate has passed.
