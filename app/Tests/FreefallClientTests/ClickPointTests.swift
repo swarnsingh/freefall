@@ -47,6 +47,22 @@ import Testing
         }
     }
 
+    @Test func theKeyboardIsHandedBackBeforeAnyClickOrKey() {
+        let display = DisplayGeometry(id: 1, x: 0, y: 0, widthPt: 1280, heightPt: 800, scale: 1)
+        for cmd in [Command.click(x: 50, y: 50, button: .left, count: 1), .press(keys: ["a"]), .type(text: "hi")] {
+            let poster = RecordingPoster(), e = Executor(mode: .drive, poster: poster)
+            var postedBefore: Int?
+            e.yieldKeyboard = { postedBefore = poster.log.count }
+            #expect(e.execute(cmd, mapping: Displays.mapping(for: display)).ok)
+            #expect(postedBefore == 0 && !poster.log.isEmpty)
+        }
+    }
+
+    @MainActor @Test func onlyFreefallsFloatingPanelsGiveItBack() {
+        #expect(OwnWindows.holdsKeyboard(OrbPanel()))
+        #expect(!OwnWindows.holdsKeyboard(NSWindow()))
+    }
+
     @Test func aPageFromAnotherAppNamesItsBrowser() {
         #expect(PageReader.otherApp("Safari", pid: 5, worked: 6) == "Safari")
         #expect(PageReader.otherApp("Safari", pid: 5, worked: 5) == nil)

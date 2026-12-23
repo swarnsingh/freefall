@@ -178,6 +178,11 @@ public final class Executor {
         return (Double(p.x), Double(p.y))
     }
 
+    /// Before a real click or key: Freefall's bar or card may still hold the
+    /// keyboard while the app is in front. The first click would then only give
+    /// the app its focus back and be lost. Never set with a fake poster.
+    var yieldKeyboard: () -> Void = {}
+
     /// Whole screen, Drive: the app whose window a click at this point needs
     /// brought forward first (`Apps.behind`). Never set with a fake poster.
     var behindClick: (CGPoint) -> pid_t? = { _ in nil }
@@ -273,6 +278,7 @@ public final class Executor {
         self.poster = poster ?? (mode == .dryRun || mode == .guide ? RecordingPoster() : CGEventPoster())
         self.clock = clock
         // Only an executor that posts real clicks moves real windows.
+        if mode == .drive, poster == nil { yieldKeyboard = OwnWindows.giveBackKeyboard }
         if mode == .drive, poster == nil { behindClick = { [unowned self] p in
             guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
             return Apps.behind(info, at: p, front: self.frontmostPID(), own: self.ownPID, clickThrough: OwnWindows.snapshot().clickThrough)
@@ -463,6 +469,9 @@ public final class Executor {
             // (screenshots) never get them. Clicks stay HID events.
             var keyGuard: (() -> Bool)?
             var keysTo: PostTarget?
+            if check?.isCurrent() != false, planned.contains(where: { $0.kind == .mouseDown || $0.kind == .keyDown || $0.kind == .unicode }) {
+                yieldKeyboard()
+            }
             // The first click on a window that is behind only brings it
             // forward: do that first, or the click is lost and looks done.
             // The yes, Stop and the user's own input are checked after this.
