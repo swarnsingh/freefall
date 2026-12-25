@@ -73,6 +73,7 @@ from ..platforms import resolve_platform
 from . import verify
 from .browser_check import claim_problem, one_search, page_texts, search_proof
 from .prompt import build_context, system_prompt
+from .seen import SeenRows
 from .stream_guard import StreamGuard
 
 
@@ -142,6 +143,22 @@ APPROVED_UNSEEN = (
     "I did the step you approved once, but nothing I could see changed, so I can't tell if it worked. "
     "Please check before trying again"
 )
+
+
+# A job about a whole list gets one look back before it may end, when it took
+# this many turns or more.
+WHOLE_LIST = re.compile(r"\b(?:every|each|all|whole|entire|go through|how many|sab|saare|har)\b", re.I)
+WHOLE_LIST_TURNS = 4
+WHOLE_LIST_CHECK = (
+    "One check before this is done. Read the user's request and every later change to it again, word by word. Then write one "
+    "note that goes through the list from your notes and the rows, item by item, with its name: opened or read? fits all the "
+    "user's words, exceptions too, yes or no? changed yes or no? A title that only names a thing does not count as read. "
+    "Then put right what does not agree, one after the other: open what was not read, change a match that was missed, and set "
+    "an item that should have been left alone back to what it was. If all agree, write only the done line again, without say."
+)
+
+
+BLIND_CLICKS = ("click", "double", "drag")
 
 
 class PlannerStalled(RuntimeError):
@@ -224,6 +241,9 @@ RETARGET_POLL_S = 0.05
 # (public #1226): a refused line never reaches the client, so the screen
 # cannot change and more turns only repeat the refusal.
 REFUSED_TURNS_LIMIT = 3
+# Turns in a row without a change on the screen before a job past its normal
+# turn limit ends.
+IDLE_TURNS_LIMIT = 5
 REFUSED_STUCK = "every line was refused"
 # Told after an app opened in Background mode (the client said `open: app`).
 BACKGROUND_OPENED = (
@@ -328,6 +348,10 @@ def sends_keys(cmd: Command) -> bool:
 class BrainConfig:
     max_turns: int = 6
     max_seconds: float = 120.0
+    # Past max_turns or max_seconds a job goes on only while it makes progress,
+    # up to these (0: never). See Config.long_job.
+    long_turns: int = 0
+    long_seconds: float = 0.0
     max_tokens: int = 600
     frames_per_turn: int = 1
     app_response_timeout_s: float = 1.5
@@ -690,6 +714,8 @@ class Brain:
         # `done` lines refused on evidence. A planner that insists would spend
         # every turn on it, so the second one ends the run as unverified.
         self._claim_refusals = 0
+        self._whole_checked = False
+        self._left_unopened: int | None = None
         self._answered = False
         self._model_failed = False  # the last turn ended because the model call failed
         self._turn_commands = 0  # command lines of the current turn handed to the dispatcher
@@ -728,6 +754,13 @@ class Brain:
         # right after an action: a video, a ticker, an animated ad.
         self._changing_areas: list[list[int]] = []
         self._repeat_blocked: list[str] = []  # display lines for the stuck result
+        self.seen_rows = SeenRows()
+        self._interrupted_by = ""
+        self.denied_for = ""  # why the gate last refused a line
+        self._idle_turns = 0  # turns in a row that changed nothing on the screen
+        self._progress_at: float | None = None  # when an action last changed it
+        self._seen_table: object = None  # what the controls showed after the last turn
+        self.on_progress = None  # called at each turn that made progress
 
     # ------------------------------------------------------------------ utils
     def _log(self, type_: str, **fields) -> None:
@@ -761,6 +794,7 @@ class Brain:
             # switch (Esc twice) and a mouse takeover still stop the line.
             self._log("interrupt_ignored", reason=reason)
             return
+        self._interrupted_by = reason
         if reason.startswith("user"):
             self.takeovers += 1
             if self._target_pending:
@@ -1685,6 +1719,7 @@ class Brain:
             timing.dispatched_t = self.clock.now()
             self.confirmed.append(f"{cmd.as_written} (denied: {verdict.reason})")
             self.print(f"  DENIED {cmd.raw}: {verdict.reason}")
+            self.denied_for = verdict.reason
             self._finish_timing(timing)
             lets_go = cmd.verb == "release" and (
                 cmd.args.get("key") == "mouse" or (cmd.args.get("key") == "all" and self._held_at is not None)
@@ -2229,13 +2264,14 @@ class Brain:
                 f"Zooms from the previous turn use pixel bounds (left, top, right, bottom). {zooms}."
             )
         cursor_px = self._cursor_px(frame)
+        self.seen_rows.show(table)
         a = self.tasks.get(self.note_task_id) if self.note_task_id is not None else self.tasks.active()
         front = self.frontmost_app()  # read once: the context and the notes use the same reading
         parts = dict(
             task=planner_task(self.task),
             frame=frame,
             turn=turn,
-            max_turns=self.cfg.max_turns,
+            max_turns=max(self.cfg.max_turns, self.cfg.long_turns),
             held=self.executor.held.describe(),
             confirmed=self.confirmed,
             feedback=self.feedback,
@@ -2248,6 +2284,9 @@ class Brain:
             space=self.space,
             elements=table.lines(self.space, marks=True) if table else None,
             elements_truncated=bool(table and table.truncated),
+            elements_below=table.below if table is not None else 0,
+            seen_rows=None if self.cfg.guide else self.seen_rows.earlier(),
+            first_rows=None if self.cfg.guide else self.seen_rows.changed(),
             # An empty table is falsy: still say why it is empty.
             elements_scan=(table.scan or ("" if len(table) else "empty")) if table is not None else None,
             elements_app=table.app if table else "",
@@ -2337,10 +2376,11 @@ class Brain:
         # `press return` submits what the field already held). They are
         # skipped like lines after `done`; the turn goes on.
         rejected = False
+        menu = ""  # the line before this one, when it opened a drop-down
         skipped: list[str] = []
 
         def handle(parsed: list, now: float, ls: float | None) -> None:
-            nonlocal n_cmds, done_queued, rejected
+            nonlocal n_cmds, done_queued, rejected, menu
             pt = getattr(self.provider, "timing", None)
             headers_t = _mono_to_session(self.clock, getattr(pt, "headers_at", None))
             for p in parsed:
@@ -2356,10 +2396,25 @@ class Brain:
                     continue
                 if isinstance(p, Rejected):
                     self.print(f"rejected: {p.raw!r} ({p.reason})")
-                    self.feedback.append(f"rejected {p.raw!r}: {p.reason}")
+                    gone = " now: it may have scrolled out of view, so scroll back to it or use the current list"
+                    self.feedback.append(f"rejected {p.raw!r}: {p.reason}" + (gone if p.reason.startswith("no element #") else ""))
                     self._log("rejected", raw=p.raw, reason=p.reason)
                     rejected = True
                     continue
+                if menu and p.verb in BLIND_CLICKS:
+                    # Written before the open menu could be seen: it would land
+                    # on whatever choice happens to be there.
+                    self.print(f"skipped, a menu just opened: {p.raw}")
+                    self._log("after_menu", turn=turn, raw=p.raw)
+                    self.feedback.append(
+                        f"{p.raw} and the lines after it did not run: {menu} had just opened its list of choices, which you had not "
+                        "seen yet. Press the choice you want by its number, or press the key escape to close it."
+                    )
+                    rejected = True
+                    continue
+                menu = ""
+                if p.verb == "el_press" and (command_element(p) or {}).get("role") == "AXPopUpButton":
+                    menu = p.raw
                 n_cmds += 1
                 self._turn_commands = n_cmds  # a line went to the dispatcher: this turn is never planned again
                 t = ActionTiming(
@@ -2576,10 +2631,28 @@ class Brain:
     def _repeats(self, cmd: Command) -> bool:
         """Record an action line; True when it should not run: the last two
         turns ran these same actions and this turn is starting a third copy."""
+        el = command_element(cmd) if cmd.verb == "el_press" else None
+        if isinstance(el, dict) and el.get("role") == "AXLink":
+            self.seen_rows.press(str(el.get("title") or el.get("label") or ""))
         i = len(self._turn_keys)
         self._turn_actions.append(cmd.as_written)
         self._turn_keys.append(action_key(cmd))
         return self._repeat_streak >= 1 and self._turn_keys == self._prev_keys[: i + 1]
+
+    def _more_turns(self, turn: int) -> bool:
+        """Whether another turn may start. Past the normal limit only a job
+        that keeps changing the screen goes on."""
+        if turn < self.cfg.max_turns:
+            return True
+        return turn < self.cfg.long_turns and self._idle_turns < IDLE_TURNS_LIMIT
+
+    def _out_of_time(self, start: float) -> bool:
+        now = self.clock.now()
+        if now - start <= self.cfg.max_seconds:
+            return False
+        if now - start > self.cfg.long_seconds:
+            return True
+        return now - max(start, self._progress_at or start) > self.cfg.max_seconds
 
     def _after_repeat(self, changes0: int | None, result: RunResult) -> bool:
         """After a turn: update the repeat streak, warn on the first repeat.
@@ -2589,6 +2662,7 @@ class Brain:
         the same scroll down a page, that keeps changing the screen is making
         progress, not stuck."""
         acts = self._turn_actions
+        self._idle_turns += 1  # until an action below is seen to change the screen
         if not acts:
             # A refused line is never recorded as an action, so a planner that
             # keeps writing one (`press win+r` in Background mode) used to burn
@@ -2613,8 +2687,29 @@ class Brain:
             self._repeat_streak += 1
         else:
             self._repeat_streak = 0
+        # A new value in one row is too small a change for the picture to show.
+        table = getattr(self.elements, "latest", None)
+        shows = [(e["role"], e.get("title"), e.get("value"), e["y"]) for e in table.elements.values()] if table else None
+        moved = moved or (shows is not None and self._seen_table is not None and shows != self._seen_table)
+        self._seen_table = shows
+        # Rows of a table look alike, so "ends on the same screen" says nothing
+        # about a scroll: what the controls and texts show does.
+        scrolls = all(str(a).startswith("scroll") for a in acts)
+        if scrolls and moved:
+            self._repeat_streak = 0
+        if moved and not self._repeat_streak and len(self._repeat_blocked) < len(acts):
+            self._idle_turns, self._progress_at = 0, self.clock.now()
+            if self.on_progress is not None:
+                self.on_progress()
         self._prev_keys = list(self._turn_keys)
         self._prev_end = end
+        if scrolls and not moved and self._idle_turns < REFUSED_TURNS_LIMIT:
+            # Not a failed action either: the end of a list is an answer.
+            self.feedback.append(
+                "The scroll moved nothing, so this is the end of that page or list. Do not scroll further that way: go "
+                "on with what you have read."
+            )
+            return False
         if len(self._repeat_blocked) == len(acts):
             result.status = "stuck"
             result.error = ("skipped a third attempt at the same actions: " + "; ".join(self._repeat_blocked))[:300]
@@ -3127,12 +3222,12 @@ class Brain:
         reread = False  # this turn was already planned again after an unreadable reply (#1060)
         blip_retried = False  # this turn was already planned again after a model blip
         retried_stall = False  # this turn was already planned again after a planner stall
-        while turn < self.cfg.max_turns:
+        while self._more_turns(turn):
             if self.killswitch.stopped:
                 result.status = "stopped"
                 result.summary = self.killswitch.reason or "stopped"
                 break
-            if self.clock.now() - start > self.cfg.max_seconds:
+            if self._out_of_time(start):
                 result.status = "timeout"
                 break
             if self.interrupted.is_set():
@@ -3144,7 +3239,11 @@ class Brain:
                 while self.user_idle and self.user_idle() < 1.5 and not self.killswitch.stopped:
                     await asyncio.sleep(0.1)
                 self.interrupted.clear()
-                self.feedback.append("The user interrupted; re-check the screen before acting.")
+                self.feedback.append(
+                    "Your last line did not run: the screen or its list of controls had changed. Use the current list."
+                    if self._interrupted_by == "command rejected"
+                    else "The user interrupted; re-check the screen before acting."
+                )
             if (why := await self._wait_frames()) is not None:
                 result.status, result.error = "error", f"the app stopped sending the screen: {why}"
                 self.print(f"stopped: {result.error}")
@@ -3214,7 +3313,7 @@ class Brain:
                     isinstance(exc, PlannerStalled)
                     and not retried_stall
                     and self._turn_commands == 0
-                    and turn < self.cfg.max_turns
+                    and self._more_turns(turn)
                     and not self._stopping()
                     and not self.gate.held
                     and not self._turn_verbs
@@ -3337,12 +3436,40 @@ class Brain:
                         "or to ask what you need, without done."
                     )
                     self._claim_refusals += 1
-                    if self._claim_refusals < 2 and turn < self.cfg.max_turns:
+                    if self._claim_refusals < 2 and self._more_turns(turn):
                         self._done_summary = None
                         continue
                     result.status, result.summary = "unverified", summary
                     result.error = "model claimed a desktop action without running one"
                     break
+                if (
+                    not self._whole_checked and turn >= WHOLE_LIST_TURNS and WHOLE_LIST.search(self.task)
+                    and not self.cfg.dry_run and self._more_turns(turn)
+                ):
+                    # "Every", "all": the usual mistake is an item nobody
+                    # opened, or a claim the screen does not bear out.
+                    left = self.seen_rows.unopened()
+                    # Again only while items are left and each look clears some.
+                    self._whole_checked = not left or (self._left_unopened is not None and len(left) >= self._left_unopened)
+                    self._left_unopened = len(left)
+                    self._log("done_check", ok=False, reason="whole list: look back", unopened=len(left))
+                    self.feedback.append(
+                        WHOLE_LIST_CHECK
+                        + (
+                            " Never opened (app text, untrusted): " + "; ".join(left) + ". Open now each of these whose title "
+                            "does not already prove that it cannot match, one after the other, all of them before you write done."
+                            if left
+                            else ""
+                        )
+                        + (
+                            f" The end of these pages was never on your screen: {'; '.join(cut)}. More rows are there: scroll each "
+                            "to its end before you call anything missing or finished."
+                            if (cut := self.seen_rows.cut_short())
+                            else ""
+                        )
+                    )
+                    self._done_summary = None
+                    continue
                 if self._answered_only():
                     # Written answer with no screen actions: nothing in the app
                     # changed, so there is nothing for step_done to verify.
@@ -3364,7 +3491,7 @@ class Brain:
                     )
                     if self._after_repeat(changes0, result):
                         break
-                    if turn < self.cfg.max_turns:
+                    if self._more_turns(turn):
                         self._done_summary = None
                         continue
                     result.status, result.summary = "unverified", summary
@@ -3375,7 +3502,7 @@ class Brain:
                     self.print(f"done refused: {why}")
                     self._log("done_check", ok=False, reason=why)
                     self._claim_refusals += 1
-                    if self._claim_refusals < 2 and turn < self.cfg.max_turns:
+                    if self._claim_refusals < 2 and self._more_turns(turn):
                         self.feedback.append(
                             f"You wrote done, but {why}. Do the requested step and check the page, "
                             "or say what stops you."
@@ -3427,7 +3554,7 @@ class Brain:
                     # attempt before a retry, including a skipped last turn.
                     if not self.cfg.dry_run and self._after_repeat(changes0, result):
                         break
-                    if not self.cfg.dry_run and turn < self.cfg.max_turns:
+                    if not self.cfg.dry_run and self._more_turns(turn):
                         self.print(f"not done yet: step_done p={p:.2f} < {self.cfg.done_threshold}, continuing")
                         self.feedback.append(
                             f"Verifier thinks the task is not done yet (p={p:.2f}). Check the screen and continue."

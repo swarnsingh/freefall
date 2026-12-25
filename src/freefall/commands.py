@@ -689,6 +689,43 @@ THINK_UNCLOSED = (
 _ASK_FIRST = re.compile(r"\s*ask(?:\s+first)?:?\s+(?=[a-z])")
 
 
+# `press #8 [popupbutton "Owner of D-311"]`: the model repeats the control's
+# name after its number, the way its own past lines are shown to it.
+_NAMED = re.compile(r"""^(\s*(?:press|click|focus)\s+#(\d+))\s+[\[(]?\s*(?:[A-Za-z][\w -]*?\s*)?"([^"]*)"\s*[\])]?(?:\s*[—–-].*)?\s*$""")
+# The mark behind a menu item in the element list, copied with its number.
+_IN_MENU = re.compile(r"(?<=[\d\])])\s*\(in open (?:menu|popover|sheet|dialog)\)\s*$")
+# `press "September 2026"`: a control by its name alone.
+_BY_NAME = re.compile(r"""^\s*(?:press|click)\s+"([^"]{2,120})"\s*$""", re.I)
+# "Wait - the page shows ...": a thought, not the wait command.
+_WAIT_PROSE = re.compile(r"\s*wait\b\W*[a-z]", re.I)
+_EL_TEXTS = ("title", "label", "value", "placeholder", "help", "id")
+
+
+def drop_name(line: str, elements: Any) -> tuple[str, str]:
+    """(the line without the repeated name, "" or why it must not run: the
+    number belongs to a control with another name)."""
+    by = _BY_NAME.match(line)
+    if by and elements is not None:
+        # Only when exactly one listed control has exactly this name; the gate
+        # then judges that control like any other.
+        want = " ".join(by.group(1).split()).casefold()
+        hits = [n for n, e in getattr(elements, "elements", {}).items() if e.get("role") not in ("AXStaticText", "AXImage") and any(" ".join(str(e.get(k) or "").split()).casefold() == want for k in ("title", "label"))]
+        if len(hits) == 1:
+            return f"press #{hits[0]}", ""
+        return line, f"{len(hits) or 'no'} controls named {by.group(1)[:60]!r} in the current list: press takes a number (press #N)"
+    line = _IN_MENU.sub("", line)
+    m = _NAMED.match(line)
+    el = elements.get(int(m.group(2))) if m and elements is not None else None
+    if m and elements is not None and el is None:
+        return line, f"no element #{m.group(2)} in the table"
+    if not isinstance(el, dict):
+        return line, ""
+    said, names = " ".join(m.group(3).split()).casefold(), [" ".join(str(el.get(k) or "").split()).casefold() for k in _EL_TEXTS]
+    if said and not any(n and (said in n or n in said) for n in names):
+        return line, f"#{m.group(2)} is another control now: take the number of {m.group(3)[:60]!r} from the current list"
+    return m.group(1), ""
+
+
 @dataclass
 class LineParser:
     """Feed streamed text; get complete, validated commands back immediately.
@@ -760,6 +797,13 @@ class LineParser:
         asks = _ASK_FIRST.match(line)
         if asks:
             line = line[asks.end():]
+        if _WAIT_PROSE.match(line):
+            self.prose.append(stripped)
+            return []
+        line, wrong = drop_name(line, self.elements)
+        if wrong:
+            self.count += 1
+            return [Rejected(raw=stripped, reason=wrong, index=self.count - 1)]
         if self.space == NORM1000:
             # Validate on the grid (0..1000 inclusive), then convert.
             p = parse_line(line, width=GRID + 1, height=GRID + 1, index=self.count, elements=self.elements)

@@ -181,6 +181,11 @@ def check_base_url(vendor: str, url: str) -> None:
 # The repeat detector and Esc twice still stop a run that goes nowhere.
 DEFAULT_MAX_TURNS = 6
 DRIVE_MAX_TURNS = 10
+# A long job (fix twenty rows, answer an inbox) needs far more. Past the
+# limits above it goes on only while its actions keep changing the screen, up
+# to these. A limit the user set is never passed.
+LONG_JOB_TURNS = 60
+LONG_JOB_SECONDS = 900.0
 
 
 @dataclass
@@ -370,6 +375,13 @@ class Config:
         if self.max_turns > 0:
             return self.max_turns
         return DRIVE_MAX_TURNS if mode == "drive" else DEFAULT_MAX_TURNS
+
+    def long_job(self, mode: str) -> tuple[int, float]:
+        """The hard limits (turns, seconds) of a job that keeps making
+        progress: the normal ones outside Drive or when the user set a limit."""
+        if mode != "drive" or self.max_turns > 0 or self.max_seconds != type(self).max_seconds:
+            return self.turns_for(mode), self.max_seconds
+        return LONG_JOB_TURNS, LONG_JOB_SECONDS
 
     def public_dict(self) -> dict[str, Any]:
         """Config for logs. Contains env var names only, never values."""

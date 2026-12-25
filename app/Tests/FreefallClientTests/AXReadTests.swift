@@ -42,6 +42,24 @@ import Testing
         }
     }
 
+    /// Rows past the window's bottom edge are counted, never listed: the
+    /// planner must know that the page goes on.
+    @Test func itemsBelowTheWindowAreCountedButNotListed() {
+        let t = Tree()
+        let shown = Node("shown", title: "Shown"), under = Node("under", title: "Under"), far = Node("far", title: "Far")
+        under.values[kAXPositionAttribute] = AXReadTests.position(10, 520)
+        far.values[kAXPositionAttribute] = AXReadTests.position(10, 900)
+        func hidden(edge: Double?) -> Int {
+            var n = 0
+            let found = AXSearch.collect(roots: [shown, under, far], mapping: t.mapping, limit: 300, maxNodes: 4000,
+                                         read: t.read, children: t.children, edge: edge, below: { n = $0 })
+            #expect(!found.contains { $0.0.key == "far" })
+            return n
+        }
+        #expect(hidden(edge: 500) == 2)
+        #expect(hidden(edge: nil) == 1)
+    }
+
     @Test func partialErrorsKeepTheirSlotsAndDoNotRetry() {
         var error = AXError.attributeUnsupported
         let axError = AXValueCreate(.axError, &error)!

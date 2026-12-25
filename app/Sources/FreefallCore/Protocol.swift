@@ -396,8 +396,11 @@ public struct AXElements: Codable, Equatable, Sendable {
     public var scan: String?
     /// The page the app's front window shows, when the app is a browser.
     public var page: BrowserPageInfo?
+    /// Items past the bottom edge of the window: the page or list goes on.
+    public var below: Int?
     public init(table: String, frameSeq: UInt32, frame: [Int], elements: [AXElementInfo]?, truncated: Bool? = nil, unchanged: Bool? = nil,
-                app: String? = nil, scan: String? = nil, page: BrowserPageInfo? = nil) {
+                app: String? = nil, scan: String? = nil, page: BrowserPageInfo? = nil, below: Int? = nil) {
+        self.below = below
         self.scan = scan
         self.page = page
         self.table = table

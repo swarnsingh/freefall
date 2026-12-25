@@ -918,7 +918,7 @@ public final class ClientSession {
     // MARK: element tables (ax.elements)
 
     var tables = ElementTableStore<AXNode>()
-    var lastTable: (id: String, entries: [ElementEntry<AXNode>], size: [Int], app: String?, scan: String?, page: BrowserPageInfo?)?
+    var lastTable: (id: String, entries: [ElementEntry<AXNode>], size: [Int], app: String?, scan: String?, page: BrowserPageInfo?, below: Int?)?
     let pageReader = PageReader()  // used on axWork only
     var readingElements = false
     var pendingElements: (seq: UInt32, mapping: Mapping)?
@@ -945,7 +945,7 @@ public final class ClientSession {
         axWork.async { [weak self] in
             let t0 = Date()
             let app = working.flatMap { NSRunningApplication(processIdentifier: $0) } ?? AXSearch.app(target: target, bound: bound)
-            let (entries, truncated, scan) = ElementReader.read(of: app, mapping: mapping)
+            let (entries, truncated, scan, below) = ElementReader.read(of: app, mapping: mapping)
             // Whole screen: another app in front (Freefall's own box, say) must not
             // hide what the browser shows, or an opened page has no "before".
             let page = self?.pageReader.read(app, orDefaultBrowser: target == nil)
@@ -957,7 +957,7 @@ public final class ClientSession {
                 self.elementReads.append(ms)
                 if self.elementReads.count > 200 { self.elementReads.removeFirst(100) }
                 self.publishTable(seq: seq, mapping: mapping, entries: entries, truncated: truncated, app: appName, scan: scan,
-                                  page: page)
+                                  page: page, below: below)
                 if let next = self.pendingElements {
                     self.pendingElements = nil
                     self.refreshElements(seq: next.seq, mapping: next.mapping)
@@ -967,19 +967,19 @@ public final class ClientSession {
     }
 
     func publishTable(seq: UInt32, mapping: Mapping, entries: [ElementEntry<AXNode>], truncated: Bool, app: String? = nil,
-                      scan: String? = nil, page: BrowserPageInfo? = nil) {
+                      scan: String? = nil, page: BrowserPageInfo? = nil, below: Int? = nil) {
         guard connection.isOpen else { return }
         let size = [mapping.shotW, mapping.shotH]
-        if let last = lastTable, last.size == size, last.app == app, last.scan == scan, last.page == page,
+        if let last = lastTable, last.size == size, last.app == app, last.scan == scan, last.page == page, last.below == below,
            ElementOrdering.sameTable(last.entries, entries) {
             send(EventType.axElements, AXElements(table: last.id, frameSeq: seq, frame: size, elements: nil, unchanged: true))
             return
         }
         let id = tables.add(entries)
-        lastTable = (id, entries, size, app, scan, page)
+        lastTable = (id, entries, size, app, scan, page, below)
         send(EventType.axElements, AXElements(table: id, frameSeq: seq, frame: size, elements: entries.map(\.info),
                                               truncated: truncated ? true : nil, app: app.map { String($0.prefix(160)) },
-                                              scan: scan, page: page))
+                                              scan: scan, page: page, below: below))
     }
 
     /// The label the overlay shows for the brain's `label`. "Listening" is

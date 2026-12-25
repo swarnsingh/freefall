@@ -142,6 +142,7 @@ class ElementTable:
     t: float = field(default_factory=time.monotonic)
     app: str = ""  # whole screen only: the app the client read the table from
     scan: str = ""  # why the client's read was incomplete (SCAN_REASONS), "" when it was not
+    below: int = 0  # items past the bottom edge of the window
     page: BrowserPage | None = None  # only when the app is a browser whose page could be read
 
     def get(self, n: int) -> dict | None:
@@ -247,6 +248,7 @@ def parse_table(data: dict) -> ElementTable:
     return ElementTable(
         table, seq, w, h, out, truncated=data.get("truncated") is True or capped, app=app[:80], scan=scan,
         page=parse_page(data.get("page")),
+        below=max(0, _int(data.get("below")) or 0),
     )
 
 

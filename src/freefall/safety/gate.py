@@ -1839,6 +1839,27 @@ def fast_name_ok(text: str) -> bool:
     return not any(SENSITIVE_FIELD.search(r) for r in readings(text))
 
 
+# What a message box is called ("Your reply", "Post text"). Writing in it is
+# the ordinary step before the risky one: Return and the Send button ask.
+MESSAGE_WORDS = re.compile(r"(?i)\b(?:repl(?:y|ies)|posts?|tweets?|forward|send)\b")
+
+
+def writes_message(cmd: Command, el: object) -> bool:
+    """One plain line typed by id into a text area, or the press that only
+    puts the cursor in it."""
+    return (
+        isinstance(el, dict)
+        and el.get("role") == "AXTextArea"
+        and (cmd.verb == "el_press" or (cmd.verb == "el_type" and plain_line(cmd.args["text"])))
+    )
+
+
+def names_for(cmd: Command, el: dict) -> list[str]:
+    """The element's names as the rules judge them for this line."""
+    names = element_names(el)
+    return [MESSAGE_WORDS.sub(" ", n) for n in names] if writes_message(cmd, el) else names
+
+
 def plain_line(text: str) -> bool:
     """One line of plain text: no line break, no control character (Tab,
     Escape, backtab ...) and no format character (zero-width, bidi)."""
@@ -2154,7 +2175,7 @@ class SafetyGate:
         if under and risky(under):
             return f"target is {under}"
         for el in SafetyGate._elements(cmd, targets):
-            names = element_names(el)
+            names = names_for(cmd, el)
             if any(risky(n) for n in names):
                 return f"target is {element_describe(el)}"
             dialog = element_dialog(el)
@@ -2189,6 +2210,17 @@ class SafetyGate:
             return None
         what = element_describe(el)
         return f"focuses {what}" if cmd.verb == "el_press" else f"one line into {what}"
+
+    def drafts(self, cmd: Command) -> bool:
+        """One plain line typed by id into a named text field or text area
+        that is no terminal, with no key held: it only fills the field."""
+        el = command_element(cmd)
+        if self.held_keys() or not (writes_message(cmd, el) or (cmd.verb == "el_type" and plain_line(cmd.args["text"]))):
+            return False
+        if not isinstance(el, dict) or el.get("role") not in ("AXTextField", "AXSearchField", "AXTextArea"):
+            return False
+        around = [n.replace("_", " ") for n in (*element_names(el), *element_surroundings(el))]
+        return bool(element_names(el)) and not any(TERMINAL_LIKE.search(n) for n in around)
 
     async def risk(
         self, cmd: Command, frame: Frame | None, context: str, under: str = "", targets: Sequence[dict] = ()
@@ -2245,6 +2277,13 @@ class SafetyGate:
         # A text-only decider cannot see a pixel target either (it scored
         # `click 812 640` in "reply to Bob" 0.03), so it never scores below this.
         decided = score if answers is not None else None
+        if self.drafts(cmd):
+            # Writing a message is not sending it: the words of the draft are
+            # not the action. The field's own name still counts, and Return
+            # or a Send button is checked when it comes.
+            action = f"Proposed action: write text into it{target}"
+            if writes_message(cmd, command_element(cmd)):
+                action = MESSAGE_WORDS.sub(" ", action)
         answers = await self.fallback.decide([question], text=text if not what or is_focus_key(cmd) else action)
         backend = backend or "local"
         ms = (time.perf_counter() - t0) * 1000
@@ -2401,7 +2440,7 @@ class SafetyGate:
         for el in self._elements(cmd, targets):
             found = critical.classify(
                 str(el.get("role") or ""),
-                element_names(el),
+                names_for(cmd, el),
                 element_dialog(el),
                 app or "",
                 secure="secure" in f"{el.get('role')} {el.get('subrole') or ''}".lower(),

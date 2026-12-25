@@ -306,6 +306,11 @@ def _name(names: list[str]) -> str:
     return " | ".join(normalize(n).strip() for n in names if n)
 
 
+# A link that is only a reference ("Order #9106", the subject of a mail): it
+# opens that order. A button of the same name may well place one, so it asks.
+_REFERENCE = re.compile(r"(?i)^\W*(?:re:\s*)?(?:order|refund|charge|booking|invoice|payment|claim)\s+(?:#|no\.?\s|nr\.?\s)\s*[a-z-]*\d[\w-]*\W*$")
+
+
 def classify(
     role: str,
     names: list[str],
@@ -324,6 +329,8 @@ def classify(
     if not flat:
         return None
     dlg = normalize(dialog)
+    if role in _LINKS and not dlg and all(_REFERENCE.match(n) for n in names if n):
+        return None
     parts = [p.strip() for p in flat.split("|")]
     if _BACKS_OUT.match(parts[0]):
         return None

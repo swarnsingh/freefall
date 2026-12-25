@@ -126,6 +126,20 @@ def _near(el: dict, target: dict | None) -> bool:
     return _same_group(el, target) or _gap(el, target) <= NEAR_PX
 
 
+def headline(table: ElementTable | None) -> str:
+    """A few short texts that name the item on screen, none of them written
+    for an AI: how a job says which item it leaves alone."""
+    if table is None:
+        return ""
+    short = [
+        " ".join(text.split())
+        for _, el in sorted(table.elements.items(), key=lambda e: (e[1]["y"], e[1]["x"]))
+        if el.get("role") in ("AXStaticText", "AXHeading")
+        for text in _texts(el)
+    ]
+    return " | ".join([t for t in short if 2 < len(t) <= 60 and _family(t) is None][:3])
+
+
 def scan(table: ElementTable | None, near: dict | None = None) -> Hit | None:
     """The most relevant phrase on screen written for an AI agent, or None.
 

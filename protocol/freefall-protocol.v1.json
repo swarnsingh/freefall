@@ -405,7 +405,8 @@
         "truncated": {"type": "boolean"},
         "unchanged": {"type": "boolean"}, "app": {"type": "string", "maxLength": 160, "description": "Whole-screen clients only: the name of the app the table was read from."},
         "scan": {"enum": ["node_budget", "no_windows", "no_access"], "description": "Why the read is incomplete, when it is: node_budget (the walk stopped at its node cap, so more may exist), no_windows (the app exposed no window), no_access (Accessibility is not granted). Absent when the read was complete."},
-        "page": {"$ref": "#/$defs/BrowserPage"}
+        "page": {"$ref": "#/$defs/BrowserPage"},
+        "below": {"type": "integer", "minimum": 1, "description": "How many items lie past the bottom edge of the window: the page or list goes on. Absent when none were seen there."}
       },
       "examples": [{"table": "t1", "frame_seq": 17, "frame": [1280, 800], "elements": [{"n": 1, "role": "button", "title": "Search", "x": 700, "y": 130, "w": 68, "h": 28}]}]
     },

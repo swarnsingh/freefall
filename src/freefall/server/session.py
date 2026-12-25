@@ -38,7 +38,7 @@ from ..decide import Question, get_decider
 from ..providers import get_provider
 from ..redact import error_text, redact
 from ..safety.acting import AgentActing, LockUnavailable
-from ..safety import egress
+from ..safety import egress, inject
 from ..safety.approval import PASSWORD, UNBOUND
 from ..safety.gate import TypedLine
 from ..tasks import TaskStore
@@ -105,7 +105,8 @@ REPLACES = re.compile(
 )
 # After the user took over or pressed Stop: go on with that job.
 CONTINUES = re.compile(
-    r"^\W*(?:(?:please|ok|okay|now|yes|yeah|done|haan|looks\s+good)\W+)*(?:go\s+ahead|do\s+it|(?:send|post|submit|book|order|pay|publish|share|save|delete)\s+(?:it|them|that)|bhej\s+do|kar\s+do|भेज\s+दो|कर\s+दो|continue|resume|carry\s+on|go\s+on|keep\s+going|aage\s+badho|jaari\s+rakho|जारी\s+रखो|आगे\s+बढ़ो)"
+    r"^\W*(?:(?:please|ok|okay|now|yes|yeah|done|haan|looks\s+good)\W+)*"
+    r"(?:(?:skip|leave|ignore)\s+(?:it|that|this|them)(?:\s+(?:one|e?mail|message|page|item|row))?\W+(?:and\s+)?)?(?:go\s+ahead|do\s+it|(?:send|post|submit|book|order|pay|publish|share|save|delete)\s+(?:it|them|that)|bhej\s+do|kar\s+do|भेज\s+दो|कर\s+दो|continue|resume|carry\s+on|go\s+on|keep\s+going|aage\s+badho|jaari\s+rakho|जारी\s+रखो|आगे\s+बढ़ो)"
     r"(?:\s+(?:with\s+)?(?:it|that|this|(?:the|my|that)\s+(?:task|job|work)))?(?:\W+(?:please|now))?\W*$",
     re.I,
 )
@@ -144,6 +145,10 @@ CORRECTION = re.compile(
 
 
 _QUESTION = re.compile(r"\b(?:Do|Are|Would|Should|Can|Did|Is|Will|Save|Quit|Close|Delete|Discard)\b[^?]{0,200}\?")
+
+
+def quoted(text: str) -> str:
+    return json.dumps(" ".join(text.split())[:300], ensure_ascii=False)
 
 
 def spoken_dialog(text: str) -> str:
@@ -567,6 +572,8 @@ class Session:
         self.paused_by_move: PausedTask | None = None
         # The last job the user stopped or took over: "continue" goes on with it.
         self.kept: PausedTask | None = None
+        self._first_hint = ""  # shown to the next job's planner once
+        self._read_by: tuple | None = None  # (task, the rows its planner has been shown)
         self._voice_hold_until: float | None = None  # barge-in: actions wait until then
         self._voice_free = asyncio.Event()
         self._voice_free.set()
@@ -1464,6 +1471,8 @@ class Session:
                 dry_run=self.mode == "dry-run",
                 max_turns=cfg.turns_for(self.mode),
                 max_seconds=cfg.max_seconds,
+                long_turns=cfg.long_job(self.mode)[0],
+                long_seconds=cfg.long_job(self.mode)[1],
                 max_tokens=cfg.max_tokens,
                 frames_per_turn=cfg.frames_per_turn,
                 app_response_timeout_s=self.paced(cfg)[0],
@@ -1573,7 +1582,16 @@ class Session:
         kept, self.kept = self.kept, None
         if kept is None or self.turn_busy() or self.clock.now() - kept.at > CONTINUE_WINDOW_S or not self.tasks.get(kept.task):
             return False
-        self.draw_notes = (self.draw_notes + [kept.note()])[-4:]
+        said = ""
+        if re.search(r"skip|leave|ignore", text, re.I):
+            item = quoted(inject.headline(self.elements.latest))
+            said = (
+                f"The user now says: {quoted(text)}. That is the item {item}: it stays exactly as it is, never open it again, "
+                "count it as skipped and say so at the end. Go on with the other items."
+            )
+            # For the first turn only: said every turn, it goes back for ever.
+            self._first_hint = "The skipped item is still open. Leave it now: write press cmd+[ (back) and nothing else this turn."
+        self.draw_notes = (self.draw_notes + [f"{kept.note()} {said}".strip()])[-4:]
         await self.start(self.tasks.get(kept.task).title, key=kept.task, user=True)
         return True
 
@@ -1873,9 +1891,20 @@ class Session:
         try:
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(self.cfg.max_seconds):
+            loop, limit = asyncio.get_running_loop(), self.cfg.max_seconds
+            async with asyncio.timeout(limit) as deadline:
+                latest = loop.time() + max(limit, self.cfg.long_job(self.mode)[1])
+                b.on_progress = lambda: deadline.reschedule(min(latest, loop.time() + limit))
                 await self.fresh(allow_held=True)
                 self.planning = b
+                # The same job planned again (a follow-up, "continue") keeps
+                # what it has read; another job never sees it.
+                if self._read_by is not None and self._read_by[0] == t.id:
+                    b.seen_rows = self._read_by[1]
+                self._read_by = (t.id, getattr(b, "seen_rows", None))
+                if self._first_hint:
+                    b.feedback.append(self._first_hint)
+                    self._first_hint = ""
                 try:
                     if routine is None:
                         result = await b.run(t.title)
@@ -1932,6 +1961,8 @@ class Session:
                     message = with_hint(message, slow_local_hint(self.cfg, self.platform))
                 self.tasks.note(failure_note(result, message), t.id)
                 self.stopped.add(t.id)
+                if self.kept is None and t.id in self.user_tasks and result.status in ("stopped", "max_turns", "timeout", "stuck"):
+                    self.kept = PausedTask(t.id, self.clock.now(), self.progress_note())  # "continue" goes on with it
                 log(f"task {t.id} {result.status}: {message}")
                 await self.emit("error", code=result.status, message=message)
                 if result.error == NO_SCREEN:  # the pill has no room for what to do about it

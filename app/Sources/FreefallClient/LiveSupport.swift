@@ -81,7 +81,7 @@ public enum AXSearch {
     /// The walk behind `elements` and the element table (`ElementReader`):
     /// each listed element with its AX handle.
     static func collect(of a: NSRunningApplication?, mapping: Mapping?, limit: Int, maxNodes: Int,
-                        scan: ((String) -> Void)? = nil) -> (String?, [(AXNode, AXElementInfo)]) {
+                        scan: ((String) -> Void)? = nil, below: ((Int) -> Void)? = nil) -> (String?, [(AXNode, AXElementInfo)]) {
         guard let a, let m = mapping else { return (nil, []) }
         let root = AXNode.application(pid: a.processIdentifier)
         let windows = root.allWindows
@@ -92,7 +92,8 @@ public enum AXSearch {
         let found = collect(roots: windows, transient: transient, mapping: m, limit: limit, maxNodes: maxNodes,
                             read: { $0.attributes($1) }, children: { $0.children },
                             isSame: { CFEqual($0.element, $1.element) },
-                            budgetHit: { scan?("node_budget") })
+                            budgetHit: { scan?("node_budget") },
+                            edge: windows.first?.frame.map { Double($0.maxY) }, below: { below?($0) })
         return (a.localizedName, found)
     }
 
@@ -101,8 +102,12 @@ public enum AXSearch {
                               mapping m: Mapping, limit: Int, maxNodes: Int,
                               read: (Node, [String]) -> AXAttributes, children: (Node) -> [Node],
                               isSame: (Node, Node) -> Bool = { _, _ in false },
-                              budgetHit: () -> Void = {}) -> [(Node, AXElementInfo)] {
+                              budgetHit: () -> Void = {},
+                              edge: Double? = nil, below: (Int) -> Void = { _ in }) -> [(Node, AXElementInfo)] {
         var out: [(Node, AXElementInfo)] = []
+        // Items past the window's (or display's) bottom edge: the page goes on.
+        let bottom = min(edge ?? .infinity, m.display.y + m.display.heightPt)
+        var hidden = 0
         // Preserve open-container priority, inherited safety context and the
         // original walk caps. An open container is not walked twice.
         var stack: [(Node, String, String, String?, Bool, Bool)] = roots.map { ($0, "", "", nil, false, false) }
@@ -120,6 +125,7 @@ public enum AXSearch {
                                             : [kAXTitleAttribute, kAXDescriptionAttribute]
             let display = read(n, names)
             let title = display.string(kAXTitleAttribute) ?? "", label = display.string(kAXDescriptionAttribute) ?? ""
+            if roles.contains(role), let f = display.frame, f.width > 1, f.height > 1, Double(f.minY) >= bottom - 1 { hidden += 1 }
             if roles.contains(role), let f = display.frame, f.width > 1, f.height > 1,
                let p0 = m.toShot(f.minX, f.minY), let p1 = m.toShot(min(f.maxX, m.display.x + m.display.widthPt - 0.5),
                                                                      min(f.maxY, m.display.y + m.display.heightPt - 0.5))
@@ -153,6 +159,7 @@ public enum AXSearch {
         // Out of nodes with more left to walk (not out of room in the table,
         // which the caller reports as truncated): a missing control may be unread.
         if seen >= maxNodes, out.count < limit, !stack.isEmpty { budgetHit() }
+        if hidden > 0 { below(hidden) }
         return out
     }
 

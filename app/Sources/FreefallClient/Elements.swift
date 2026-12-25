@@ -90,20 +90,20 @@ public enum ElementReader {
 
     /// `table` plus why the read was incomplete (AXElements.scan), if it was.
     public static func read(of app: NSRunningApplication?, mapping: Mapping?, limit: Int = ElementOrdering.defaultLimit)
-        -> (entries: [ElementEntry<AXNode>], truncated: Bool, scan: String?)
+        -> (entries: [ElementEntry<AXNode>], truncated: Bool, scan: String?, below: Int?)
     {
         if let app {
             if app.processIdentifier != getpid() { wakePageTree(AXUIElementCreateApplication(app.processIdentifier)) }
             enableElectronAccessibility(app)
         }
-        var scan: String?
-        let (_, found) = AXSearch.collect(of: app, mapping: mapping, limit: limit * 3, maxNodes: maxNodes) { scan = $0 }
+        var scan: String?, below: Int?
+        let (_, found) = AXSearch.collect(of: app, mapping: mapping, limit: limit * 3, maxNodes: maxNodes, scan: { scan = $0 }, below: { below = $0 })
         let entries: [ElementEntry<AXNode>] = found.compactMap { node, info in
             guard let snap = snapshot(node) else { return nil }
             return ElementEntry(info: info, actionable: actionable.contains(info.role), snapshot: snap, ref: node)
         }
         let (numbered, cut) = ElementOrdering.numbered(entries, limit: limit)
-        return (numbered, cut || found.count >= limit * 3, scan)
+        return (numbered, cut || found.count >= limit * 3, scan, below)
     }
 
     static let maxNodes = 4000
