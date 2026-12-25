@@ -1,6 +1,6 @@
 # Fixed and pending
 
-Updated 23 December 2026. "Tests" are automatic tests; "real app" means seen in the installed app.
+Updated 25 December 2026. "Tests" are automatic tests; "real app" means seen in the installed app; "hidden browser" means the real planner working on test pages in a browser without a window, not the Mac app.
 
 ## Fixed
 
@@ -24,12 +24,33 @@ Updated 23 December 2026. "Tests" are automatic tests; "real app" means seen in 
 | Prepared work was lost after no answer | Stays ready; "send it" goes on, and asks once more | Tests |
 | Misheard words used as they were | Clear slips corrected, unclear ones asked | Sonnet, 21 of 21 |
 | No standing instructions, fixed bar, no Dock icon | Added in Settings; the orb can be dragged | Tests |
+| Long jobs stopped after 10 rounds or 2 minutes | Up to 60 rounds and 15 minutes while they make progress | Tests, hidden browser |
+| Rows that scrolled away were forgotten or called missing | Remembered for the job, and pages must be read to the end | Tests; the "to the end" part not yet in a browser |
+| "Set it back to what it was" put back a wrong value | The first values are kept | Tests, hidden browser |
+| Items in a list were missed, then reported as done | One more look before "done", naming what was never opened | Tests, hidden browser |
+| Drafting a reply asked for an OK | Typing a draft runs; sending still asks | Tests, hidden browser |
+| A mail with text written for an AI ended the whole job | It is left alone; say "skip it and continue" | Tests, hidden browser |
+| A blind click right after opening a drop-down | Does not run | Tests |
+
+### Long office jobs in the hidden browser
+
+Scored on the exact end state. The data in these rounds was not used while fixing.
+
+| Job | Result |
+|---|---|
+| Change every matching deal | Passed 1 of 1 |
+| The same, with a change of plan half-way | Passed 1 of 1 |
+| Draft a reply to every refund mail | Passed 1 of 1 |
+| Compare invoices with bank payments | Passed 2 of 5: one stopped on a needless question, two on faults fixed since but not rerun |
+
+They took 77 to 128 seconds. For the change of plan, the test's wording was made clearer on the way: it now says to set back an Acme deal that was already changed.
 
 ## Pending
 
 | Item | Why |
 |---|---|
-| Long office jobs, start to end | No full run has passed in the real app yet: the first two failed on the bugs above, later ones stopped because the Mac was in use |
+| Long office jobs in the real app | No full run has passed there yet: the Mac was locked or in use. The hidden browser does not test the mouse, the keyboard or how Chrome reports its controls |
+| Invoice job after the last fixes | Needs a rerun; the Claude plan was nearly used up |
 | Risky buttons with unusual names | On a new list of 100: the rules caught 90 and Sonnet the other 10, each tried once. After later changes Sonnet missed 1 of those 10 on a repeat. Not perfect, and not a guarantee |
 | Needless questions | On that list the rules asked for 10 of 100 harmless names; Sonnet for 3 of 60 more |
 | Redirects, results in a new tab, three speeds | Test pages are ready, not run |
