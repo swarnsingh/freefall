@@ -84,7 +84,7 @@ public final class Executor {
     /// Our own pid, never targeted.
     let ownPID = ProcessInfo.processInfo.processIdentifier
     /// Where the last pid-targeted command went (keyboard follows the last click).
-    public private(set) var lastPID: pid_t?
+    public internal(set) var lastPID: pid_t?
     /// Background mode tries AX before events. Off = always CGEventPostToPid.
     public var preferAX = true
     /// OS events actually posted (not planned), for proofs and tests.
@@ -335,6 +335,14 @@ public final class Executor {
     func clickRecipient(at p: CGPoint) -> (pid: pid_t, panel: Bool)? {
         if mode == .drive, targetApp == nil { return Apps.clickOwner(at: p, own: ownPID) }
         return targetPID(at: p, waitForLaunch: false).map { ($0, false) }
+    }
+
+    /// The app a key or typed text reaches now, for a yes that must be about
+    /// that app. A real key (Drive, whole screen) goes to the app in front,
+    /// whichever app was used last. nil: nobody a yes could be tied to.
+    func keyRecipient() -> pid_t? {
+        guard mode == .drive, targetApp == nil else { return targetPID(at: nil, waitForLaunch: false) }
+        return frontmostPID().flatMap { $0 == ownPID ? nil : $0 }
     }
 
     // MARK: - Execute

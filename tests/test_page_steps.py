@@ -19,6 +19,8 @@ G = "https://www.google.com/search?q="
     ("Open a new tab and search Google for hotels in Delhi", [G + "hotels+in+Delhi"], ""),
     ("search google for salt and pepper, then search youtube for lofi music",
      [G + "salt+and+pepper", "https://www.youtube.com/results?search_query=lofi+music"], ""),
+    ("search google for cats then open gmail", [G + "cats", "https://mail.google.com"], ""),
+    ("search google for cats, then compare the first two", [G + "cats"], "compare the first two"),
     ("open youtube.com, then open gmail", ["https://youtube.com", "https://mail.google.com"], ""),
     ("in a new tab search for best phones and in another tab search for best laptops",
      [G + "best+phones", G + "best+laptops"], ""),
@@ -37,6 +39,8 @@ def test_page_steps(text, links, rest):
     "search google for this page", "open Safari and search for cats", "search for cats then open another tab",
     'search google for "a b" and open github.com', "what is up and search google for cats?",
     "delete my files, then search google for cats", "search google for cats\nopen a new tab", "",
+    "search Google for life back then", "search google for every now and then", "open youtube.com, then",
+    "search google for life back then and open gmail", "in a new tab search for what we wore then",
     "open file:///etc/passwd, then open gmail", "open javascript:alert(1) and open gmail",
 ])
 def test_everything_else_is_the_planners(text):

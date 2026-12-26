@@ -12,12 +12,14 @@ def test_session_timeout_reports_a_stopped_task_with_a_timeout_reason():
         session.emit = AsyncMock()
         task = session.tasks.add("offline test", activate=True)
         session.current = task.id
+        session.user_tasks.add(task.id)
 
         async def wait_for_model(_):
             await asyncio.Event().wait()
 
         try:
-            await session.plan(SimpleNamespace(run=wait_for_model), task)
+            await session.plan(SimpleNamespace(run=wait_for_model, confirmed=["press #4 (ok)"]), task)
+            assert session.kept.task == task.id and session.kept.progress[0] == ["press #4"]
             session.emit.assert_any_await("error", code="timeout", message="Task exceeded its time limit")
             assert session.describe(session.tasks.get(task.id))["state"] == "stopped"
             assert session.tasks.notes(task.id) == ["Task exceeded its time limit"]
@@ -41,8 +43,9 @@ def test_a_job_the_model_failed_is_kept_for_continue():
         result = RunResult(status="error", turns=1, error="Claude Code is not signed in.")
         result.failed_model = model
         try:
-            brain = SimpleNamespace(run=AsyncMock(return_value=result), cfg=SimpleNamespace(guide=False), said=[])
+            brain = SimpleNamespace(run=AsyncMock(return_value=result), cfg=SimpleNamespace(guide=False), said=[], confirmed=["press #4 (ok)", "press #5 (failed)"])
             await session.plan(brain, task)
+            assert session.kept is None or session.kept.progress[0] == ["press #4"]
             return session.kept is not None and session.kept.task == task.id
         finally:
             await session.close()

@@ -1802,6 +1802,9 @@ class Brain:
             self._table_at_dispatch = self.elements.latest if self.elements is not None else None
             if res.error is None:
                 self._ever_mutated = True
+                link = command_element(cmd) if cmd.verb == "el_press" else None
+                if isinstance(link, dict) and link.get("role") == "AXLink":
+                    self.seen_rows.press(str(link.get("title") or link.get("label") or ""))  # it ran: opened
                 self._last_mutating_cmd, self._changes_at_mutation = cmd, changes0
                 hit = self._point_hit[1] if self._point_hit is not None and self._point_hit[0] is cmd else None
                 hit = hit or self._hit(cmd.args["x"], cmd.args["y"]) if cmd.verb in ("click", "double") and "x" in cmd.args else None
@@ -2631,9 +2634,6 @@ class Brain:
     def _repeats(self, cmd: Command) -> bool:
         """Record an action line; True when it should not run: the last two
         turns ran these same actions and this turn is starting a third copy."""
-        el = command_element(cmd) if cmd.verb == "el_press" else None
-        if isinstance(el, dict) and el.get("role") == "AXLink":
-            self.seen_rows.press(str(el.get("title") or el.get("label") or ""))
         i = len(self._turn_keys)
         self._turn_actions.append(cmd.as_written)
         self._turn_keys.append(action_key(cmd))

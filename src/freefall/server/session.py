@@ -1887,7 +1887,7 @@ class Session:
             await self.publish_tasks()
 
     async def plan(self, b, t, routine=None):
-        candidate = None
+        candidate = progress = None
         try:
             await self.publish_tasks()
             await self.label("Thinking")
@@ -1922,6 +1922,7 @@ class Session:
                             b.private_hints.append(hint)
                             result = await b.run(routines.request_for(routine, t.title))
                 finally:
+                    progress = self.progress_note()  # read before the planner is let go
                     self.planning = None
             if b.cfg.guide:
                 shown = "; ".join(b.confirmed)
@@ -1964,7 +1965,7 @@ class Session:
                 if self.kept is None and t.id in self.user_tasks and (
                     result.status in ("stopped", "max_turns", "timeout", "stuck") or getattr(result, "failed_model", "")
                 ):
-                    self.kept = PausedTask(t.id, self.clock.now(), self.progress_note())  # "continue" goes on with it
+                    self.kept = PausedTask(t.id, self.clock.now(), progress)  # "continue" goes on with it
                 log(f"task {t.id} {result.status}: {message}")
                 await self.emit("error", code=result.status, message=message)
                 if result.error == NO_SCREEN:  # the pill has no room for what to do about it
@@ -1972,6 +1973,8 @@ class Session:
         except TimeoutError:
             message = with_hint("Task exceeded its time limit", slow_local_hint(self.cfg, self.platform))
             self.stopped.add(t.id)
+            if self.kept is None and t.id in self.user_tasks:
+                self.kept = PausedTask(t.id, self.clock.now(), progress)
             self.tasks.note(message, t.id)
             log(f"task {t.id} timeout: {message}")
             await self.emit("error", code="timeout", message=message)

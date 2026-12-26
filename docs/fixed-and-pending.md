@@ -32,6 +32,10 @@ Updated 26 December 2026. "Tests" are automatic tests; "real app" means seen in 
 | A mail with text written for an AI ended the whole job | It is left alone; say "skip it and continue" | Tests, hidden browser |
 | A blind click right after opening a drop-down | Does not run | Tests |
 | A lost plan sign-in was called a wrong key, and the hint led back to the same place | Names the sign-in command, and the job waits for "continue" | Tests |
+| After a yes in Drive, the check could look at the app used before instead of the one that gets the key | Always the app in front | Tests |
+| "Search for life back then" lost its last word | Kept; an unclear "then" goes to the planner | Tests |
+| "Continue" after a limit forgot what was already done | It is told what ran | Tests |
+| A link that was refused counted as read | Only one that was really pressed | Tests |
 
 ### Long office jobs in the hidden browser
 
@@ -39,12 +43,12 @@ Scored on the exact end state. The data in these rounds was not used while fixin
 
 | Job | Result |
 |---|---|
-| Change every matching deal | Passed 1 of 1 |
+| Change every matching deal | Passed 2 of 2 |
 | The same, with a change of plan half-way | Passed 1 of 1 |
 | Draft a reply to every refund mail | Passed 1 of 1 |
 | Compare invoices with bank payments | Passed 2 of 7. Three stopped on a needless question, two on faults fixed since. The two runs after the last fixes both stopped on a needless question, each with two invoices right and nothing wrong changed |
 
-The runs that passed took 77 to 128 seconds. For the change of plan, the test's wording was made clearer on the way: it now says to set back an Acme deal that was already changed.
+The runs that passed took 48 to 128 seconds. For the change of plan, the test's wording was made clearer on the way: it now says to set back an Acme deal that was already changed.
 
 ## Pending
 

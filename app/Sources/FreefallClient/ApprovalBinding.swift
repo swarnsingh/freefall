@@ -80,7 +80,7 @@ extension ApprovalBinding {
             return windowReader(executor)
         case .press, .type:
             return contentReader {
-                guard let pid = executor.targetPID(at: nil, waitForLaunch: false) else { return nil }
+                guard let pid = executor.keyRecipient() else { return nil }
                 return AXNode.application(pid: pid).focused
             }
         case .pressElement, .typeElement, .focusElement:
@@ -128,7 +128,7 @@ extension ApprovalBinding {
     static func windowReader(_ executor: Executor) -> Reader {
         var first: AXNode?
         return { _ in
-            guard let pid = executor.targetPID(at: nil, waitForLaunch: false), let process = ProcessIdentity.of(pid) else { return nil }
+            guard let pid = executor.keyRecipient(), let process = ProcessIdentity.of(pid) else { return nil }
             let app = AXNode.application(pid: pid)
             // An app without a window can still be quit.
             let window = app.node(kAXFocusedWindowAttribute) ?? app.node(kAXMainWindowAttribute)

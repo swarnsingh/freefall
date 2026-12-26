@@ -141,6 +141,23 @@ struct ApprovalBindingTests {
         }
     }
 
+    /// A real key goes to the app in front, whichever app was used last: the
+    /// yes must be about that one. Background keys go to the app used last.
+    @Test func aYesToAKeyIsAboutTheAppThatGetsIt() {
+        let e = drive(RecordingPoster())
+        e.lastPID = 4242
+        e.frontmostPID = { 777 }
+        #expect(e.keyRecipient() == 777)
+        e.frontmostPID = { nil }
+        #expect(e.keyRecipient() == nil)
+        e.frontmostPID = { ProcessInfo.processInfo.processIdentifier }
+        #expect(e.keyRecipient() == nil)
+        let b = Executor(mode: .background, poster: RecordingPoster())
+        b.lastPID = 4242
+        b.frontmostPID = { 777 }
+        #expect(b.keyRecipient() == 4242)
+    }
+
     /// The first try may have worked: no second way after a yes.
     @Test func anApprovedStepIsTriedOnce() {
         let poster = RecordingPoster()

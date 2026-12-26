@@ -768,6 +768,11 @@ _STEP_BREAK = re.compile(
     rf"|\s+and\s+(?:also\s+)?{_NEXT}",
     re.I,
 )
+# "life back then", "every now and then": without a comma before it and a step
+# after it, "then" may be part of what is searched for. The planner reads it.
+_LOOSE_THEN = re.compile(
+    rf"(?<![,;.])\s(?:and\s+)?(?:after\s+that|then)\b(?!,?\s*(?:also\s+)?{_NEXT})|\b(?:after\s+that|then)\W*$", re.I
+)
 _TAB_ONLY = re.compile(r"^(?:open|start|create|use|in)?\s*(?:up\s+)?(?:a|an|another|one\s+more)\s*(?:new\s+|other\s+)?tab$", re.I)
 _TAB_PREFIX = re.compile(r"^in\s+(?:a|another)(?:\s+new)?\s+tab[\s,]+", re.I)
 _TAB_SUFFIX = re.compile(r"\s+in\s+(?:a|another)(?:\s+new)?\s+tab$", re.I)
@@ -810,7 +815,7 @@ def link_steps(text: str) -> tuple[Intent, str, str] | None:
     if not isinstance(text, str) or len(text) > 600 or "\n" in text.strip():
         return None
     request = _POLITE.sub("", text.strip()).rstrip(" .!")
-    if "?" in request:
+    if "?" in request or _LOOSE_THEN.search(request):
         return None
     links: list[str] = []
     end, start, web, tabs = 0, 0, False, 0

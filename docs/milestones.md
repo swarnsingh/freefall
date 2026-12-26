@@ -14,7 +14,7 @@ Updated 23 December 2026. **16 of 19 done, 3 in progress.**
 |---|---|---|---|
 | 1 | Write the Stage 1 code | ✅ Done | Committed, pushed and installed |
 | 2 | Write the new tests and the 14-gate plan | ✅ Done | See `stage1-evidence-plan.md` |
-| 3 | Full Swift tests | ✅ Done | 922 tests, no failures (a few need a live screen and are skipped) |
+| 3 | Full Swift tests | ✅ Done | 923 tests, no failures (a few need a live screen and are skipped) |
 | 4 | Rust safety gate tests | ✅ Done | 49 passed, 1 skipped |
 | 5 | Full Python tests | ✅ Done | All pass, last run on 26 December |
 | 6 | Slow Python safety test | ✅ Done | Passed in 2 min 31 s |

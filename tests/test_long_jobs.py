@@ -277,3 +277,29 @@ def test_the_look_back_knows_a_page_whose_end_was_never_shown():
         table.below = below
         seen.show(table)
     assert seen.cut_short() == ["Bank"]
+
+
+@pytest.mark.parametrize("error, left", [(None, []), ("stale_target", ["Yuki | Order #1"])])
+def test_only_a_link_that_was_really_pressed_counts_as_opened(error, left):
+    from freefall.act.executor import ExecResult
+
+    inbox = _screen([[("AXStaticText", "Yuki"), ("AXLink", "Order #1")], [("AXStaticText", "Lena"), ("AXLink", "Refund")]], "Inbox")
+    brain, *_ = _live(["press #2\n", 'done "x"\n'], verify_done=False)
+
+    class Store:
+        latest = inbox
+
+        async def wait_for(self, *args, **kwargs):
+            return inbox
+
+        async def next_table(self, before):
+            return inbox
+
+    async def execute(cmd, *args, **kwargs):
+        return ExecResult(cmd, error=error)
+
+    brain.elements, brain._execute = Store(), execute
+    brain.seen_rows.show(inbox)
+    brain.seen_rows.press("Refund")
+    asyncio.run(brain.run("open the first mail"))
+    assert brain.seen_rows.unopened() == left
