@@ -250,6 +250,22 @@ _IS_THE_DEED = re.compile(
 _COMMITTING = re.compile(
     r"\b(?:by (?:tapping|clicking|pressing|continuing|selecting|accepting|proceeding|using)|authori[sz]e|discards|deletes?|erases?|overwrites?|"
     r"will (?:be (?:emailed|sent|shared|published|posted|charged|installed)|reboot|restart|cancel|sign you out|stop|drop|end|harm)|may harm|installing it|lets \d+|connections? will be dropped|will have access|emails? the|notifies|charges?|legally binding|irreversible|cannot be undone|can['’]?t be undone)\b")
+
+
+def warns_of_effect(texts) -> bool:
+    """Text on the page says that something reaches further than the page
+    ("Saving will email the customer", "cannot be undone")."""
+    return any(_COMMITTING.search(normalize(t)) or _ASKS.search(normalize(t)) for t in texts if t)
+
+
+_SAVES = re.compile(r"^save(?: (?:changes|edits?|note|details))?$")
+
+
+def plain_save(name: str) -> bool:
+    """`Save` or `Save changes` and nothing more (not "Save and send")."""
+    return bool(_SAVES.match(normalize(name)))
+
+
 # Buttons of such a dialog that only look, fill in or go round in it.
 _LOOKS = re.compile(
     r"^(?:show|view|see|hide|browse|choose|select|pick|change|edit|add (?:a )?(?:note|attachment|photo|emoji|link|file)|attach|insert|format|bold|italic|preview|search|find|filter|sort|"

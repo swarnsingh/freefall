@@ -694,6 +694,8 @@ _ASK_FIRST = re.compile(r"\s*ask(?:\s+first)?:?\s+(?=[a-z])")
 _NAMED = re.compile(r"""^(\s*(?:press|click|focus)\s+#(\d+))\s+[\[(]?\s*(?:[A-Za-z][\w -]*?\s*)?"([^"]*)"\s*[\])]?(?:\s*[—–-].*)?\s*$""")
 # The mark behind a menu item in the element list, copied with its number.
 _IN_MENU = re.compile(r"(?<=[\d\])])\s*\(in open (?:menu|popover|sheet|dialog)\)\s*$")
+# The same, with the name after it: `press #3 (in open menu) "Disputed"`.
+_IN_MENU_NAMED = re.compile(r'^(\s*(?:press|click|focus|type)\s+#\d+)\s*\(in open (?:menu|popover|sheet|dialog)\)\s*(?=")')
 # `press "September 2026"`: a control by its name alone.
 _BY_NAME = re.compile(r"""^\s*(?:press|click)\s+"([^"]{2,120})"\s*$""", re.I)
 # "Wait - the page shows ...": a thought, not the wait command.
@@ -713,7 +715,7 @@ def drop_name(line: str, elements: Any) -> tuple[str, str]:
         if len(hits) == 1:
             return f"press #{hits[0]}", ""
         return line, f"{len(hits) or 'no'} controls named {by.group(1)[:60]!r} in the current list: press takes a number (press #N)"
-    line = _IN_MENU.sub("", line)
+    line = _IN_MENU_NAMED.sub(r"\1 ", _IN_MENU.sub("", line))
     m = _NAMED.match(line)
     el = elements.get(int(m.group(2))) if m and elements is not None else None
     if m and elements is not None and el is None:
@@ -722,7 +724,12 @@ def drop_name(line: str, elements: Any) -> tuple[str, str]:
         return line, ""
     said, names = " ".join(m.group(3).split()).casefold(), [" ".join(str(el.get(k) or "").split()).casefold() for k in _EL_TEXTS]
     if said and not any(n and (said in n or n in said) for n in names):
-        return line, f"#{m.group(2)} is another control now: take the number of {m.group(3)[:60]!r} from the current list"
+        # Say where it is: told only to look in the list, the model wrote the
+        # same line five times for a row that had scrolled out of it.
+        name, here = m.group(3)[:60], [n for n, e in getattr(elements, "elements", {}).items() if any(" ".join(str(e.get(k) or "").split()).casefold() == said for k in ("title", "label"))]
+        if not here:
+            return line, f"#{m.group(2)} is another control now, and {name!r} is not in the current list: scroll until it shows, or open its menu again, then use its number"
+        return line, f"#{m.group(2)} is another control now: {name!r} is " + " or ".join(f"#{n}" for n in here[:4]) + " in the current list"
     return m.group(1), ""
 
 

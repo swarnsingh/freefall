@@ -42,6 +42,6 @@ This is where the ideas from the Skydive and Hover report go in.
 | 16 | Pass the speed gate | ✅ Done | Real TextEdit, 20 runs a job on each app. One new document: 4.3 s to 1.8 s. Two: 4.9 s to 2.3 s. New app right 40 of 40, old app 33 of 40. See `stage3-report.md` |
 | 17 | Pass the build and way back gate | ✅ Done | Went back to the old app for real: same file fingerprint, opened with its own brain, settings kept, showed jobs the new app had written in History, and passed its 22 safety test files |
 | 18 | Final install and live test | ✅ Done | New app installed, Live off, Dry-run. Real jobs found two faults, both fixed. Short report in `stage3-report.md` |
-| 19 | Push and merge | ✅ Done | Merged on 26 December at the user's word, with the invoice job still stopping on needless questions, and without the long jobs in the real app. See `fixed-and-pending.md` |
+| 19 | Push and merge | ✅ Done | Merged on 26 December at the user's word, with the invoice job still stopping on needless questions (fixed after the merge, on a local branch), and without the long jobs in the real app. See `fixed-and-pending.md` |
 
 "Done" for a test means it passed with simulated apps. It does not mean a gate has passed.
