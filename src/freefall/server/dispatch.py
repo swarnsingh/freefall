@@ -25,6 +25,7 @@ from ..commands import (
     Command,
     command_element,
     describe_command,
+    element_dialog,
     element_name,
     element_text,
     parse_line,
@@ -36,6 +37,7 @@ from ..act.keys import normalize_key
 from ..safety import inject
 from ..safety.approval import BIND_CAPABILITY, CHANGED, PASSWORD, UNBOUND, Review, action_fingerprint
 from ..safety.clipboard import local_clipboard
+from ..safety.critical import plain_save, unknown_effect, warns_of_effect
 from ..safety.gate import (
     ASKS_REASON,
     CLOSE_REASON,
@@ -45,6 +47,7 @@ from ..safety.gate import (
     _unside,
     has_line_break,
     leaves_field_at,
+    plain_line,
     search_or_address_field,
 )
 from ..tasks.routines import Recording
@@ -763,10 +766,15 @@ class SessionBrain(Brain):
     _opened_serial: int | None = None  # the last line that opened a window, until something typed or clicked
     recording: Recording | None = None
     _recoveries = 0
+    _ran_unmarked: set  # buttons this job pressed without `ask` (same_button)
+    _looked: set  # buttons already handed back once, with their page (second_look)
+    _left_in = None  # the turn in which a link was pressed: its later lines were written for a page not seen yet
+    _handed_back = False  # the last line went back to the model, and none ran since
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self._ran_unmarked, self._looked = set(), set()
         if isinstance(self.executor, WireSink):
             self.executor.stopping = self._stopping
             self.executor.releasing = lambda: self._releasing
@@ -947,6 +955,8 @@ class SessionBrain(Brain):
             return  # Freefall's own window is in front: no command id, the model focuses the target first
         if self.refuses_long_type(cmd, timing, assessment):
             return  # too long for Windows Drive: no command id, the model splits it next turn
+        if await self.second_look(cmd, timing, assessment):
+            return  # nothing ran and nobody was asked yet: the model writes the line again next turn
         if restarts_work(cmd, self.element_presses):
             self._not_run(cmd)
             if assessment is not None:
@@ -1097,13 +1107,114 @@ class SessionBrain(Brain):
         elif cmd.verb == "note":
             await s.publish_tasks()
         elif cmd.verb in MUTATING:
-            self._recoveries = 0
+            self._recoveries, self._handed_back = 0, False
+            if cmd.verb == "el_press" and (command_element(cmd) or {}).get("role") == "AXLink":
+                self._left_in = timing.turn
+            if not cmd.asks and timing.extra.get("verdict") == "allow" and (button := self.same_button(cmd)):
+                self._ran_unmarked.add(button)
             if self.recording is not None and timing.extra.get("verdict") in ("allow", "confirm"):
                 hit = None
                 if cmd.verb in COORD_VERBS:
                     x, y = ("x1", "y1") if cmd.verb == "drag" else ("x", "y")
                     hit = self._hit(cmd.args[x], cmd.args[y])
                 self.recording.acknowledge(cmd, hit)
+
+    def same_button(self, cmd):
+        """What makes a button the same one again later in a job (on the next
+        record's page, say): its app, site, role and name. None for one with
+        no name, in a dialog, or whose effect the rules do not know."""
+        el = command_element(cmd)
+        if cmd.verb != "el_press" or not isinstance(el, dict):
+            return None
+        role, name, dialog = str(el.get("role") or ""), element_name(el).strip(), element_dialog(el)
+        if not name or dialog or role not in ("AXButton", "button") or unknown_effect(role, [name]):
+            return None
+        page = getattr(self.table, "page", None)
+        site = urlsplit(page.url).netloc if page is not None else ""
+        return (getattr(self.table, "app", ""), site, role, name.casefold())
+
+    async def second_look(self, cmd, timing, assessment) -> bool:
+        """Before the user is asked something the model can settle by itself,
+        it gets one chance to: nothing runs, and it writes the line again.
+        Until a line has run, the next one goes the normal way, so a question
+        is only ever put off by a turn. This allows nothing and overrules no rule.
+
+        - A line that would ask, written in the same reply as a link that was
+          just pressed: `press #9` meant a row of the next page, and #9 of the
+          page being left was "Send reminder". A yes to that would be wrong.
+        - `ask` on a plain Save, or on a button that ran without it earlier in
+          this job. Not where the page says what else it would do.
+        - `type "..."` that would ask, while the list has text fields: it
+          names none, so what it lands on is a guess.
+        - A click by position that would ask, where nothing is listed: often
+          written for a spot still behind an open menu.
+        """
+        if assessment is None or self.user_instant or self._releasing or self._handed_back:
+            return False
+        listed = self.table.elements.values() if self.table is not None else ()
+        button = self.same_button(cmd) if cmd.asks else None
+        page = getattr(self.table, "page", None)
+        seen = (button, page.url if page is not None else "")
+        if self._left_in == timing.turn and cmd.verb in (*ELEMENT_REF_VERBS, "click", "double", "type"):
+            want = "ask"
+            why = (
+                f"{cmd.as_written}{self._names(cmd)} did not run: you wrote it before you had seen the page that your link opened, so its "
+                "number or place was from the page before. Look at the new screenshot and list, and go on from there."
+            )
+        elif (
+            button is not None
+            and seen not in self._looked
+            and (button in self._ran_unmarked or plain_save(button[3]))
+            and not warns_of_effect(str(el.get(k) or "") for el in listed for k in ("value", "title", "label") if el.get("role") == "AXStaticText")
+        ):
+            want = "allow"
+            why = (
+                f"{cmd.as_written}{self._names(cmd)} did not run yet: you wrote ask. Look at what this press does here. If it sends, pays, deletes, publishes or shares something, or "
+                "the page warns about it, or you are not sure, write the same line with ask again and the user is asked. If it only "
+                "saves the edit the user asked for, which can be set back, write it without ask."
+            )
+        elif (
+            cmd.verb == "type"
+            and not cmd.asks
+            and plain_line(cmd.args["text"])
+            and any(el.get("role") in TEXT_ROLES and el.get("enabled", True) for el in listed)
+        ):
+            want = "confirm"
+            why = (
+                f"{cmd.as_written} did not run yet: it does not say which field, so it is not clear where the text would go. "
+                'Write type #N "..." with the number of the field in the current list. If that field has no number there, '
+                "write the same line again."
+            )
+        elif cmd.verb in ("click", "double") and "x" in cmd.args and not cmd.asks and listed and self._hit(cmd.args["x"], cmd.args["y"]) is None:
+            want = "confirm"
+            why = (
+                f"{cmd.as_written} did not run yet: nothing in the list you had is at that point, so it is not clear what it would press. "
+                "Look at the new screenshot and list. If what you mean has a number, use it (press #N). If it has none, write the click again."
+            )
+        else:
+            return False
+        verdict = await assessment
+        if want == "ask":
+            if verdict.action != "confirm" and not (verdict.action == "allow" and cmd.asks):
+                return False
+        elif verdict.action != want or (want == "confirm" and not verdict.reason.startswith("risk ")):
+            return False
+        self._handed_back = True
+        if want == "allow":
+            self._looked.add(seen)
+        self._not_run(cmd)
+        timing.dispatched_t = self.clock.now()
+        timing.extra["verdict"] = "deny"
+        timing.extra["second_look"] = True
+        self.confirmed.append(f"{cmd.as_written} (not run yet: write it again)")
+        self.print(f"  SECOND LOOK {cmd.raw}")
+        self._log("second_look", verb=cmd.verb)
+        self._finish_timing(timing)
+        self._done_summary = None
+        self._refused_turn = True
+        self.feedback.append(why)
+        self.interrupt("command rejected")
+        return True
 
     async def refuses_own_input(self, cmd, timing, assessment) -> bool:
         """Keys never go to Freefall's own window in Drive: refused before they

@@ -36,6 +36,9 @@ Updated 26 December 2026. "Tests" are automatic tests; "real app" means seen in 
 | "Search for life back then" lost its last word | Kept; an unclear "then" goes to the planner | Tests |
 | "Continue" after a limit forgot what was already done | It is told what ran | Tests |
 | A link that was refused counted as read | Only one that was really pressed | Tests |
+| Needless questions in the invoice job: a plain Save, typing or a click with no named target | The planner gets one chance to write the line again; an unclear line right after that asks as before. Nothing is allowed by this, and a page that warns ("will be emailed") asks at once | Tests, hidden browser |
+| A number meant for the next page was asked about on the page being left (it was "Send reminder" there) | Goes back to the planner, never to you | Tests |
+| A row that had scrolled away was tried five times with the wrong number | The planner is told where it is, or that it is not in the list | Tests, hidden browser |
 
 ### Long office jobs in the hidden browser
 
@@ -46,18 +49,17 @@ Scored on the exact end state. The data in these rounds was not used while fixin
 | Change every matching deal | Passed 2 of 2 |
 | The same, with a change of plan half-way | Passed 1 of 1 |
 | Draft a reply to every refund mail | Passed 1 of 1 |
-| Compare invoices with bank payments | Passed 2 of 7. Three stopped on a needless question, two on faults fixed since. The two runs after the last fixes both stopped on a needless question, each with two invoices right and nothing wrong changed |
+| Compare invoices with bank payments | Before the fix for needless questions: 2 of 7. On the finished fix: 4 of 4 without a question, two of them on new data. While fixing, 3 more runs stopped on a question; each cause is fixed. Nothing wrong was changed in any run |
 
-The runs that passed took 48 to 128 seconds. For the change of plan, the test's wording was made clearer on the way: it now says to set back an Acme deal that was already changed.
+The invoice runs took 151 to 212 seconds on the finished fix, the other jobs 48 to 128. Four ran at once, which slows each. For the change of plan, the test's wording was made clearer on the way: it now says to set back an Acme deal that was already changed.
 
 ## Pending
 
 | Item | Why |
 |---|---|
 | Long office jobs in the real app | No full run has passed there yet: the Mac was locked or in use. The hidden browser does not test the mouse, the keyboard or how Chrome reports its controls |
-| Needless questions in the invoice job | The planner sometimes marks a plain Save as hard to undo, and typing a number without a known field asks. The safe side, but it stops the job until you say yes |
 | Risky buttons with unusual names | On a new list of 100: the rules caught 90 and Sonnet the other 10, each tried once. After later changes Sonnet missed 1 of those 10 on a repeat. Not perfect, and not a guarantee |
-| Needless questions | On that list the rules asked for 10 of 100 harmless names; Sonnet for 3 of 60 more |
+| Other needless questions | On that list the rules asked for 10 of 100 harmless names; Sonnet for 3 of 60 more |
 | Redirects, results in a new tab, three speeds | Test pages are ready, not run |
 | Stop while a page loads | One try did not reach the wait |
 | Voice with a real microphone | The live test covers it |

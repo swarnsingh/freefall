@@ -267,6 +267,8 @@ def test_a_named_control_that_scrolled_away_says_so():
     read = lambda line: parse_all(line + "\n", width=1280, height=831, elements=table)[0]  # noqa: E731
     assert read('press #3 [link "Billing"]').reason == "no element #3 in the table"
     assert read('press #4 [menuitem "Won"] (in open menu)').raw == read("press #4 (in open menu)").raw == "press #4"
+    assert read('press #4 (in open menu) "Won"').raw == "press #4"
+    assert read('type "option #4 (in open menu)"').args["text"] == "option #4 (in open menu)"
     assert hasattr(read("press #4 (in the background)"), "reason")
 
 
@@ -303,3 +305,11 @@ def test_only_a_link_that_was_really_pressed_counts_as_opened(error, left):
     brain.seen_rows.press("Refund")
     asyncio.run(brain.run("open the first mail"))
     assert brain.seen_rows.unopened() == left
+
+
+def test_a_name_with_the_wrong_number_says_where_it_is():
+    el = lambda name: {"role": "AXLink", "title": name, "x": 1, "y": 1, "w": 9, "h": 9}  # noqa: E731
+    table = ElementTable("t", 1, 1280, 831, {7: el("INV-2049"), 16: el("INV-2055")})
+    read = lambda line: parse_all(line + "\n", width=1280, height=831, elements=table)[0].reason  # noqa: E731
+    assert "'INV-2055' is #16 in the current list" in read('press #7 [link "INV-2055"]')
+    assert "not in the current list: scroll" in read('press #7 [link "INV-2060"]')
