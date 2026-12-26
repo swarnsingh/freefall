@@ -40,7 +40,7 @@ CLI_SYSTEM = (
     "You are the planner inside Freefall, a desktop agent. The user message starts with your full "
     "instructions between <instructions> tags: follow them exactly. Reply with plain text only."
 )
-SIGN_IN_HINT = "Open Terminal, run `claude`, and sign in with your Claude plan."
+SIGN_IN_HINT = "Open Terminal, run `claude auth login`, and sign in with your Claude plan."
 INSTALL_HINT = "Install Claude Code (https://claude.com/claude-code), then run `claude` once and sign in."
 # Never let these reach the CLI: with them it would bill an API account
 # instead of using the plan.
