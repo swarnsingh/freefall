@@ -316,3 +316,11 @@ import Testing
         #expect(UserInputTap.observe(.keyDown, key, time: 1)?.x == nil)
     }
 }
+
+/// The brain trusts a focus report only when it arrives a moment after the
+/// key that moved focus, so the client keeps reporting then even when nothing changes.
+@Test @MainActor func stateKeepsComingForAMomentAfterACommand() {
+    #expect(ClientSession.reportsState(changed: true, sinceCommand: 60))
+    #expect(ClientSession.reportsState(changed: false, sinceCommand: 1.7))
+    #expect(!ClientSession.reportsState(changed: false, sinceCommand: 10))
+}

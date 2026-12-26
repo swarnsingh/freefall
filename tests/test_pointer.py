@@ -416,7 +416,8 @@ def test_background_point_goes_through_session_brain_and_wire_sink(monkeypatch):
         with socket_dir() as tmp:
             async with ws_connection(hub.websocket, tmp + "/ws") as ws:
                 await send(
-                    ws, "session.create", mode="background", modes=["dry-run", "background"], target_app="FixtureApp"
+                    ws, "session.create", mode="background", modes=["dry-run", "background"], target_app="FixtureApp",
+                    capabilities=["confirm.bind"],
                 )
                 async with asyncio.timeout(3):
                     while json.loads(await ws.recv())["type"] != "session.created":

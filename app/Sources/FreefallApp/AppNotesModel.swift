@@ -30,6 +30,10 @@ final class AppNotesModel: ObservableObject {
         run(AppNotes.addArguments(app: app, note: note), done: done)
     }
     func remove(app: String) { run(AppNotes.removeArguments(app: app)) }
+    /// "" removes them.
+    func saveInstructions(_ text: String, done: @escaping (Bool) -> Void = { _ in }) {
+        run(AppNotes.instructionsArguments(text), done: done)
+    }
 
     private func run(_ arguments: [String], done: @escaping (Bool) -> Void = { _ in }) {
         guard !working else { return }

@@ -474,6 +474,7 @@ inspect X Y W H     say "short spoken reply"                done "summary"
 task add "..." | task activate ID | task done ID | note "..."
 point "Click the \"Apply\" button"   (pointer lane, when configured)
 press #N            type #N "text"      focus #N             (accessibility element N)
+ask press #N        ask click X Y       ask in front: the user is asked first (it can only add a question)
 open "Safari"       open "Downloads"                        (open an app or a folder)
 open "https://example.com"   open "mailto:hello@example.com"  (Mac app, web page or mail draft)
 point X Y ["label"] | point #N ["label"]                     (Guide mode: show, never act)
@@ -527,7 +528,7 @@ A local model keeps it all on your Mac. Settings > Privacy switches between the 
 Freefall acts for you and stays out of your way, and you can always stop it:
 
 - **Background by default in the app.** It acts in your apps while your pointer stays put. Dry-run (plans, posts nothing) and Drive (real mouse and keyboard, its own opt-in in Settings) are one click away. The command line stays dry-run unless you pass `--live` and confirm.
-- **Asks only before what you cannot undo.** Sending a message or email, deleting, purchases and payments, and entering credentials ask first, and so do quitting an app and closing a window or tab. Settings > Safety turns these confirmations off; quitting an app and closing a window or tab still ask.
+- **Asks only before what you cannot undo.** Sending a message or email, deleting, purchases and payments, and entering credentials ask first, and so do quitting an app and closing a window or tab. No setting turns these questions off.
 - **Esc twice stops everything.** Press it twice within one second; held keys are released. `--live` refuses to start if it cannot listen for this.
 - **Your input wins.** In the CLI and in the app's Drive and Dry-run modes, moving the mouse or typing stops the agent. In Background mode you keep working in other apps while it acts, and Esc twice still stops it. With a gamepad, head pointer or other assistive pointer, set Settings > Safety > Pointer tolerance to Assistive: pointer drift no longer counts as taking over, while a deliberate move, a click or a key still does.
 - **Passwords stay out.** Password and secure field values are never read or sent.
@@ -564,6 +565,29 @@ Replace the example URL with your gateway URL; for a gateway on another host, us
 **Windows or Linux?** Yes, in preview. Next to the Mac app, v0.3.0 ships a Windows installer (an MSI, not signed yet) and a Linux AppImage (X11 and Wayland), on the [releases page](https://github.com/walidboulanouar/freefall/releases/latest). On both, nothing is captured or sent before you agree to the services named. Both still need more testing on real machines, so expect rough edges and please report what you find.
 
 <a id="intel-mac"></a>**Intel Mac?** Not supported, and not tested; Freefall says so plainly instead of failing. `Freefall-macOS.dmg` is built for Apple silicon only. A source install (`make app`) stops at the `cryptography` package: since version 49 it ships no ready-made wheel for Intel Macs, so pip builds it, which needs a Rust toolchain and OpenSSL 3 (macOS only has LibreSSL). Freefall does not pin an older `cryptography` because those versions have known security advisories. To try anyway, at your own risk: install Rust with [rustup](https://rustup.rs) and OpenSSL 3 (for example Homebrew's `openssl@3` formula), then run `export OPENSSL_DIR="$(brew --prefix openssl@3)"` and `make app` (the [cryptography install docs](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos) have the details). Other parts may still not work on an Intel Mac.
+
+## Status of the Hover-inspired work
+
+Each row names the test that holds it in place. "Live" means it still needs a run on a real Mac.
+
+| Area | What it does | Test | Live |
+|---|---|---|---|
+| Safe trial profile | Runs any command on a fresh private data folder | `tests/test_trial_profile.py` | n/a |
+| Step check | Compares the screen before and after a step with no model | `tests/test_verify.py`, `tests/test_planner_step_check.py` | not yet |
+| Injection scan | Denies a step when text addressed to an AI sits next to its target | `tests/test_inject_scan.py` | not yet |
+| Critical actions | Send, delete, pay, passwords and install ask; a typed "yes" approves one exact button once | `tests/test_critical_policy.py` | not yet |
+| Skills v2 | Text slot and result check; replay fills the slot and verifies each step | `tests/test_routine_schema_v2.py`, `tests/test_routine_replay_v2.py` | not yet |
+| Fast-path ladder | Instant command, then saved skill, then rephrased skill (opt-in), then planner | `tests/test_skills_match_ladder.py` | not yet |
+| Answer by words | Yes or no, a button by name or place, "which one?" on a tie, silence is no | `tests/test_answer_by_words.py` | not yet |
+| Save offer | Offers once on the second success; a skill that fails twice stops being used | `tests/test_skill_book.py` | not yet |
+| Own-window guard | Refuses type and press while Freefall's own window is in front | `tests/test_own_window_input.py` | not yet |
+| Close means close | Closing a tab or window, or quitting, asks first, by key or by button | `tests/test_close_means_close.py` | yes |
+| Multi-line text | Multi-line text in an editor | `tests/test_multiline_in_editors.py` | pending |
+| New command replaces | A new request replaces the earlier one | `tests/test_new_command_replaces.py` | not yet |
+| Clipboard changed while asking | The paste does not run | `tests/test_gate_paste.py` | not yet |
+| Orb and bar | The orb, its label and one small bar replace the main window | `BarStateTests`, `BarAnswerTests` (Swift) | not yet |
+| Tool rung | Not built: no shell command runs outside the gate | none | n/a |
+| Local fast checker, injection eval set | Not built: needs screens captured on your Mac and Ollama | none | n/a |
 
 ## Roadmap
 

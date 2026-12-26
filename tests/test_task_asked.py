@@ -23,7 +23,9 @@ def test_asked_is_noted_not_an_error():
             await session.plan(SimpleNamespace(run=asks, cfg=SimpleNamespace(guide=False), said=[]), task)
             assert not [c for c in session.emit.await_args_list if c.args == ("error",)]
             assert session.tasks.notes(task.id) == ["What would you like me to continue?"]
-            assert session.describe(session.tasks.get(task.id))["state"] != "stopped"
+            # The model only asked: the app must never show this as Done.
+            assert session.describe(session.tasks.get(task.id))["state"] != "done"
+            assert session.describe_mcp(session.tasks.get(task.id))["outcome"] == "needs_input"
         finally:
             await session.close()
 

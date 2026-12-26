@@ -112,6 +112,8 @@ class _FakeSession:
     status = "Working"
     open_choice = Session.open_choice
     watch_close_sheet = Session.watch_close_sheet
+    screen_signature = staticmethod(Session.screen_signature)
+    uses_elements = True
 
     def __init__(self):
         self.elements = ElementStore()
@@ -155,3 +157,62 @@ def test_no_question_means_nothing_is_left_open():
 
     s = asyncio.run(run())
     assert s.open_choice() == [] and not s.events
+
+
+# --- the close is judged by what the screen shows, not by "the key was sent" ----------------------
+
+
+def _outcome(*later, uses_elements=True):
+    async def run():
+        s = _FakeSession()
+        s.uses_elements = uses_elements
+        before = _table(1, dict(n=1, role="AXTextArea", x=10, y=10, w=500, h=500))
+        s.elements.put(before)
+        for i, t in enumerate(later):
+            asyncio.get_running_loop().call_later(0.05 * (i + 1), s.elements.put, t)
+        return await asyncio.wait_for(s.watch_close_sheet("TextEdit", before), 5)
+
+    return asyncio.run(run())
+
+
+def test_a_close_that_changed_nothing_is_reported_unchanged():
+    assert _outcome() == "unchanged"  # live: Cmd+W to a background TextEdit did nothing
+
+
+def test_without_element_tables_the_outcome_is_unknown_not_a_failure():
+    assert _outcome(uses_elements=False) == "unknown"
+
+
+def test_a_window_that_went_away_is_changed():
+    gone = _table(2, dict(n=1, role="AXMenuButton", title="File", x=0, y=0, w=40, h=20))
+    assert _outcome(gone) == "changed"
+
+
+def test_the_apps_question_is_asked():
+    sheet = _table(2, dict(n=1, role="AXButton", title="Save", layer="sheet", dialog="Keep this?", x=1, y=1, w=9, h=9))
+    assert _outcome(sheet) == "asked"
+
+
+def test_only_other_apps_seen_is_no_proof_that_the_close_failed():
+    from dataclasses import replace
+
+    finder = replace(_table(2, dict(n=1, role="AXButton", title="New Folder", x=1, y=1, w=9, h=9)), app="Finder")
+    assert _outcome(finder) == "away"
+
+
+@pytest.mark.parametrize("seen, was, now, want", [
+    ("away", True, False, "changed"),  # it quit
+    ("away", True, True, "away"),
+    ("away", None, False, "away"),  # never known by that name: proves nothing
+    ("unchanged", True, None, "unchanged"),
+    ("asked", True, False, "asked"),
+])
+def test_an_app_that_is_no_longer_running_did_close(monkeypatch, seen, was, now, want):
+    import freefall.server.session as session
+
+    class S:
+        async def watch_close_sheet(self, app, before):
+            return seen
+
+    monkeypatch.setattr(session, "app_open", lambda name: now)
+    assert asyncio.run(Session.close_outcome(S(), "TextEdit", None, was)) == want

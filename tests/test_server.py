@@ -61,6 +61,8 @@ async def client(mode="dry-run", **create):
     )
     if token is not None:
         create.update(owner_fields(token))
+    # The fake client can tie a yes to what is on screen, so it may be asked.
+    create["capabilities"] = [*create.get("capabilities", []), "confirm.bind"]
     with socket_dir() as tmp:
         async with ws_connection(hub.websocket, tmp + "/ws") as ws:
             await send(
@@ -162,21 +164,19 @@ def test_held_modifier_runs_without_confirmation_but_delete_asks(monkeypatch):
     asyncio.run(run())
 
 
-def test_confirmations_off_never_asks(monkeypatch):
-    from freefall.server import dispatch
-
-    monkeypatch.setattr(dispatch, "RISKY_COUNTDOWN_S", 0.05)
+def test_confirmations_off_still_asks(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
 
     async def run():
         async with client("background", confirmations=False) as (ws, s):
             assert s.confirmations is False and s.capture_mode == "screen"
             work = asyncio.create_task(s.call("act", lines=[DELETE]))
-            # Not asked, but told first: a short countdown the user can stop.
-            assert "Say stop" in (await until(ws, "say"))["text"]
-            command = (await until(ws, "computer.commands"))["cmds"][0]
-            assert command["line"] == DELETE
-            await ack(ws, command)
-            assert (await work) == [f"{DELETE} (ok)"]
+            # Asked before anything is sent (until fails on computer.commands),
+            # and a no is a no.
+            q = await until(ws, "confirm.request")
+            await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=False)
+            assert "denied" in (await work)[-1]
+            assert not s.acted
 
     asyncio.run(run())
 

@@ -5,6 +5,7 @@ import json
 import math
 import re
 import struct
+import subprocess
 import sys
 import time
 import unicodedata
@@ -24,7 +25,8 @@ from ..audio.early import EarlyTranscriber, early_enabled
 from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff, make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
 from ..brain import BrainConfig
-from ..brain.loop import REFUSED_STUCK
+from ..brain.browser_check import opened_address
+from ..brain.loop import NO_SCREEN, REFUSED_STUCK, is_question
 from ..brain.prompt import BACKGROUND_HINT
 from ..commands import PIXELS
 from ..config import split_spec
@@ -36,14 +38,17 @@ from ..decide import Question, get_decider
 from ..providers import get_provider
 from ..redact import error_text, redact
 from ..safety.acting import AgentActing, LockUnavailable
-from ..safety import egress
+from ..safety import egress, inject
+from ..safety.approval import PASSWORD, UNBOUND
 from ..safety.gate import TypedLine
 from ..tasks import TaskStore
+from .effects import EffectLog
 from ..tasks.routines import Recording
 from ..elements import ElementStore
 from ..types import Frame
-from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
-from . import routines
+from .dispatch import reported_focus, DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
+from ..tasks import skill_book
+from . import ladder, routines, skills_match
 
 HEADER = struct.Struct(">BdI")
 OVERLAY_CHARS = 40  # the app's overlay label (CompanionNotice.limit)
@@ -85,6 +90,49 @@ STEER_NOTE = (
 )
 
 
+# Anything else said while a job runs. It used to cancel the job; now the job
+# goes on with it, unless the words drop the job (REPLACES) or say stop.
+FOLLOW_NOTE = (
+    "While you were working the user also said: {update!r}. If it changes, corrects or adds to this task, follow it; "
+    "where it conflicts with the earlier plan, the new words win. If it asks for the same kind of thing with other "
+    "details, do only the new one. If it is a separate request, finish the current task first and then do it, before "
+    "done. If it is a question, answer it with say and go on. Check the new screenshot first."
+)
+REPLACES = re.compile(
+    r"^\W*(?:(?:please|ok|okay)\W+)?(?:forget\s+(?:that|this|it|about)|never\s*mind|cancel\s+(?:that|this|it|the)|drop\s+(?:that|this|it)"
+    r"|new\s+(?:task|job)\b|start\s+over)",
+    re.I,
+)
+# After the user took over or pressed Stop: go on with that job.
+CONTINUES = re.compile(
+    r"^\W*(?:(?:please|ok|okay|now|yes|yeah|done|haan|looks\s+good)\W+)*"
+    r"(?:(?:skip|leave|ignore)\s+(?:it|that|this|them)(?:\s+(?:one|e?mail|message|page|item|row))?\W+(?:and\s+)?)?(?:go\s+ahead|do\s+it|(?:send|post|submit|book|order|pay|publish|share|save|delete)\s+(?:it|them|that)|bhej\s+do|kar\s+do|भेज\s+दो|कर\s+दो|continue|resume|carry\s+on|go\s+on|keep\s+going|aage\s+badho|jaari\s+rakho|जारी\s+रखो|आगे\s+बढ़ो)"
+    r"(?:\s+(?:with\s+)?(?:it|that|this|(?:the|my|that)\s+(?:task|job|work)))?(?:\W+(?:please|now))?\W*$",
+    re.I,
+)
+CONTINUE_WINDOW_S = 30 * 60.0
+# The app puts a Continue button under exactly this line (OrbCards.swift).
+TOOK_OVER = "You took over, so I paused this job."
+# Prepared up to the step that needs a yes, and no yes came. A "Go ahead"
+# button goes under exactly this line; the last step then asks again, with
+# what is on the screen by then.
+READY = "It is ready, but I did not do the last step. Check it, change what you like, then say go ahead."
+READY_NOTE = (
+    "You had prepared everything and the last step waited for the user. They have now looked and say go ahead. They may have "
+    "changed something: keep their changes, do not write it again, and do only the last step (with ask)."
+)
+
+
+# Speech recognition mishears names and sound-alikes. Put before any job that
+# was spoken, not typed.
+SPOKEN_NOTE = (
+    "The request was spoken and written down by speech recognition, so a word can be misheard. If a word makes no sense "
+    "but one that sounds like it clearly does (\"flights to Jay poor\": Jaipur; \"open know tion\": Notion), take that one and go "
+    "on. If a name, place, date, amount or the action itself stays unclear, or two readings would lead to different results, "
+    "do not guess: write only say \"Did you mean ...?\" with your best reading, and stop. Do not ask about anything else."
+)
+
+
 # A clear correction of what was just asked: "no, sorry, Jaipur to
 # Bangalore", "I mean Bangalore", "not Delhi, Mumbai". These update the
 # running task at any point while it runs, not only right after asking.
@@ -97,6 +145,10 @@ CORRECTION = re.compile(
 
 
 _QUESTION = re.compile(r"\b(?:Do|Are|Would|Should|Can|Did|Is|Will|Save|Quit|Close|Delete|Discard)\b[^?]{0,200}\?")
+
+
+def quoted(text: str) -> str:
+    return json.dumps(" ".join(text.split())[:300], ensure_ascii=False)
 
 
 def spoken_dialog(text: str) -> str:
@@ -116,37 +168,6 @@ def spoken_dialog(text: str) -> str:
     return (lead + m[0] + (" " + nxt[0] if nxt else ""))[:300]
 
 
-_NEGATION = re.compile(r"(?:don'?t|do\s+not|never|without|not|no)\s+(?:\w+\s+){0,2}$", re.I)
-
-
-def _says(text: str, verbs: str) -> bool:
-    """The request uses one of `verbs` as a command, not after a negation."""
-    for m in re.finditer(rf"\b(?:{verbs})\b", text or "", re.I):
-        if not _NEGATION.search(text[: m.start()]):
-            return True
-    return False
-
-
-def relax_close_combos(gate, text: str) -> None:
-    """The user said "close ..." or "quit ...": that request is the
-    confirmation for the matching shortcut (Cmd+W / Ctrl+W for close, Cmd+Q /
-    Alt+F4 for quit), so the planner's key press runs without asking again. A
-    request that does not say it, or says "don't close it", leaves the gate as
-    it was; delete and send shortcuts always keep asking."""
-    wants_close = _says(text, "close|shut")
-    wants_quit = _says(text, "quit|exit")
-    if not (wants_close or wants_quit):
-        return
-    keep = []
-    for combo in gate.close_combos:
-        closes = "w" in combo
-        quits = "q" in combo or "f4" in combo
-        if (closes and wants_close) or (quits and wants_quit):
-            continue
-        keep.append(combo)
-    gate.close_combos = keep
-
-
 def is_correction(text: str) -> bool:
     """A follow-up that corrects the running task, whenever it is said."""
     return bool(CORRECTION.match(text or "")) and 2 <= len((text or "").split()) <= 40 and len(text) <= 400
@@ -160,15 +181,16 @@ def is_steer(text: str) -> bool:
 
 @dataclass
 class PausedTask:
-    """A task the user paused by moving the mouse."""
+    """A task the user paused, stopped or took over, or whose last step got no yes."""
 
     task: int
     at: float
     progress: tuple[list[str], str | None] | None = None  # (lines that ran, line in flight)
+    ready: bool = False  # only the step that needs a yes was left
 
     def note(self) -> str:
         done, unsure = self.progress or ([], None)
-        parts = [RESUMED_NOTE]
+        parts = [READY_NOTE if self.ready else RESUMED_NOTE]
         if done:
             parts.append("Already done before the pause (do not repeat these): " + " | ".join(done[-8:]) + ".")
         if unsure:
@@ -407,6 +429,20 @@ LIVE_TOOL_STOP_WAIT_S = 2.0
 MAX_TALK_S = 120
 
 
+def app_open(name: str) -> bool | None:
+    """Whether macOS lists a running app with this name now; None when it
+    cannot be told. Read only (NSWorkspace's own list goes stale here: it is
+    only refreshed by a run loop, which the brain does not have)."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        r = subprocess.run(["/usr/bin/lsappinfo", "find", f"LSDisplayName={name}"], capture_output=True, timeout=1)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return bool(r.stdout.strip()) if r.returncode == 0 else None
+
+
+
 class Session:
     def __init__(self, cfg, ws=None, task_ids=None):
         self.ws = ws
@@ -427,6 +463,12 @@ class Session:
         self._last_note_id = 0
         self.serial = 0
         self.sent_cmd_id = None  # the last cmd_id sent in computer.commands (dispatch.py)
+        # What each line sent to the client did: finished, cancelled or unknown.
+        self.effects = EffectLog(self._log_effect)
+        # The question asked about the line being dispatched, and the frame it
+        # was planned on (WireGate.ask, WireSink.execute).
+        self.review = None
+        self.dispatch_frame_seq = None
         self.pending = {}
         self.audio = bytearray()
         # Push to talk ran past MAX_TALK_S: the rest is dropped and input.audio.end says so.
@@ -528,6 +570,10 @@ class Session:
         # (task id, when) of the task the user paused by moving the mouse; the
         # app asks to resume it once the pointer is still (task.resume).
         self.paused_by_move: PausedTask | None = None
+        # The last job the user stopped or took over: "continue" goes on with it.
+        self.kept: PausedTask | None = None
+        self._first_hint = ""  # shown to the next job's planner once
+        self._read_by: tuple | None = None  # (task, the rows its planner has been shown)
         self._voice_hold_until: float | None = None  # barge-in: actions wait until then
         self._voice_free = asyncio.Event()
         self._voice_free.set()
@@ -539,7 +585,13 @@ class Session:
         # here; it reaches only the planner prompt.
         self.memory = ""
         self.user_tasks = set()  # task ids the user started in the app (origin "user")
+        self._direct = set()  # tasks that are a later step of a chain, run as a shortcut
+        self._unseen = {}  # of those, sent but not seen to work: task id -> why
+        self.offers = skill_book.Offers()
+        self.skill_health = skill_book.Health()
         self.routines = {}  # supplied by this client only, never read from another session
+        # Rephrased requests may run a saved skill only when the user turned it on (opt-in).
+        self.auto_skills = False
         self.displays = {}  # display id -> session.create display info (origin, size in points)
         self.last_scroll = None  # (brain clock, dx, dy) of the last scroll that ran: "again"
         self.request_pointer = None  # {x, y} global points sent with the current request
@@ -548,6 +600,12 @@ class Session:
             from ..telemetry import Telemetry
 
             self.telemetry = Telemetry(cfg.runs_dir, self.clock, session_id=self.id)
+
+    def _log_effect(self, e) -> None:
+        if e.state != "finished":
+            log(f"{e.cmd_id} {e.verb}: {e.state}" + (f" ({e.how})" if e.how else ""))
+        if getattr(self, "telemetry", None):
+            self.telemetry.event("effect", cmd_id=e.cmd_id, verb=e.verb, effect=e.state, how=e.how)
 
     async def emit(self, kind, **data):
         if self.ws is not None:
@@ -583,6 +641,9 @@ class Session:
     # (button names, expiry, app): the app asked a question after a spoken
     # close ("Save changes?"); local Live presses the button the user names.
     voice_choice: tuple[list[str], float, str] | None = None
+    # The buttons "Which one: A or B?" just named, with the question they
+    # belong to: "the second one" then means B, not the app's second button.
+    _choice_asked: tuple[list[str], tuple] | None = None
 
     def open_choice(self) -> list[str]:
         c = self.voice_choice
@@ -625,21 +686,42 @@ class Session:
                 break
         return not recorded or not now or now[:80] == recorded[:80]
 
-    async def watch_close_sheet(self, app: str, before) -> None:
+    @staticmethod
+    def screen_signature(table) -> frozenset:
+        """What a close would change: the app's elements by role, name and layer."""
+        if table is None:
+            return frozenset()
+        return frozenset(
+            (e.get("role"), (e.get("title") or e.get("label") or ""), e.get("layer")) for e in table.elements.values()
+        )
+
+    async def watch_close_sheet(self, app: str, before) -> str:
         """After a spoken close: when the app asks first (unsaved changes, a
         running download), read its question out and wait for a spoken
-        answer. Nothing is decided for the user: their answer is final."""
+        answer. Nothing is decided for the user: their answer is final.
+
+        Returns what the screen showed: "asked" (the app's question was read out),
+        "changed" (the window or its contents changed, so the close did something),
+        "unchanged" (nothing on screen changed: the shortcut did not reach the app,
+        as Cmd+W sent to an app that is not in front), "away" (only other apps
+        were seen since: it may have closed or not), or "unknown" (no element
+        tables to judge by)."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + CLOSE_SHEET_WAIT_S
         table = before
+        base = self.screen_signature(before)
+        changed = own = away = False
         while (left := deadline - loop.time()) > 0:
             try:
                 async with asyncio.timeout(left):
                     table = await self.elements.next_table(table)
             except TimeoutError:
-                return
+                break
             if table.app and table.app != app:
+                away = True
                 continue  # whole screen: another app's table is not this dialog
+            own = True
+            changed = changed or self.screen_signature(table) != base
             names, question = [], ""
             for e in table.elements.values():
                 if e.get("layer") not in ("sheet", "dialog") or e.get("role") not in ("AXButton",):
@@ -658,7 +740,20 @@ class Session:
                 ask = f"{app} asks: {question[:200]}" if question else f"{app} is asking before it closes."
                 await self.emit("say", text=f"{ask} Say {said}.")
                 await self.label("Waiting for you", detail=f"Say {said}")
-                return
+                return "asked"
+        if changed:
+            return "changed"
+        if not self.uses_elements:
+            return "unknown"
+        return "away" if away and not own else "unchanged"
+
+    async def close_outcome(self, app: str, before, was_open: bool | None) -> str:
+        """watch_close_sheet, and for an app that was running and is not any
+        more: "changed". An app that quit sends no table to see it by."""
+        outcome = await self.watch_close_sheet(app, before)
+        if outcome in ("unchanged", "away") and was_open and await asyncio.to_thread(app_open, app) is False:
+            return "changed"
+        return outcome
 
     async def request(self, key, kind, timeout, **data):
         future = self.pending[key] = asyncio.get_running_loop().create_future()
@@ -682,12 +777,14 @@ class Session:
         a new task. With nothing waiting it does nothing (a stray "yes" is not
         a request). The click still works; this is the same answer by words."""
         from ..audio.wake import strip_wake, yes_no
-        from ..live.local_live import pick_choice
+        from ..live.local_live import ambiguous_choice, pick_choice, pick_ordinal
 
         said = strip_wake(text) or text
         key = getattr(self, "voice_confirm", None)
         if key:
             answer = yes_no(said)
+            if answer is None:  # typed single letters; spoken "y" is too easily misheard
+                answer = {"y": True, "n": False}.get(said.strip().casefold())
             if answer is not None:
                 self.resolve(key, answer)
                 return True
@@ -697,9 +794,16 @@ class Session:
                 await self.emit("say", text="Sorry, I did not catch that. Yes or no?")
                 return True
         names = self.open_choice()
-        if names and (pick := pick_choice(said, names)):
+        asked = getattr(self, "_choice_asked", None)
+        places = asked[0] if asked and asked[1] is getattr(self, "voice_choice", None) else names
+        if names and (pick := pick_choice(said, names) or pick_ordinal(said, places)):
             await self.emit("live.transcript", role="user", text=text)
             await self.answer_choice(pick)
+            return True
+        if names and (fits := ambiguous_choice(said, names)):
+            # Two buttons fit: press neither, ask which, and keep listening.
+            self._choice_asked = (fits, getattr(self, "voice_choice", None))
+            await self.emit("say", text="Which one: " + ", ".join(fits[:-1]) + " or " + fits[-1] + "?")
             return True
         return False
 
@@ -959,6 +1063,9 @@ class Session:
                 failure = "Heard stop. Could not stop the task."
                 await self.stop()
                 return
+            if await self.continues(text):
+                return
+            self.mark_spoken()
             if not self.guard_tripped() and not await self.steer(text):
                 await self.start_now(text)  # spoken by the user
         except MissingSTTKey as exc:
@@ -1097,7 +1204,9 @@ class Session:
                     self.request_pointer = _point(d.get("pointer"))
                     if not replay and await self.answer_by_words(d["text"]):
                         return  # "yes" typed while a prompt waits answers it
-                    if not replay and await self.steer(d["text"]):
+                    if not replay and self.turn_busy() and is_stop(d["text"]):
+                        return await self.stop()
+                    if not replay and (await self.continues(d["text"]) or await self.steer(d["text"])):
                         return
                     # Typed by the user, unless it is a History replay: a replayed
                     # title may be model text, so it never becomes a user task.
@@ -1128,6 +1237,9 @@ class Session:
                         self.mode = "dry-run"
             case "computer.command.results":
                 for r in d["results"]:
+                    # Also one that arrives after a stop, when no line waits
+                    # for it any more: it says what the stopped line did.
+                    self.effects.report(r)
                     # A result without a command id answers nothing this
                     # session sent: skip it, keep the others (public #1226).
                     current = getattr(self, "cmd_id", None)
@@ -1135,14 +1247,23 @@ class Session:
                         self.resolve(current, r)
             case "confirm.reply":
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
-                    self.resolve(d["confirm_id"], d["approved"] is True)
+                    refused = d["approved"] is not True and d.get("reason") in (UNBOUND, PASSWORD)
+                    self.resolve(d["confirm_id"], d["reason"] if refused else d["approved"] is True)
             case "computer.input.nack":
                 paused = self.current if d.get("scope") == "user-input" and d.get("pause") is True else None
                 progress = self.progress_note() if paused is not None else None
+                # A click, key or scroll of the user's own, now or while a
+                # mouse pause waited: the job is kept until they say continue.
+                took_over = d.get("scope") == "user-input" and paused is None and (self.at_work() or self.paused_by_move)
+                effects = d.get("effects")
+                for e in effects if isinstance(effects, list) else ():
+                    self.effects.report(e)
                 await self.stop()  # also forgets any earlier pause
                 if paused is not None and self.tasks.get(paused):
                     self.paused_by_move = PausedTask(paused, self.clock.now(), progress)
                     await self.label("Paused", detail="Stop moving the mouse to continue")
+                elif took_over and self.kept is not None:
+                    await self.emit("say", text=TOOK_OVER)
                 if d.get("scope") == "escape":
                     await self.live_stop()  # Esc twice ends the live session too
             case "task.resume":
@@ -1251,10 +1372,12 @@ class Session:
         not read the task as done. "completed", "stopped", and None while it
         is active or queued. state, notes and task_id are unchanged."""
         d = self.describe(t)
-        if d["state"] == "stopped":
+        if t.id in self.asked and t.status == "done":
+            d["outcome"] = "needs_input"
+        elif d["state"] == "stopped":
             d["outcome"] = "stopped"
         elif d["state"] == "done":
-            d["outcome"] = "needs_input" if t.id in self.asked else "completed"
+            d["outcome"] = "completed"
         else:
             d["outcome"] = None
         return d
@@ -1271,14 +1394,21 @@ class Session:
                     self._published_tasks.pop(key, None)
                 self._last_note_id = note_id
             for t in self.tasks.list():
-                version = (t.status, t.id in self.stopped, t.id in self.user_tasks)
+                # `task done` from the planner marks its own running task done
+                # before any check: the app hears "done" only once the run ended.
+                early = t.id == self.current and t.status == "done"
+                version = ("active" if early else t.status, t.id in self.stopped, t.id in self.user_tasks)
                 routine = t.id == completed and candidate is not None
                 if not routine and self._published_tasks.get(t.id) == version:
                     continue
                 data = self.describe(t)
+                if early and data["state"] == "done":
+                    data["state"] = "active"
                 if routine and data["state"] == "done":
                     # Always sent, even when "done" already went out without it.
                     data["routine"] = candidate.payload()
+                    if getattr(self, "_offer_for", None) == t.id:
+                        data["offer"] = True  # the second success: the app asks "save this as a skill?"
                 await self.emit("task.updated", **data)
                 self._published_tasks[t.id] = version
 
@@ -1286,6 +1416,17 @@ class Session:
     def private_capture(self):
         """Frames show only the target app's windows (Private mode)."""
         return bool(self.target_app) and self.capture_mode == "app" and not self.local
+
+    def front_shared(self):
+        """The app reported in front, or None when Private mode shares another
+        one. The app leaves other apps' names out already; this holds if it
+        does not, since the name goes into requests to the model."""
+        name = self.state.get("frontmost_app")
+        if not isinstance(name, str):
+            return None
+        if self.private_capture and instant.app_name(name) != instant.app_name(self.target_app):
+            return None
+        return name
 
     def pointer(self):
         """The pointer lane, only for a remote client capturing one target app
@@ -1330,6 +1471,8 @@ class Session:
                 dry_run=self.mode == "dry-run",
                 max_turns=cfg.turns_for(self.mode),
                 max_seconds=cfg.max_seconds,
+                long_turns=cfg.long_job(self.mode)[0],
+                long_seconds=cfg.long_job(self.mode)[1],
                 max_tokens=cfg.max_tokens,
                 frames_per_turn=cfg.frames_per_turn,
                 app_response_timeout_s=self.paced(cfg)[0],
@@ -1357,10 +1500,15 @@ class Session:
         # ax_focus (app text: a name and dialog text) is for the safety gate
         # only; the planner sees the app through the screenshot and the
         # element table. drive_consent is not the planner's business either.
-        state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "drive_consent")}
+        # In one-app mode the pointer's place on the whole screen stays out too.
+        private = ("pointer",) if self.private_capture else ()
+        if self.front_shared() is None:
+            private += ("frontmost_app", "frontmost_bundle")
+        state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "drive_consent", *private)}
         if state_hint:
             b.hints.append("Client state (untrusted): " + json.dumps(state_hint)[:1024])
-        if planning and self.memory:
+        # Memory can hold what was asked in other apps: never in one-app mode.
+        if planning and self.memory and not self.private_capture:
             hint = memory_hint(self.memory)
             b.hints.append(hint)
             b.private_hints.append(hint)  # in the prompt, never in the run log
@@ -1412,6 +1560,45 @@ class Session:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0], self.platform)
 
+    async def left_ready(self) -> None:
+        """No yes to the last step: the work stays as it is, and "go ahead" goes on with it."""
+        if self.current in self.user_tasks:
+            done, _ = self.progress_note() or ([], None)
+            self.kept = PausedTask(self.current, self.clock.now(), (done, None), ready=True)
+            await self.emit("say", text=READY)
+
+    def at_work(self) -> bool:
+        """The user's own job is running and planned (not a quick command)."""
+        return bool(self.job and not self.job.done() and self.planning is not None and self.current in self.user_tasks)
+
+    async def continues(self, text: str) -> bool:
+        """"Continue" after a stop or a takeover: the same job goes on from
+        where it was. True when handled."""
+        if not CONTINUES.match(text or ""):
+            return False
+        if self.at_work():
+            # "Continue": it is already at it. "Send it" is news for the job.
+            return re.search(r"continue|resume|carry|going|go\s+on|badho|rakho", text, re.I) is not None
+        kept, self.kept = self.kept, None
+        if kept is None or self.turn_busy() or self.clock.now() - kept.at > CONTINUE_WINDOW_S or not self.tasks.get(kept.task):
+            return False
+        said = ""
+        if re.search(r"skip|leave|ignore", text, re.I):
+            item = quoted(inject.headline(self.elements.latest))
+            said = (
+                f"The user now says: {quoted(text)}. That is the item {item}: it stays exactly as it is, never open it again, "
+                "count it as skipped and say so at the end. Go on with the other items."
+            )
+            # For the first turn only: said every turn, it goes back for ever.
+            self._first_hint = "The skipped item is still open. Leave it now: write press cmd+[ (back) and nothing else this turn."
+        self.draw_notes = (self.draw_notes + [f"{kept.note()} {said}".strip()])[-4:]
+        await self.start(self.tasks.get(kept.task).title, key=kept.task, user=True)
+        return True
+
+    def mark_spoken(self) -> None:
+        """The next job's words came from a microphone (SPOKEN_NOTE)."""
+        self.draw_notes = ([n for n in self.draw_notes if n != SPOKEN_NOTE] + [SPOKEN_NOTE])[-4:]
+
     async def start_now(self, text: str) -> None:
         """A new command from the user (typed or spoken) that is not an update
         to the running task: it replaces that task at once instead of being
@@ -1420,11 +1607,16 @@ class Session:
             await self.stop(notify=False)
         await self.start(text, user=True)
 
+    _update_request = ""  # steer's correction, for the checks of the run it starts
+
     async def steer(self, text: str) -> bool:
         """When a task is running and `text` reads as an update to it, stop
         the queued lines, then plan the same task again with the update and
         what already ran. True when handled; False: treat `text` as usual."""
-        if not (self.job and not self.job.done()) or self.current is None or not is_steer(text):
+        if not (self.job and not self.job.done()) or self.current is None:
+            return False
+        update = is_steer(text)
+        if not update and (not self.at_work() or not text.strip() or REPLACES.match(text) or is_stop(text)):
             return False
         key = self.current
         task = self.tasks.get(key)
@@ -1433,13 +1625,14 @@ class Session:
         progress = self.progress_note()
         user = key in self.user_tasks
         await self.stop(notify=False)
-        note = STEER_NOTE.format(update=text.strip())
+        note = (STEER_NOTE if update else FOLLOW_NOTE).format(update=text.strip())
         done, unsure = progress or ([], None)
         if done:
             note += " Already done (do not repeat these): " + " | ".join(done[-8:]) + "."
         if unsure:
             note += f" Unknown whether this last action took effect: {unsure}."
         self.draw_notes = (self.draw_notes + [note])[-4:]
+        self._update_request = text.strip()
         # The task keeps its title; the planner gets the update as a hint.
         await self.emit("live.transcript", role="user", text=text.strip())
         await self.start(task.title, key=key, user=user)
@@ -1489,56 +1682,91 @@ class Session:
         done = [line.rsplit(" (", 1)[0] for line in getattr(b, "confirmed", []) if line.endswith(("(ok)", "(ok, simulated)"))]
         return done, getattr(b, "in_flight", None)
 
+    def instant_intent(self, text, mode, user, app):
+        """The instant command this request is, or None (the first rung)."""
+        intent = instant.match(
+            text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app,
+            background=(mode or self.mode) == "background", windows=self.window_lister(),
+        )
+        if intent is None and user and self.private_capture and (mode or self.mode) != "guide":
+            frame = self.ring.newest()
+            table = self.elements.latest
+            if (
+                frame
+                and table
+                and table.frame_seq == frame.seq
+                and table.fits(frame.width, frame.height)
+                and (label := instant.click_label(text))
+                and (n := instant.exact_button(label, table))
+            ):
+                intent = instant.Intent("element", element=(table.table, n))
+        if intent and intent.expected_app and (mode or self.mode) == "background" and not self.target_app:
+            # Untargeted Background shortcuts go to the last acted-on PID,
+            # which need not be the app reported in front.
+            intent = None
+        return intent
+
+    def page_steps(self, text, mode):
+        """instant.link_steps for a request that starts with web pages to
+        open, where opening one is allowed as it is; else None."""
+        if (mode or self.mode) == "guide" or self.target_app or not self.uses_elements:
+            return None
+        return instant.link_steps(text)
+
+    def auto_skill(self, text, mode, app):
+        """A saved skill a rephrased request clearly means (server/skills_match.py),
+        or None. Only for the user's own request in the skill's target app, in an
+        acting mode; a tie or a near miss is the planner's."""
+        if not self.private_capture or (mode or self.mode) == "guide" or not self.target_app:
+            return None
+        found = skills_match.match(self.skill_health.usable(self.routines), text, self.target_app)
+        return found if isinstance(found, skills_match.Match) else None
+
     async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, split=True):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not."""
         # Anything else said after the app's own question ends that question.
         self.voice_choice = None
+        update, self._update_request = self._update_request, ""
         self._chain_token += 1  # a new request replaces a waiting "and then" part
         self.idle()
-        self.paused_by_move = None  # a new task: the earlier pause never resumes
+        self.paused_by_move = self.kept = None  # a new task: the earlier pause never resumes
         self.voice_hold(False)
         if not text.strip():
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
         routine = None
-        if user and key is None and provider is None:
-            routine = routines.match(self.routines, text)
-            if routine and (
-                not self.private_capture or routine.target != self.target_app or (mode or self.mode) == "guide"
-            ):
-                raise ValueError("share the routine's target app in an acting mode or dry-run")
-        # Instant commands ("scroll down", "next tab", ...) run without a model.
-        # A task re-activated from the list or sent to a named provider is
-        # always planned by the model.
-        if routine is None and key is None and provider is None:
+        app = None
+        skill_name = None
+        if key is None and provider is None:
             # Browser shortcuts need the app input goes to: the target, else
             # the app the client reports in front (None when it does not say).
             front = self.state.get("frontmost_app")
             app = self.target_app or (front if isinstance(front, str) else None)
-            intent = instant.match(
-                text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app,
-                background=(mode or self.mode) == "background", windows=self.window_lister(),
-            )
-            if intent is None and user and self.private_capture and (mode or self.mode) != "guide":
-                frame = self.ring.newest()
-                table = self.elements.latest
-                if (
-                    frame
-                    and table
-                    and table.frame_seq == frame.seq
-                    and table.fits(frame.width, frame.height)
-                    and (label := instant.click_label(text))
-                    and (n := instant.exact_button(label, table))
-                ):
-                    intent = instant.Intent("element", element=(table.table, n))
-            if intent and intent.expected_app and (mode or self.mode) == "background" and not self.target_app:
-                # Untargeted Background shortcuts go to the last acted-on PID,
-                # which need not be the app reported in front.
-                intent = None
-            if intent is not None:
-                return self.start_instant(text, intent, mode, decider, user=user)
+            # The fast-path ladder (server/ladder.py): instant, saved skill,
+            # rephrased skill (opt-in), then the planner. A task re-activated
+            # from the list or sent to a named provider skips it.
+            rung = ladder.route({
+                "instant": lambda: self.instant_intent(text, mode, user, app),
+                "skill": (lambda: routines.match(self.skill_health.usable(self.routines), text)) if user else None,
+                "auto": (lambda: self.auto_skill(text, mode, app)) if user and self.auto_skills else None,
+            })
+            if self.telemetry:
+                self.telemetry.event("route", kind=rung.kind, ms=round(rung.ms, 2), tried=list(rung.tried))
+            pages = self.page_steps(text, mode) if rung.kind == "plan" else None
+            if pages is not None and not pages[2]:
+                return self.start_instant(text, pages[0], mode, decider, user=user)
+            if pages is not None and split:
+                return self.start_chain(text, pages, mode, decider, user)
+            if rung.kind == "instant":
+                return self.start_instant(text, rung.payload, mode, decider, user=user)
+            if rung.kind == "skill":
+                routine = rung.payload
+                if not self.private_capture or routine.target != self.target_app or (mode or self.mode) == "guide":
+                    raise ValueError("share the routine's target app in an acting mode or dry-run")
+            elif rung.kind == "auto":
+                routine, skill_name = rung.payload.routine, rung.payload.name
             # "open Safari and search flights": Safari opens now, the
             # planner does the rest when it has.
             # Drive and Dry-run only: Background plans the whole request in
@@ -1562,12 +1790,16 @@ class Session:
         except Exception:
             self.mode = previous
             raise
+        b._page_before, self._chain_page = self._chain_page, None
+        if key:
+            b.update_request = update
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
+        if skill_name:
+            self.tasks.note(f"Using skill {skill_name}", t.id)
         if user:
             self.user_tasks.add(t.id)
-            relax_close_combos(b.gate, text)
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
         self.current = t.id
@@ -1655,18 +1887,32 @@ class Session:
             await self.publish_tasks()
 
     async def plan(self, b, t, routine=None):
-        candidate = None
+        candidate = progress = None
         try:
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(self.cfg.max_seconds):
+            loop, limit = asyncio.get_running_loop(), self.cfg.max_seconds
+            async with asyncio.timeout(limit) as deadline:
+                latest = loop.time() + max(limit, self.cfg.long_job(self.mode)[1])
+                b.on_progress = lambda: deadline.reschedule(min(latest, loop.time() + limit))
                 await self.fresh(allow_held=True)
                 self.planning = b
+                # The same job planned again (a follow-up, "continue") keeps
+                # what it has read; another job never sees it.
+                if self._read_by is not None and self._read_by[0] == t.id:
+                    b.seen_rows = self._read_by[1]
+                self._read_by = (t.id, getattr(b, "seen_rows", None))
+                if self._first_hint:
+                    b.feedback.append(self._first_hint)
+                    self._first_hint = ""
                 try:
                     if routine is None:
                         result = await b.run(t.title)
                     else:
-                        result = await routines.replay(b, routine)
+                        result = await routines.replay(b, routine, t.title)
+                        name = next((n for n, r in self.routines.items() if r is routine), None)
+                        if name is not None:
+                            self.skill_health.record(name, result is not None and result.status == "done")
                         if result is None:
                             if self.guard_tripped() or self.stopping:
                                 raise ValueError("capture stopped")
@@ -1674,8 +1920,9 @@ class Session:
                             b = self.planning = self.brain(planning=True)
                             b.hints.append(hint)
                             b.private_hints.append(hint)
-                            result = await b.run(routine.request)
+                            result = await b.run(routines.request_for(routine, t.title))
                 finally:
+                    progress = self.progress_note()  # read before the planner is let go
                     self.planning = None
             if b.cfg.guide:
                 shown = "; ".join(b.confirmed)
@@ -1695,21 +1942,39 @@ class Session:
             # line); the user answers with a new request. Not a failure.
             if result.status in ("done", "asked"):
                 self.tasks.note(result.summary or result.status, t.id)
+                # A question always ends with its answer on screen, also when
+                # the model put it only in its done line.
+                asked = getattr(b, "update_request", "") or t.title
+                if result.status == "done" and result.summary and is_question(asked) and not getattr(b, "said", None):
+                    await self.emit("say", text=result.summary)
                 if result.status == "asked":
                     self.asked.add(t.id)
+                    # The model only talked: that is not a finished task, and
+                    # the app shows "done" as Done.
+                    self.stopped.add(t.id)
                 if getattr(b, "recording", None) is not None:
                     candidate = b.recording.candidate(result.status)
+                if result.status == "done" and self.offers.record_success(t.title, user=t.id in self.user_tasks):
+                    self._offer_for = t.id
             else:
                 message = failure_message(result)
                 if result.status == "timeout" or timed_out(result.error or ""):
                     message = with_hint(message, slow_local_hint(self.cfg, self.platform))
                 self.tasks.note(failure_note(result, message), t.id)
                 self.stopped.add(t.id)
+                if self.kept is None and t.id in self.user_tasks and (
+                    result.status in ("stopped", "max_turns", "timeout", "stuck") or getattr(result, "failed_model", "")
+                ):
+                    self.kept = PausedTask(t.id, self.clock.now(), progress)  # "continue" goes on with it
                 log(f"task {t.id} {result.status}: {message}")
                 await self.emit("error", code=result.status, message=message)
+                if result.error == NO_SCREEN:  # the pill has no room for what to do about it
+                    await self.emit("say", text=NO_SCREEN)
         except TimeoutError:
             message = with_hint("Task exceeded its time limit", slow_local_hint(self.cfg, self.platform))
             self.stopped.add(t.id)
+            if self.kept is None and t.id in self.user_tasks:
+                self.kept = PausedTask(t.id, self.clock.now(), progress)
             self.tasks.note(message, t.id)
             log(f"task {t.id} timeout: {message}")
             await self.emit("error", code="timeout", message=message)
@@ -1755,31 +2020,115 @@ class Session:
         "no_change": "scrolled, but nothing on screen moved. Point at what should scroll and say it again.",
         "unchecked": "scroll sent, but no new screen frame came to check that anything moved.",
     }
+    # The same for a key, a click or typed text. A shortcut that shows nothing
+    # (copy) also ends here: sent, and not claimed as done.
+    ACT_NOT_SEEN = {
+        "no_change": "sent, but nothing on screen changed, so I can't confirm it did anything.",
+        "unchecked": "sent, but no new screen frame came to check what it did.",
+    }
+    # A sent address (browser_check.opened_address) that is not shown to have opened.
+    OPEN_NOT_SEEN = {
+        "no_change": "the address was sent, but the screen did not change; I cannot confirm the page opened.",
+        "unchecked": "the address was sent, but no new screen frame arrived to confirm it opened.",
+        "unchanged": "that page was already open and nothing new loaded; I cannot confirm a new page opened.",
+        "mismatch": "the visible browser address is different from the requested one; I cannot confirm the right "
+        "page opened.",
+        "failed": "the browser could not load that page. Check the address and the connection.",
+        "unknown": "the screen changed, but the browser address could not be read; I cannot confirm the page opened.",
+    }
+    OPEN_LOAD_S = 6.0  # a page the client can read may take this long to load
+
+    async def watch_opened(self, b, url, page_before, was="") -> str:
+        """"" when the browser shows the requested page, else a key of
+        OPEN_NOT_SEEN. A new document at the requested address is proof on its
+        own. An address alone also needs a screen change and `was` ==
+        "mismatch": the browser was read before, at another address. Without
+        that the page may have been open all along."""
+        moved = await b.screen_moved()
+        after = b._seq_at_mutation + 1 if b._seq_at_mutation is not None else 0
+        started = time.monotonic()
+        while True:
+            table = self.elements.latest
+            seen = opened_address(url, table, after, page_before)
+            if seen == "new" or (seen == "ok" and moved is True and was == "mismatch"):
+                return ""
+            # Waiting helps only while a client that reports pages is loading one.
+            reports_pages = page_before is not None or (table is not None and table.page is not None)
+            limit = self.OPEN_LOAD_S if reports_pages else 0.3
+            left = limit - (time.monotonic() - started)
+            if seen == "failed" or left <= 0 or not self.uses_elements:
+                break
+            await self.elements.updated(min(left, 0.25))
+            if b._moved_since_mutation(b._last_posted_client_t):
+                moved = True
+        if moved is not True and not reports_pages:
+            return "no_change" if moved is False else "unchecked"
+        # The right address, but no sign that this request loaded it: the page
+        # may have been open before, and any pixel can have moved meanwhile.
+        return "unchanged" if seen == "ok" else seen
 
     _chain_token = 0
     chain: asyncio.Task | None = None
+    _chain_page = None  # the browser page before a chain's first part, for the planner's own checks
 
     def start_chain(self, text, parts, mode, decider, user):
-        """Run the instant first part now, then plan the whole request with
-        a note that the first part is done. A stop, a failure or any newer
-        request in between drops the rest."""
+        """Run the instant first part now, then each next step that is just
+        as plain once the one before it shows on screen (direct_step), then
+        plan the whole request with a note of what is done. A stop, a failure
+        or any newer request in between drops the rest."""
         intent, first, rest = parts
+        table = self.elements.latest
+        page_before = table.page if table is not None else None
+        front_before = self.front_shared()
         self.require_key(self.cfg.provider)  # the rest needs the planner: say so before acting
         out = self.start_instant(first, intent, mode, decider, user=user)
         job, task_id, token = self.job, self.current, self._chain_token
 
+        def dropped():
+            return self._chain_token != token or self.stopping or self.guard_tripped()
+
         async def follow():
-            try:
-                await asyncio.shield(job)
-            except BaseException:
-                return
-            if self._chain_token != token or task_id in self.stopped or self.stopping or self.guard_tripped():
-                return
+            nonlocal job, task_id, front_before
+            last, left, done, unseen = intent, rest, [first], ""
+            while True:
+                try:
+                    await asyncio.shield(job)
+                except BaseException:
+                    return
+                unseen = self._unseen.pop(task_id, "")
+                if dropped() or (task_id in self.stopped and not unseen):
+                    return
+                if unseen:
+                    break
+                if not left:
+                    return  # every step ran and was seen to work: no model at all
+                try:
+                    step = await self.direct_step(last, left, mode, front_before)
+                except Exception as exc:  # a shortcut that cannot be read is the planner's
+                    log(f"direct step: {type(exc).__name__}")
+                    step = None
+                if dropped():
+                    return
+                if step is None:
+                    break
+                last, part, left = step
+                front_before = self.front_shared()
+                self.start_instant(part, last, mode, decider, user=user)
+                job, task_id = self.job, self.current
+                self._direct.add(task_id)
+                done.append(part)
+            if unseen:
+                left = f"{done.pop()}, then {left}" if left else done.pop()
+            what = "; ".join(repr(d) for d in done)
             note = (
-                f"Already done just before this plan: {first!r} (it ran as a shortcut and worked). "
-                f"Do not do it again; continue with: {rest!r}. Check the screenshot first."
+                f"Already done just before this plan: {what} (it ran as a shortcut and worked). "
+                f"Do not do it again; continue with: {left!r}. Check the screenshot first."
             )
+            if unseen:
+                note += " Its first step was just sent once but was not seen to work: look whether it did before repeating it."
             self.draw_notes = (self.draw_notes + [note])[-4:]
+            # The whole request is judged against the page from before its first part.
+            self._chain_page = page_before if intent.kind == "links" else None
             try:
                 await self.start(text, mode, decider=decider, user=user, split=False)
             except Exception as exc:
@@ -1787,6 +2136,137 @@ class Session:
 
         self.chain = asyncio.create_task(follow())
         return out
+
+    DIRECT_WAIT_S = 3.0  # for the app a step opened to be in front
+    OTHER_APP_S = 0.8  # closing a panel passes the front through another app for a moment
+
+    async def direct_step(self, last, rest, mode, before=None):
+        """The next step of a request as an instant command, or None for the
+        planner. Only in Drive, only while the app the step before left in
+        front is still there, and only once that app is steady: keys sent
+        while a window is opening go to the wrong place. `before`: the app
+        in front when the last step was sent."""
+        if (mode or self.mode) != "drive" or not self.uses_elements:
+            return None
+        app = last.text if last.kind == "open" and not last.text.startswith("https://") else last.expected_app
+        # Words that no shortcut covers go to the planner without any wait.
+        guess = app or (before if last.kind == "press" else "Safari")
+        if instant.next_step(rest, can_type=True, platform=self.platform, app=guess, windows=None) is None:
+            return None
+        until = time.monotonic() + self.DIRECT_WAIT_S
+
+        def front():
+            name = self.front_shared()
+            if name is None:
+                return None
+            if app:
+                return name if instant.app_name(name) == instant.app_name(app) else None
+            return name if last.kind not in ("open", "links") or instant.is_browser(name) else None
+
+        other, since = None, 0.0
+        while front() is None and time.monotonic() < until:
+            now = self.front_shared()
+            if now != other:
+                other, since = now, time.monotonic()
+            elif now is not None and now != before and time.monotonic() - since > self.OTHER_APP_S:
+                break  # a third app came forward and stayed: the planner looks
+            await asyncio.sleep(0.05)
+        if (name := front()) is None:
+            return self._not_direct("another app is in front")
+        if not await self.app_steady(name):
+            return self._not_direct("the app keeps changing")
+        can_type = (
+            last.kind == "press" and tuple(last.keys) in instant.FRESH_FIELD_KEYS and rest[:4].lower() == "type"
+            and await self.typing_in_a_field()
+        )
+        step = instant.next_step(
+            rest, can_type=can_type, platform=self.platform, app=name, windows=None
+        )
+        if step is None:
+            return self._not_direct("no trusted report of a text box" if rest[:4].lower() == "type" else "not a plain step here")
+        if front() != name:
+            return self._not_direct("the app in front changed")
+        intent, part, left = step
+        # An open brings its own app forward; anything else is for this app
+        # only, checked again after the gate, just before it is sent.
+        return (intent if intent.kind == "open" else replace(intent, expected_app=name)), part, left
+
+    def _not_direct(self, why):
+        """Why a plain step went to the planner after all (no app or user text)."""
+        log(f"direct step: {why}")
+
+    async def typing_in_a_field(self, wait_s=2.5):
+        """The app reported, after the last key that moved focus, that the
+        keyboard is in a text box."""
+        end = time.monotonic() + wait_s
+        while (focus := reported_focus(self)) is None and time.monotonic() < end:
+            await asyncio.sleep(0.05)
+        return focus is not None and focus["role"] in ("AXTextField", "AXTextArea", "AXComboBox", "AXSearchField")
+
+    @staticmethod
+    def app_look(table) -> frozenset:
+        """An app's controls: what they are, say and where they are."""
+        keys = ("role", "title", "label", "value", "x", "y", "w", "h")
+        return frozenset(tuple(str(e.get(k) or "") for k in keys) for e in table.elements.values())
+
+    def app_table(self, name, after=-1):
+        """The newest table when it is `name`'s and newer than frame `after`."""
+        t = self.elements.latest
+        mine = t is not None and (not t.app or instant.app_name(t.app) == instant.app_name(name))
+        return t if mine and t.frame_seq > after else None
+
+    async def app_steady(self, name, quiet_s=0.3, max_s=2.5):
+        """True once the app's own controls, or the whole screen, stay the same
+        for quiet_s. Other windows may change all the time (a video, a chat)."""
+        end = started = time.monotonic()
+        end += max_s
+        changes, screen_since = self.ring.changes, started
+        look, look_since, reads = None, started, 0
+        first = self.ring.newest()
+        after = first.seq if first is not None else -1
+        while time.monotonic() < end:
+            await asyncio.sleep(0.05)
+            now = time.monotonic()
+            if self.ring.changes != changes:
+                changes, screen_since = self.ring.changes, now
+            elif now - screen_since >= quiet_s:
+                return True
+            table = self.app_table(name, after)
+            if table is None:
+                look = None
+                continue
+            seen = self.app_look(table)
+            if seen != look:
+                look, look_since, reads = seen, now, self.elements.received
+            elif look and now - look_since >= quiet_s and self.elements.received > reads:
+                return True  # read again since, and still the same
+        return False
+
+    async def app_changed(self, name, before, after, wait_s=1.5):
+        """The app's controls, read after frame `after`, differ from `before`."""
+        old, end = self.app_look(before) if before is not None else None, time.monotonic() + wait_s
+        while True:
+            table = self.app_table(name, after)
+            if old is not None and table is not None and self.app_look(table) != old:
+                return True
+            left = end - time.monotonic()
+            if left <= 0:
+                return False
+            await self.elements.updated(min(left, 0.25))
+
+    async def typed_shows(self, text, after):
+        """A text field read after the typing holds the text."""
+        want, end = " ".join(text.split()).casefold(), time.monotonic() + 1.5
+        while True:
+            table = self.elements.latest
+            if table is not None and table.frame_seq > after:
+                for el in table.elements.values():
+                    if want in " ".join(str(el.get("value") or "").split()).casefold():
+                        return True
+            left = end - time.monotonic()
+            if left <= 0:
+                return False
+            await self.elements.updated(min(left, 0.25))
 
     def start_instant(self, text, intent, mode=None, decider=None, user=False):
         """Run an instant command as a task of its own (src/freefall/instant.py)."""
@@ -1866,16 +2346,11 @@ class Session:
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
                 lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
-                if intent.user_close and t.id in self.user_tasks:
-                    # The user said "close Notes" / "close the tab" themselves:
-                    # that is the confirmation, so the shortcut runs without
-                    # asking. Unsaved work makes the app ask, read out below.
-                    keys = set(intent.keys)
-                    b.gate.close_combos = [c for c in b.gate.close_combos if not c <= keys]
                 followup, self._choice_app = self._choice_app, None
-                if followup and intent.kind == "element" and t.id in self.user_tasks:
-                    # A button the user named when the app asked: already answered.
-                    b.gate.preapproved = True
+                # A button the user named when the app asked is already
+                # answered: approved once, for that exact button (below).
+                named_button = bool(followup and intent.kind == "element" and t.id in self.user_tasks)
+                b.gate.approvals.clear()
                 b.executor.expected_app = intent.expected_app
                 await self.publish_tasks()
                 if intent.element:
@@ -1889,25 +2364,70 @@ class Session:
                         or not table.fits(latest.width, latest.height)
                     ):
                         raise instant.InstantError("The button changed before the click. Please try again.")
+                    if named_button:
+                        b.gate.approvals.grant(table.get(intent.element[1]), task_id=t.id)
                 before = self.elements.latest
-                await b.raw(lines)
+                closing = intent.expected_app or followup or "The app"
+                was_open = None
+                if (intent.user_close or followup) and not b.cfg.dry_run:
+                    was_open = await asyncio.to_thread(app_open, closing)
+                pages = await self.open_pages(t, b, intent.links, lines) if intent.kind == "links" else ""
+                if not pages:
+                    await b.raw(lines)
                 failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
                 ran = not failed and len(b.timings) >= len(lines)
+                outcome = ""
                 if ran and not b.cfg.dry_run and (intent.user_close or followup):
-                    await self.watch_close_sheet(intent.expected_app or followup or "The app", before)
+                    outcome = await self.close_outcome(closing, before, was_open)
+                    if outcome == "unchanged" and intent.user_close and not followup and intent.expected_app:
+                        # Keys sent to an app that is not in front can miss its menu shortcuts
+                        # (live: Cmd+W to a background TextEdit did nothing yet was reported done).
+                        # Bring it forward once and send the same shortcut again.
+                        before = self.elements.latest
+                        await b.raw([f'open "{closing}"', *lines])
+                        outcome = await self.close_outcome(closing, before, was_open)
+                    if outcome == "away":
+                        # Never sent again: it may have worked, and opening the
+                        # app to retry would undo it or close something else.
+                        raise instant.InstantError(
+                            f"I pressed the close shortcut in {closing}, but could not see whether it closed. "
+                            "I did not press it again."
+                        )
+                    if outcome == "unchanged":
+                        raise instant.InstantError(
+                            f"I pressed the close shortcut in {closing}, but nothing changed on screen, "
+                            "so it is not closed. Nothing else was done."
+                        )
                 # A scroll the client accepted can still move nothing (the
                 # point is over a part that does not scroll, or the app
                 # ignores the event): it is done only when the screen shows it.
                 moved = True
-                if ran and intent.kind in ("scroll", "repeat") and not b.cfg.dry_run:
+                verify_open = intent.kind == "open" and intent.text.lower().startswith(("https://", "http://"))
+                acts = intent.kind in ("press", "click", "type", "element") and not (intent.user_close or followup)
+                if ran and (acts or intent.kind in ("scroll", "repeat")) and not b.cfg.dry_run:
                     moved = await b.screen_moved()
+                    if moved and t.id in self._direct and intent.kind == "type":
+                        # A blinking caret moves the screen too: read the text back.
+                        moved = await self.typed_shows(intent.text, b._seq_at_mutation or 0) or None
+                    elif moved and t.id in self._direct:
+                        # Any other window can have changed: look at this app.
+                        moved = await self.app_changed(intent.expected_app, before, b._seq_at_mutation or 0) or None
+                not_opened = ""
+                if ran and verify_open and not b.cfg.dry_run:
+                    not_opened = await self.watch_opened(
+                        b, intent.text, before.page if before is not None else None, opened_address(intent.text, before, 0)
+                    )
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
-            if ran and moved is not True:
+            if ran and (moved is not True or not_opened):
                 self.stopped.add(t.id)
                 status = "no_change" if moved is False else "unchecked"
-                why = self.SCROLL_NOT_SEEN[status]
+                not_seen = self.ACT_NOT_SEEN if acts else self.SCROLL_NOT_SEEN
+                why = self.OPEN_NOT_SEEN[not_opened] if not_opened else not_seen[status]
                 self.tasks.note(why, t.id)
-                await self.emit("error", code="instant", message=f"“{t.title[:80]}”: {why}"[:300])
+                if t.id in self._direct:
+                    self._unseen[t.id] = why  # the planner looks and carries on (start_chain)
+                else:
+                    await self.emit("error", code="instant", message=f"“{t.title[:80]}”: {why}"[:300])
             elif not ran:
                 self.stopped.add(t.id)
                 why = (
@@ -1923,6 +2443,10 @@ class Session:
                 )
                 why = self.INSTANT_ERRORS.get(why.split(":")[0], why)
                 await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])
+            elif outcome == "asked":
+                # The app put a question up (Save changes?): not closed yet.
+                self.stopped.add(t.id)
+                status = "asked"
             else:
                 status = "done"
         except AgentActing as exc:
@@ -1953,6 +2477,34 @@ class Session:
         await self.publish_tasks()
         if not self.open_choice():
             await self.label("Listening")
+
+    async def open_pages(self, t, b, links, lines) -> str:
+        """Open several addresses, one after another. Each goes through the
+        gate and must show in the browser before the next is sent; the first
+        that does not ends the task and says how far it got."""
+        for i, (link, line) in enumerate(zip(links, lines, strict=True)):
+            if t.id in self.stopped or self.stopping or self.guard_tripped():
+                return "stopped"
+            before, sent = self.elements.latest, len(b.timings)
+            await b.raw([line])
+            new = b.timings[sent:]
+            bad = next((m for m in new if m.extra.get("error") or m.extra.get("verdict") == "deny"), None)
+            why = ""
+            if bad is not None:
+                error = (bad.extra.get("error") or "blocked by the safety gate").split(":")[0]
+                why = self.INSTANT_ERRORS.get(error, error)
+            elif not new:
+                return "stopped"
+            elif not b.cfg.dry_run:
+                key = await self.watch_opened(
+                    b, link, before.page if before is not None else None, opened_address(link, before, 0)
+                )
+                why = self.OPEN_NOT_SEEN[key] if key else ""
+            if why:
+                raise instant.InstantError(f"Opened {i} of {len(links)} pages. Page {i + 1}: {why}"[:300])
+            self.tasks.note(f"opened page {i + 1} of {len(links)}", t.id)
+            await self.publish_tasks()
+        return "done"
 
     def _log_instant(self, kind, status, timings):
         # Omit arguments, client errors and the placeholder model timestamps from raw().
@@ -2212,9 +2764,14 @@ class Session:
         return self.job
 
     async def stop(self, notify=True):
+        if self.at_work() and not (self.kept and self.kept.ready):
+            self.kept = PausedTask(self.current, self.clock.now(), self.progress_note())
+        elif self.paused_by_move is not None and self.paused_by_move.task in self.user_tasks:
+            self.kept = self.paused_by_move
         self.paused_by_move = None  # any stop forgets a pause (a mouse pause sets it again after)
         self.voice_hold(False)
         self.stopping = True
+        self._chain_token += 1  # nor does a step still waiting for the one before it
         try:
             cancelled = []
             tools = []
@@ -2239,6 +2796,10 @@ class Session:
                 # hold that send for tens of seconds: stop waits for it only briefly.
                 waits.append(asyncio.wait(tools, timeout=LIVE_TOOL_STOP_WAIT_S))
             await asyncio.gather(*waits)
+            # Nothing of the stopped work can send any more. A line that went
+            # out without an answer may have run: unknown, never "not sent".
+            self.review = None
+            self.effects.stop()
             if self.current:
                 self.stopped.add(self.current)
                 self.tasks.done(self.current)
@@ -2250,6 +2811,12 @@ class Session:
         if notify:
             await self.label("Paused")
             await self.publish_tasks()
+        elif cancelled:
+            # The next request starts right away. The client may still hold a
+            # line of the old plan (queued, waiting, or not acknowledged):
+            # this label is what makes it drop those lines and let go of held
+            # keys, so nothing of the old request runs after the new one.
+            await self.label("Listening")
 
     async def close(self):
         async with AsyncExitStack() as cleanup:
@@ -2319,7 +2886,8 @@ class Session:
                 return dict(mode=self.mode)
             case "stop":
                 await self.stop()
-                return dict(stopped=True)
+                # As far as known now: the client may still settle an "unknown".
+                return dict(stopped=True, effects=self.effects.recent(5))
             case "run_task":
                 args.pop("user", None)
                 # The caller names where frames go only within what the user

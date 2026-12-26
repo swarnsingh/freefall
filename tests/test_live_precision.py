@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import asyncio
+import json
 from unittest.mock import AsyncMock
 
 import pytest
@@ -14,7 +15,7 @@ from freefall.server.session import Session
 from freefall.types import Frame
 from test_brain import make, _clicks
 from test_elements import SEARCH, SEND, client as app_client, payload, table
-from test_instant import client, send, until, ack
+from test_instant import client, page_moved, send, until, ack
 from test_local_live import ConfirmSession, StubSTT, StubSession, SPEECH, QUIET
 
 
@@ -133,17 +134,16 @@ def test_live_click_samples_pointer_at_endpoint_not_after_transcription():
     asyncio.run(run())
 
 
-def test_the_users_own_close_runs_without_asking(monkeypatch):
+def test_the_users_own_close_still_asks_with_confirmations_off(monkeypatch):
     as_brain_host(monkeypatch, "macos")
 
     async def run():
-        async with client("drive", decider="local") as (ws, s):
+        async with client("drive", decider="local", confirmations=False) as (ws, s):
             await send(ws, "client.state", frontmost_app="Safari")
             await send(ws, "input.text.append", text="close this tab in Safari")
-            cmd = (await until(ws, "computer.commands"))["cmds"][0]
-            assert cmd["line"] == "press cmd+w"
-            await ack(ws, cmd)
-            await until(ws, "task.updated", state="done")
+            q = await until(ws, "confirm.request")
+            assert q["confirm_id"]
+            assert not s.acted
 
     asyncio.run(run())
 
@@ -174,6 +174,7 @@ def test_close_rechecks_focus_after_confirmation(monkeypatch, changed):
                 cmd = (await until(ws, "computer.commands"))["cmds"][0]
                 assert cmd["line"] == "press cmd+w"
                 await ack(ws, cmd)
+                await page_moved(ws, s, "gray")
                 await until(ws, "task.updated", state="done")
 
     asyncio.run(run())
@@ -209,6 +210,7 @@ def test_private_named_click_uses_live_table_and_gate(monkeypatch, risky):
                 assert cmd["line"] == "press #2"
                 assert cmd["element"] == {"n": 2, "table": "t1"}
                 await ack(ws, cmd)
+                await page_moved(ws, s, "gray")
                 await until(ws, "task.updated", state="done")
 
     asyncio.run(run())
@@ -299,3 +301,60 @@ def test_planner_that_goes_quiet_after_a_command_ends_the_reply(monkeypatch):
 
     asyncio.run(run())
     assert len(attempts) == 1 and _clicks(backend) == 1
+
+
+def test_a_close_that_could_not_be_seen_is_not_sent_again(monkeypatch):
+    """Quitting TextEdit left only Finder on screen; it was reopened and quit again."""
+    as_brain_host(monkeypatch, "macos")
+
+    async def run():
+        async with client("drive", decider="local") as (ws, s):
+            async def outcome(*_):
+                return "away"
+
+            s.close_outcome = outcome
+            await send(ws, "client.state", frontmost_app="Safari")
+            await send(ws, "input.text.append", text="close this tab in Safari")
+            q = await until(ws, "confirm.request")
+            await send(ws, "confirm.reply", confirm_id=q["confirm_id"], approved=True)
+            cmd = (await until(ws, "computer.commands"))["cmds"][0]
+            await ack(ws, cmd)
+            kinds = []
+            while not kinds or kinds[-1]["type"] != "error":
+                kinds.append(json.loads(await asyncio.wait_for(ws.recv(), 3)))
+            assert "could not see whether it closed" in kinds[-1]["data"]["message"]
+            assert not [e for e in kinds if e["type"] == "computer.commands"]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("quiet", [False, True])
+def test_a_model_that_shows_it_is_thinking_gets_more_time(monkeypatch, quiet):
+    """A long table takes longer than the first-line limit. Thinking keeps the
+    turn alive; a model that then goes silent is still dropped."""
+    import freefall.brain.loop as loop
+
+    monkeypatch.setattr(loop, "WORKING_EXTRA_S", 0.6)
+    monkeypatch.setattr(loop, "WORKING_QUIET_S", 0.1)
+    brain, provider, backend, _ = make("", max_turns=4)
+    provider.first_command_timeout_s, provider.on_working = 0.05, None
+    attempts = []
+
+    async def stream(*args, **kwargs):
+        attempts.append(True)
+        for _ in range(6):
+            await asyncio.sleep(0.03)
+            provider.on_working()
+        if quiet:
+            await asyncio.Future()
+        yield 'click 70 30\ndone "ok"\n'
+
+    provider.stream = stream
+
+    async def run():
+        async with asyncio.timeout(5):
+            return await brain.run("click Search")
+
+    result = asyncio.run(run())
+    assert (result.status, _clicks(backend)) == (("error", 0) if quiet else ("done", 1))
+    assert len(attempts) == (2 if quiet else 1) and provider.on_working is None

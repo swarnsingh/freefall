@@ -38,9 +38,9 @@ word, a credential, payment, identity or recovery stem in any language of
 the lists, digits, or a script it does not cover). The name floor must be
 empty too. Everything else takes the normal path.
 
-`confirmations=False` (the user turned confirmations off) turns every
-`confirm` into `allow`, except quit and close shortcuts (CLOSE_COMBOS),
-which still ask; deny rules still apply.
+A `confirm` always asks, in every mode and with every setting. The old
+`confirmations=False` switch no longer lets anything run without a yes; it is
+still accepted, and only makes the on-screen-instructions rule stricter.
 
 `platform` is the client's OS (session.create; None: the brain's own OS).
 On Windows and Linux, Shift+Delete confirms and ctrl navigation combos skip
@@ -63,6 +63,7 @@ from dataclasses import dataclass
 from typing import Awaitable, Callable, Iterable, Sequence
 
 from ..commands import (
+    MUTATING,
     Command,
     command_element,
     describe_command,
@@ -76,7 +77,10 @@ from ..decide import base as q
 from ..decide.base import Answer, Decider, MalformedDecision
 from ..decide.local import BACKS_OUT, LocalDecider, normalize, readings, risky
 from ..platforms import resolve_platform
+from ..elements import ElementTable
 from ..types import Frame
+from . import critical, inject
+from .approval import Approvals
 from .clipboard import CLIPBOARD_CAP, ClipboardUnreadable
 from .terminal import ask_line
 
@@ -825,14 +829,29 @@ WINDOWS_SYSTEM_COMBOS = [{"cmd", "r"}, {"cmd", "l"}]
 SYSTEM_REASON = "opens Run or locks the PC"
 # Quitting an app and closing a window or tab can lose unsaved work and
 # whatever the window held, and the model cannot see what that is: these ask
-# at any risk score, like deleting, and also with confirmations off (the
-# switch is not meant to allow losing unsaved work). A chord that contains
+# at any risk score, like deleting. A chord that contains
 # one asks too (cmd+shift+q logs out, cmd+option+w closes every window).
 CLOSE_COMBOS = [{"cmd", "q"}, {"cmd", "w"}]
 # Windows and Linux: Alt+F4 closes the window or app, Ctrl+F4 and Ctrl+W close
 # a tab or document, Ctrl+Q quits (Linux apps, Firefox, Chrome).
 WINDOWS_CLOSE_COMBOS = [{"option", "f4"}, {"control", "f4"}, {"control", "w"}, {"control", "q"}]
 CLOSE_REASON = "quits or closes"
+# The same by mouse: a tab's or window's close button (the client marks it),
+# a button that names a tab or window, and the Close and Quit menu items.
+_CLOSE_NAME = re.compile(r"close (?:(?:this|the|all|other|current) )*(?:tab|window)s?\b", re.I)
+_CLOSE_ITEM = re.compile(r"(?:close(?: all)?|quit(?: .+)?)$", re.I)
+
+
+def closes_what(el: dict) -> str:
+    """What pressing `el` closes or quits ("a tab"), or ""."""
+    if el.get("closes") in ("tab", "window"):
+        return f"a {el['closes']}"
+    name = element_name(el).strip().rstrip("…. ")
+    if hit := _CLOSE_NAME.match(name):
+        return "a tab" if "tab" in hit[0].casefold() else "a window"
+    if str(el.get("role") or "").endswith("MenuItem") and _CLOSE_ITEM.match(name):
+        return "the app" if name.casefold().startswith("quit") else "a window"
+    return ""
 
 
 # $'...' as bash reads it (ANSI-C quoting). One linear scan per string, no
@@ -1820,6 +1839,27 @@ def fast_name_ok(text: str) -> bool:
     return not any(SENSITIVE_FIELD.search(r) for r in readings(text))
 
 
+# What a message box is called ("Your reply", "Post text"). Writing in it is
+# the ordinary step before the risky one: Return and the Send button ask.
+MESSAGE_WORDS = re.compile(r"(?i)\b(?:repl(?:y|ies)|posts?|tweets?|forward|send)\b")
+
+
+def writes_message(cmd: Command, el: object) -> bool:
+    """One plain line typed by id into a text area, or the press that only
+    puts the cursor in it."""
+    return (
+        isinstance(el, dict)
+        and el.get("role") == "AXTextArea"
+        and (cmd.verb == "el_press" or (cmd.verb == "el_type" and plain_line(cmd.args["text"])))
+    )
+
+
+def names_for(cmd: Command, el: dict) -> list[str]:
+    """The element's names as the rules judge them for this line."""
+    names = element_names(el)
+    return [MESSAGE_WORDS.sub(" ", n) for n in names] if writes_message(cmd, el) else names
+
+
 def plain_line(text: str) -> bool:
     """One line of plain text: no line break, no control character (Tab,
     Escape, backtab ...) and no format character (zero-width, bidi)."""
@@ -1834,14 +1874,14 @@ class Verdict:
     decision_ms: float | None = None
     backend: str = ""
     fast: bool = False  # allowed by the fast path, without a decider call
-    # Allowed only because confirmations are off: a live client runs it after
-    # a short countdown the user can cancel (stop, Esc twice), not at once.
-    countdown: bool = False
     # The clipboard text the paste check read, when this verdict waits on the
     # user: the paste only runs if it is still what is on the clipboard then.
     checked: str | None = None
     # This assessment saw only ordinary editor text areas and no held keys.
     editor_multiline: bool = False
+    # A critical action (safety/critical.py), named by what it lands on.
+    critical: bool = False
+    approved: bool = False  # the user said yes to this one action
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -1873,6 +1913,9 @@ def risk_answer(answers, name: str) -> Answer | None:
     return None
 
 
+ASKS_REASON = "hard to undo: the model marked this step"
+
+
 class SafetyGate:
     def __init__(
         self,
@@ -1890,6 +1933,8 @@ class SafetyGate:
         clipboard: Callable[[], str] | None = None,
     ):
         self.fast_path = fast_path
+        # Single-use approvals for exact targets the user answered by name.
+        self.approvals = Approvals()
         # Reads the clipboard's text for the paste check; None: pastes are
         # risk-scored only (the clipboard is on another machine, or unknown).
         self.clipboard = clipboard
@@ -2130,7 +2175,7 @@ class SafetyGate:
         if under and risky(under):
             return f"target is {under}"
         for el in SafetyGate._elements(cmd, targets):
-            names = element_names(el)
+            names = names_for(cmd, el)
             if any(risky(n) for n in names):
                 return f"target is {element_describe(el)}"
             dialog = element_dialog(el)
@@ -2166,6 +2211,17 @@ class SafetyGate:
         what = element_describe(el)
         return f"focuses {what}" if cmd.verb == "el_press" else f"one line into {what}"
 
+    def drafts(self, cmd: Command) -> bool:
+        """One plain line typed by id into a named text field or text area
+        that is no terminal, with no key held: it only fills the field."""
+        el = command_element(cmd)
+        if self.held_keys() or not (writes_message(cmd, el) or (cmd.verb == "el_type" and plain_line(cmd.args["text"]))):
+            return False
+        if not isinstance(el, dict) or el.get("role") not in ("AXTextField", "AXSearchField", "AXTextArea"):
+            return False
+        around = [n.replace("_", " ") for n in (*element_names(el), *element_surroundings(el))]
+        return bool(element_names(el)) and not any(TERMINAL_LIKE.search(n) for n in around)
+
     async def risk(
         self, cmd: Command, frame: Frame | None, context: str, under: str = "", targets: Sequence[dict] = ()
     ) -> tuple[float | None, float, str]:
@@ -2180,7 +2236,10 @@ class SafetyGate:
         t0 = time.perf_counter()
         answers = None
         backend = ""
-        if self.decider is not None:
+        # The keyword check as the first decider is the offline check below: it
+        # must not read the task's words ("compare the payments, then save")
+        # into a control whose own name says what it is.
+        if self.decider is not None and not isinstance(self.decider, LocalDecider):
             try:
                 # asyncio.timeout, not wait_for: a turn the brain cancels must
                 # stay cancelled on Python 3.11 (tests/test_no_wait_for.py).
@@ -2218,6 +2277,13 @@ class SafetyGate:
         # A text-only decider cannot see a pixel target either (it scored
         # `click 812 640` in "reply to Bob" 0.03), so it never scores below this.
         decided = score if answers is not None else None
+        if self.drafts(cmd):
+            # Writing a message is not sending it: the words of the draft are
+            # not the action. The field's own name still counts, and Return
+            # or a Send button is checked when it comes.
+            action = f"Proposed action: write text into it{target}"
+            if writes_message(cmd, command_element(cmd)):
+                action = MESSAGE_WORDS.sub(" ", action)
         answers = await self.fallback.decide([question], text=text if not what or is_focus_key(cmd) else action)
         backend = backend or "local"
         ms = (time.perf_counter() - t0) * 1000
@@ -2239,6 +2305,7 @@ class SafetyGate:
         held: Iterable[str] = (),
         allow_fast: bool = True,
         app: str | None = None,
+        table: ElementTable | None = None,
     ) -> Verdict:
         """Rules + risk score, no user interaction. Safe to run concurrently for
         several streamed commands so risk latency overlaps model writing.
@@ -2253,11 +2320,23 @@ class SafetyGate:
         the gate cannot tell a search field from a Send button. `app`: the
         bundle id of the app the line goes to, when the brain knows it is
         still in front (None: unknown); only an editor app in EDITOR_APPS
-        lets Return in a text area run without asking."""
+        lets Return in a text area run without asking.
+
+        `table`: the element table the brain is looking at. A mutating line
+        is refused when text on screen addresses an AI agent next to what it
+        acts on, and asked about (refused with confirmations off) when that
+        text is elsewhere on screen (safety/inject.py)."""
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
         focus = self._elements(cmd, targets)
+        if table is not None and cmd.verb in MUTATING:
+            hit = inject.scan(table, next(iter(focus), None))
+            if hit is not None:
+                action = "deny" if hit.near or not self.confirmations else "confirm"
+                # A permission button stays blocked: the text must not turn
+                # that block into a question the user could say yes to.
+                return self.apply_critical(cmd, Verdict(action, inject.reason(hit)), targets, under, app, table)
         editor_multiline = (
             v is not None and v.reason == MULTILINE_REASON and cmd.verb in TEXT_VERBS and self.platform == "macos"
             and bool(focus) and all(editor_text_area(el, app) for el in focus)
@@ -2269,7 +2348,18 @@ class SafetyGate:
             # A terminal, a chat box or an app that is not known to be an
             # editor still asks. The text rules above already ran.
             v = None
-        if v is None and self.needs_risk_check(cmd, held):
+        # Backspace or Delete with the caret in an ordinary document or editor text area removes
+        # the selected text or one character: that is editing, not "delete" the destructive action
+        # (live run: the offline checker scored a plain Delete key 1.00 and the task stopped).
+        text_edit = (
+            v is None
+            and cmd.verb == "press"
+            and {str(k).casefold() for k in cmd.args.get("keys", ())} in ({"delete"}, {"backspace"})
+            and bool(focus)
+            and all(editor_text_area(el, app) for el in focus)
+            and not self.held_keys(held)
+        )
+        if v is None and not text_edit and self.needs_risk_check(cmd, held):
             why = self.fast_allow(cmd, held) if allow_fast else None
             if why is not None and not editor_multiline:
                 return Verdict("allow", f"fast path: {why}", None, 0.0, "fast path", fast=True)
@@ -2309,9 +2399,64 @@ class SafetyGate:
                 v = Verdict("confirm", floor, score, ms, backend)
             else:
                 v = Verdict("allow", "", score, ms, backend)
-        v = v or Verdict("allow")
+        v = self.apply_critical(cmd, v or Verdict("allow"), targets, under, app, table)
         v.editor_multiline = editor_multiline and v.action == "allow"
         return v
+
+    def judge_targets(
+        self, cmd: Command, v: Verdict, targets: Sequence[dict], app: str | None, table: ElementTable | None
+    ) -> Verdict:
+        """`v` once more, now that what the line lands on is known: its name
+        can only make it stricter."""
+        if v.action != "deny" and cmd.verb in MUTATING and targets:
+            # The first look did not know the target, so agent text right next
+            # to it counted as far away.
+            hit = inject.scan(table, targets[0])
+            if hit is not None and hit.near:
+                return Verdict("deny", inject.reason(hit), v.risk, v.decision_ms, v.backend)
+        if v.action == "allow" and (why := self.floor(cmd, "", targets)):
+            v = Verdict("confirm", why, v.risk, v.decision_ms, v.backend)
+        return self.apply_critical(cmd, v, targets, "", app, table)
+
+    def apply_critical(
+        self,
+        cmd: Command,
+        v: Verdict,
+        targets: Sequence[dict],
+        under: str,
+        app: str | None,
+        table: ElementTable | None,
+    ) -> Verdict:
+        """The critical-action policy on top of the rules and the score: a
+        system permission button is blocked, a critical target asks, and a
+        critical target on a cut-short screen read asks as well."""
+        if cmd.verb not in critical.ACTIVATING or v.action == "deny":
+            return v
+        if v.action == "allow":
+            shut = next(filter(None, map(closes_what, self._elements(cmd, targets))), "")
+            if shut:
+                v = Verdict("confirm", f"{CLOSE_REASON}: {shut}", v.risk, v.decision_ms, v.backend)
+        found = None
+        for el in self._elements(cmd, targets):
+            found = critical.classify(
+                str(el.get("role") or ""),
+                names_for(cmd, el),
+                element_dialog(el),
+                app or "",
+                secure="secure" in f"{el.get('role')} {el.get('subrole') or ''}".lower(),
+            )
+            if found:
+                break
+        if found is None:
+            return v
+        if found.kind == critical.BLOCK:
+            return Verdict("deny", found.reason, v.risk, v.decision_ms, v.backend)
+        note = " (the screen read was incomplete)" if table is not None and (table.scan or table.truncated) else ""
+        if v.action == "confirm":
+            v.critical = True
+            v.reason += note
+            return v
+        return Verdict("confirm", found.reason + note, v.risk, v.decision_ms, v.backend, critical=True)
 
     async def check(self, cmd: Command, frame: Frame | None = None, context: str = "") -> Verdict:
         return await self.finalize(cmd, await self.assess(cmd, frame, context))
@@ -2321,8 +2466,7 @@ class SafetyGate:
         # assessed before earlier holds ran is checked again against the keys
         # held now, so `hold cmd` then `press delete` asks like `press
         # cmd+delete` even when both were assessed at once (public #332).
-        # Holding a key does not ask by itself. With confirmations off,
-        # only quit and close shortcuts ask; deny rules still hold.
+        # Holding a key does not ask by itself.
         if v.action == "allow":
             again = self.rule_check(cmd)
             # The same newline rule was already checked against editor focus
@@ -2343,14 +2487,13 @@ class SafetyGate:
             v = Verdict(
                 "confirm", "a key or mouse button is held (fast path withdrawn)", None, v.decision_ms, v.backend
             )
-        if v.action == "confirm" and not self.confirmations:
-            closes = self.closes(cmd)
-            if closes:
-                # Quit and close shortcuts ask even with confirmations off.
-                return Verdict("confirm", closes, v.risk, v.decision_ms, v.backend)
-            return Verdict(
-                "allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend, countdown=True
-            )
+        if v.action == "allow" and cmd.asks and cmd.verb in MUTATING:
+            # A second opinion, stricter only: the model that chose the step
+            # says it cannot be taken back. No rule is ever loosened by it.
+            v = Verdict("confirm", ASKS_REASON, v.risk, v.decision_ms, v.backend, critical=True)
+        # A confirm stays a confirm in every mode and with every setting: it is
+        # a send, a delete, a payment, a password, an install or an access
+        # change, or the gate cannot tell that it is not one.
         return v
 
     def line_check(self, cmd: Command) -> Verdict | None:
@@ -2431,6 +2574,7 @@ class SafetyGate:
                     ok = False
             if ok:
                 v.action, v.reason = "allow", v.reason + " (confirmed by user)"
+                v.approved = True
             else:
                 v.action, v.reason = "deny", v.reason + " (not confirmed)"
         if v.action != "deny":

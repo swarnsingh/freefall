@@ -28,7 +28,35 @@ public enum AXSearch {
         }
         let own = ProcessInfo.processInfo.processIdentifier
         if let f = Apps.frontmost, f.processIdentifier != own { return f }
-        return nil
+        // Freefall's own window is in front (the request was typed there): the
+        // app under it is the one the user means. Without it the brain would
+        // see no controls and could only click by guess.
+        return Apps.topWindowPID(excluding: own).flatMap { NSRunningApplication(processIdentifier: $0) }
+    }
+
+    enum Hit: String { case element, plain, unknown }
+
+    /// What a click at `p` in `pid` would hit: the control there, or the text,
+    /// picture or cell when no control holds it. `unknown` when the app does
+    /// not answer, for a password field and for a control with no name at all.
+    /// `panel`: a floating panel is on top there. It may let clicks through to
+    /// what is under it, so an empty spot on it proves nothing.
+    static func hit(at p: CGPoint, pid: pid_t, panel: Bool = false, mapping: Mapping) -> (Hit, AXElementInfo?) {
+        guard let node = AXNode.application(pid: pid).elementOrDeepest(at: p) else { return (.unknown, nil) }
+        var chain = [node]
+        while chain.count < 10, let up = chain.last?.parent, !["AXWindow", "AXSheet", "AXApplication", "AXWebArea"].contains(up.role) { chain.append(up) }
+        let press = chain.first { AXNode.pressRoles.contains($0.role) || AXNode.textRoles.contains($0.role) }
+        guard let target = press ?? chain.first(where: { roles.contains($0.role) }) else {
+            let opens = chain.contains { ["AXDockItem", "AXMenuBarItem"].contains($0.role) }  // these only open something
+            return (panel && !opens ? .unknown : .plain, nil)
+        }
+        let around = ElementContext.inheritedDialogText(target)
+        guard var info = collect(roots: [target], mapping: mapping, limit: 1, maxNodes: 1,
+                                 read: { $0.attributes($1) }, children: { $0.children }).first?.1 else {
+            return (press == nil && !panel ? .plain : .unknown, nil)
+        }
+        if !around.isEmpty { info.dialog = around }
+        return (.element, info)
     }
 
     /// Password fields (NSSecureTextField reports role AXTextField with
@@ -53,7 +81,7 @@ public enum AXSearch {
     /// The walk behind `elements` and the element table (`ElementReader`):
     /// each listed element with its AX handle.
     static func collect(of a: NSRunningApplication?, mapping: Mapping?, limit: Int, maxNodes: Int,
-                        scan: ((String) -> Void)? = nil) -> (String?, [(AXNode, AXElementInfo)]) {
+                        scan: ((String) -> Void)? = nil, below: ((Int) -> Void)? = nil) -> (String?, [(AXNode, AXElementInfo)]) {
         guard let a, let m = mapping else { return (nil, []) }
         let root = AXNode.application(pid: a.processIdentifier)
         let windows = root.allWindows
@@ -64,7 +92,8 @@ public enum AXSearch {
         let found = collect(roots: windows, transient: transient, mapping: m, limit: limit, maxNodes: maxNodes,
                             read: { $0.attributes($1) }, children: { $0.children },
                             isSame: { CFEqual($0.element, $1.element) },
-                            budgetHit: { scan?("node_budget") })
+                            budgetHit: { scan?("node_budget") },
+                            edge: windows.first?.frame.map { Double($0.maxY) }, below: { below?($0) })
         return (a.localizedName, found)
     }
 
@@ -73,15 +102,19 @@ public enum AXSearch {
                               mapping m: Mapping, limit: Int, maxNodes: Int,
                               read: (Node, [String]) -> AXAttributes, children: (Node) -> [Node],
                               isSame: (Node, Node) -> Bool = { _, _ in false },
-                              budgetHit: () -> Void = {}) -> [(Node, AXElementInfo)] {
+                              budgetHit: () -> Void = {},
+                              edge: Double? = nil, below: (Int) -> Void = { _ in }) -> [(Node, AXElementInfo)] {
         var out: [(Node, AXElementInfo)] = []
+        // Items past the window's (or display's) bottom edge: the page goes on.
+        let bottom = min(edge ?? .infinity, m.display.y + m.display.heightPt)
+        var hidden = 0
         // Preserve open-container priority, inherited safety context and the
         // original walk caps. An open container is not walked twice.
-        var stack: [(Node, String, String, String?, Bool)] = roots.map { ($0, "", "", nil, false) }
-        stack += transient.reversed().map { ($0.node, "", $0.dialog, $0.layer, true) }
+        var stack: [(Node, String, String, String?, Bool, Bool)] = roots.map { ($0, "", "", nil, false, false) }
+        stack += transient.reversed().map { ($0.node, "", $0.dialog, $0.layer, true, false) }
         var seen = 0
         // The caps come first, so the stack keeps what was never walked.
-        while seen < maxNodes, out.count < limit, let (n, ancestor, dialog, inherited, isRoot) = stack.popLast() {
+        while seen < maxNodes, out.count < limit, let (n, ancestor, dialog, inherited, isRoot, inTab) = stack.popLast() {
             seen += 1
             if !isRoot, transient.contains(where: { isSame($0.node, n) }) { continue }
             let identity = read(n, [kAXRoleAttribute, kAXSubroleAttribute])
@@ -92,6 +125,7 @@ public enum AXSearch {
                                             : [kAXTitleAttribute, kAXDescriptionAttribute]
             let display = read(n, names)
             let title = display.string(kAXTitleAttribute) ?? "", label = display.string(kAXDescriptionAttribute) ?? ""
+            if roles.contains(role), let f = display.frame, f.width > 1, f.height > 1, Double(f.minY) >= bottom - 1 { hidden += 1 }
             if roles.contains(role), let f = display.frame, f.width > 1, f.height > 1,
                let p0 = m.toShot(f.minX, f.minY), let p1 = m.toShot(min(f.maxX, m.display.x + m.display.widthPt - 0.5),
                                                                      min(f.maxY, m.display.y + m.display.heightPt - 0.5))
@@ -102,13 +136,14 @@ public enum AXSearch {
                 let help = String((detail.string(kAXHelpAttribute) ?? "").prefix(ElementContext.nameLimit))
                 let value = String((detail.string(kAXValueAttribute) ?? "").prefix(120))
                 let named = !(title.isEmpty && label.isEmpty && id.isEmpty && placeholder.isEmpty && value.isEmpty)
-                if named || ElementContext.listsUnnamed(pressable: AXNode.pressRoles.contains(role), help: help, ancestor: ancestor) {
+                let closes = ElementContext.closes(role: role, subrole: subrole, name: title.isEmpty ? label : title, inTab: inTab)
+                if named || closes != nil || ElementContext.listsUnnamed(pressable: AXNode.pressRoles.contains(role), help: help, ancestor: ancestor) {
                     let unnamed = title.isEmpty && label.isEmpty && placeholder.isEmpty && help.isEmpty && id.isEmpty
                     out.append((n, AXElementInfo(role: reportedRole(role: role, subrole: subrole), title: title.nilIfEmpty, label: label.nilIfEmpty, placeholder: placeholder.nilIfEmpty,
                                                  id: id.nilIfEmpty, value: value.nilIfEmpty,
                                                  x: p0.x, y: p0.y, w: max(1, p1.x - p0.x), h: max(1, p1.y - p0.y),
                                                  help: help.nilIfEmpty, ancestor: unnamed ? ancestor.nilIfEmpty : nil,
-                                                 dialog: dialog.nilIfEmpty, layer: layer)))
+                                                 dialog: dialog.nilIfEmpty, layer: layer, closes: closes)))
                 }
             }
             // Text fields and buttons rarely hold more actionable children.
@@ -117,12 +152,14 @@ public enum AXSearch {
                 let childAncestor = ElementContext.ancestor(role: role, ownName: own, inherited: ancestor)
                 let childDialog = ElementContext.isDialog(role: role, subrole: subrole, title: own)
                     ? dialogText(roots: children(n), title: own, read: read, children: children) : dialog
-                stack.append(contentsOf: children(n).reversed().map { ($0, childAncestor, childDialog, layer, false) })
+                let tab = inTab || ElementContext.isTab(role: role, subrole: subrole)
+                stack.append(contentsOf: children(n).reversed().map { ($0, childAncestor, childDialog, layer, false, tab) })
             }
         }
         // Out of nodes with more left to walk (not out of room in the table,
         // which the caller reports as truncated): a missing control may be unread.
         if seen >= maxNodes, out.count < limit, !stack.isEmpty { budgetHit() }
+        if hidden > 0 { below(hidden) }
         return out
     }
 

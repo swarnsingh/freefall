@@ -979,7 +979,7 @@ def live_confirm_session(monkeypatch):
     from freefall.safety.gate import SafetyGate, Verdict
     from freefall.server import dispatch
 
-    async def risky(self, cmd, frame=None, context="", under="", targets=(), held=(), app=None):
+    async def risky(self, cmd, frame=None, context="", under="", targets=(), held=(), app=None, table=None):
         return Verdict("confirm", "risk 0.90 >= 0.6", 0.9)
 
     monkeypatch.setattr(SafetyGate, "assess", risky)
@@ -987,6 +987,7 @@ def live_confirm_session(monkeypatch):
     s, _ = local_session()
     s.local, s.target_app, s.capture_mode = False, "FixtureApp", "app"
     s.modes, s.mode = {"dry-run", "background"}, "background"
+    s.capabilities.add("confirm.bind")
     sent = asyncio.Queue()
 
     async def emit(kind, **data):

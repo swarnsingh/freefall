@@ -66,6 +66,7 @@ def test_what_counts_as_opening_something(line, want):
         ("open Safari then go to youtube.com", "open Safari", "go to youtube.com"),
         ("open TextEdit, then type a poem", "open TextEdit", "type a poem"),
         ("open youtube.com and play lofi music", "open youtube.com", "play lofi music"),
+        ("open YouTube and play the first video", "open YouTube", "play the first video"),
         ("new tab and search cats", "new tab", "search cats"),
     ],
 )

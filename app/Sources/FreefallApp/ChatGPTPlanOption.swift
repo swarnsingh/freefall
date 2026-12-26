@@ -20,14 +20,11 @@ extension AppState {
         if on {
             defaults.set(provider, forKey: "providerBeforeChatGPT")
             defaults.set(model, forKey: "modelBeforeChatGPT")
-            provider = ChatGPTPlan.providerName
-            model = BrainLaunch.provider(named: provider).defaultModel
+            selectProvider(ChatGPTPlan.providerName)
         } else {
             // Never back to the Demo model: the user already chose a real one.
             let before = defaults.string(forKey: "providerBeforeChatGPT")
-            provider = ModelChoice.providerAfterChatGPTOff(previous: before)
-            model = (provider == before ? defaults.string(forKey: "modelBeforeChatGPT") : nil)
-                ?? ModelChoice.preselectedModel(provider: provider)
+            selectProvider(ModelChoice.providerAfterChatGPTOff(previous: before))
         }
         brainSettingsChanged()
     }
@@ -286,19 +283,16 @@ struct ChatGPTPlanRow: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Toggle(isOn: Binding(get: { state.useChatGPTPlan }, set: { state.setUseChatGPTPlan($0) })) {
-                Text("Use my ChatGPT plan")
-            }
+        VStack(alignment: .leading, spacing: 6) {
+            ToggleRow(title: "Use my ChatGPT plan", detail: ChatGPTPlan.explainer,
+                      isOn: Binding(get: { state.useChatGPTPlan }, set: { state.setUseChatGPTPlan($0) }))
             .disabled(!state.useChatGPTPlan && !state.chatgptSignIn.usable)
-            .accessibilityHint(ChatGPTPlan.explainer)
-            Text(ChatGPTPlan.explainer).font(T.callout).foregroundStyle(P.ink2)
-                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 Image(systemName: state.chatgptSignIn.usable ? "checkmark.circle.fill" : "info.circle")
-                    .foregroundStyle(state.chatgptSignIn.usable ? P.landed : P.ink3).font(.system(size: 11))
-                Text(state.chatgptSignIn.summary).font(T.caption).foregroundStyle(P.ink3)
+                    .foregroundStyle(state.chatgptSignIn.usable ? P.landed : P.ink3).font(T.callout)
+                Text(state.chatgptSignIn.summary).font(T.callout).foregroundStyle(P.ink2)
                 Button("Check again") { state.checkChatGPTPlan() }.buttonStyle(LinkButton())
+                    .accessibilityLabel("Check the ChatGPT sign-in again")
             }
             ChatGPTSignInControls(state: state)
         }

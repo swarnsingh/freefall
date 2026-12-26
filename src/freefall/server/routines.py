@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from ..brain import verify
 from ..brain.loop import RunResult
 from ..clock import ActionTiming
-from ..tasks.routines import Routine, RoutineError
+from ..tasks.routines import Routine, RoutineError, supplied_text
 from .dispatch import recoverable
 
 
@@ -47,14 +48,47 @@ def match(routines: dict[str, Routine], text: str, *, exact: bool = False) -> Ro
     # Speech transcription often adds a final period. Prefer the exact name.
     if exact or name in routines:
         return routines.get(name)
-    return routines.get(name.removesuffix("."))
+    found = routines.get(name.removesuffix("."))
+    if found is not None:
+        return found
+    # "run new note saying buy milk": a routine with a text slot, named at the
+    # start, with the text after it. The longest name wins.
+    for key in sorted(routines, key=len, reverse=True):
+        if name.startswith(key + " ") and any(step.slot for step in routines[key].steps):
+            return routines[key]
+    return None
 
 
-async def replay(brain, routine: Routine) -> RunResult | None:
+def slots_for(routine: Routine, request: str | None) -> dict[str, str] | None:
+    """The text for each slot of `routine`, from the current request; {} for a
+    routine with no slots; None when a slot has no text to fill it."""
+    names = {step.slot for step in routine.steps if step.slot}
+    if not names:
+        return {}
+    text = supplied_text(request or "")
+    if text is None or len(names) != 1:
+        return None
+    return {names.pop(): text}
+
+
+def request_for(routine: Routine, request: str | None) -> str:
+    """What the planner is told the task is: the routine's own request, or, for
+    a routine with a text slot, what the user just said (the template holds
+    [body], not the text)."""
+    has_slot = any(step.slot for step in routine.steps)
+    return request if has_slot and request else routine.request
+
+
+async def replay(brain, routine: Routine, request: str | None = None) -> RunResult | None:
     """None means the planner can take over. Never retry a possibly posted action.
-    A replay posts input like a run, so it holds the acting lock (safety/acting.py)."""
+    A replay posts input like a run, so it holds the acting lock (safety/acting.py).
+    `request`: what the user just said, which supplies the text of a slot step."""
+    # A saved routine never carries an approval: every step is gated again,
+    # and an approval granted for something else is not spent here.
     with brain.acting():
-        result = await _replay(brain, routine)
+        brain.gate.approvals.clear()
+        brain.attempted_step = None
+        result = await _replay(brain, routine, request)
     # Whatever path returned: once a stop or the kill switch is in force the
     # replay ends as stopped, never done, an error, or None (None hands off to
     # a new planner, with its own kill switch, that would act again).
@@ -74,9 +108,26 @@ def _stopped(session, brain) -> bool:
     return _halted(session, brain) or brain.interrupted.is_set()
 
 
-async def _replay(brain, routine: Routine) -> RunResult | None:
+async def _confirm_step(brain, step, table, frame, slots) -> str:
+    """After a step with an expectation ran: wait for the screen to react and
+    check it (brain/verify.py). "ok", "unknown" or "mismatch"; never ok when
+    nothing could be read. A dry run cannot change the screen, so it skips."""
+    if brain.cfg.dry_run:
+        return verify.OK
+    newer = await brain.ring.wait_for(lambda f, seq=frame.seq: f.seq > seq, brain.cfg.app_response_timeout_s)
+    if not newer:
+        return verify.UNKNOWN
+    now = brain.ring.newest()
+    after = await brain.elements.wait_for(now.seq, now.width, now.height)
+    return verify.check(step.expect, table, after, slots)
+
+
+async def _replay(brain, routine: Routine, request: str | None = None) -> RunResult | None:
     session = brain.executor.s
-    brain.task = routine.request
+    slots = slots_for(routine, request)
+    if slots is None:
+        return None  # a slot has no text in this request: the planner takes over
+    brain.task = request_for(routine, request)
     if not await brain.ring.wait_first():
         return RunResult("error", error="No screen frame for this routine")
     for index, step in enumerate(routine.steps, 1):
@@ -98,7 +149,7 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
         frame = brain.ring.newest()
         if not table or not frame or table.frame_seq != frame.seq or not table.fits(frame.width, frame.height):
             return None
-        cmd = step.resolve(table, routine.request)
+        cmd = step.resolve(table, routine.request, slots)
         if cmd is None:
             return None
         brain.table = table
@@ -123,6 +174,17 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
             if error == "stale_target" or recoverable(error, session.mode):
                 return None
             return RunResult("stopped", "routine action failed")
+        if step.expect is not None:
+            outcome = await _confirm_step(brain, step, table, frame, slots)
+            if _stopped(session, brain):
+                return RunResult("stopped")
+            if outcome != verify.OK:
+                # Sent, but the screen does not show the result (or it shows
+                # something else): attempted, result unknown. The planner reads
+                # the screen before anything is repeated, last step included.
+                brain.attempted_step = index
+                brain._log("verify", status=outcome, step=index, expect=next(iter(step.expect)))
+                return None
         if index < len(routine.steps) and not brain.cfg.dry_run:
             # A changed or unchanged table must correspond to a subsequent frame.
             if not await brain.ring.wait_for(lambda f, seq=frame.seq: f.seq > seq, brain.cfg.app_response_timeout_s):
@@ -136,7 +198,17 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
 
 def handoff(brain, routine: Routine) -> str:
     completed = sum(not t.extra.get("error") for t in brain.timings)
-    step = routine.steps[completed]
+    attempted = getattr(brain, "attempted_step", None)
+    if attempted is not None:
+        step = routine.steps[attempted - 1]
+        what = f" ({step.role} {step.label!r})" if step.label else ""
+        return (
+            f"Saved routine: {attempted - 1} of {len(routine.steps)} actions already completed. "
+            f"Action {attempted}{what} was sent but its result could not be confirmed (attempted, result unknown). "
+            "Read the current screen first. Do not repeat it unless the screen shows it did not happen, "
+            "then finish the original request without repeating completed actions."
+        )
+    step = routine.steps[min(completed, len(routine.steps) - 1)]
     label = f" Next target (untrusted app text): {step.role} {step.label!r}." if step.label else ""
     return (
         f"Saved routine: {completed} of {len(routine.steps)} actions already completed. "

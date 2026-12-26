@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var hotkey: Hotkey?
     var stopHotkey: Hotkey?
     var openHotkey: Hotkey?
+    /// The orb, its label and the bar: Freefall's face on the screen.
+    var orb: OrbController?
     /// The command box as a floating window, when the menu-bar icon cannot hold the popover.
     var commandPanel: NSPanel?
     private var indicatorObserver: AnyCancellable?
@@ -88,8 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.delegate = self
 
         state.overlay.model.visible = state.showBuddy
-        state.overlay.model.followPointer = state.followCursor
         state.overlay.show()
+        orb = OrbController(state: state, openMore: { [weak self] in self?.showCommandPanel() },
+                            openSettings: { [weak self] in self?.show("settings") })
         indicatorObserver = state.$status.combineLatest(state.$live, state.$captureMode, state.$privateApp)
             .combineLatest(state.$label, state.$listening)
             .sink { [weak self] _ in
@@ -101,8 +104,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.show("disclosure")
         }
 
+        state.putInBar = { [weak self] text in
+            self?.orb?.model.draft = text
+            self?.orb?.openBar()
+        }
+        state.checkForUpdates = { [weak self] in self?.updates?.menuAction() }
         state.runOnboarding = { [weak self] in self?.rerunOnboarding() }
         state.shortcutsChanged = { [weak self] in self?.registerShortcuts() }
+        state.dockChanged = { [weak self] in self?.applyDockIcon() }
+        applyDockIcon()
         registerShortcuts()
         state.recordStatus()  // what `freefall-client doctor` reports for this app, not for a terminal
         // Look for a signed-in Codex CLI up front, so a user on the Demo model
@@ -121,6 +131,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    /// Settings > General > Show Freefall in the Dock. Never brings Freefall
+    /// forward over another app; if it was in front (the switch was just
+    /// clicked), it stays there, as leaving the Dock would drop it behind.
+    func applyDockIcon() {
+        let policy = Self.dockPolicy(show: state.showInDock)
+        guard NSApp.activationPolicy() != policy else { return }
+        let wasActive = NSApp.isActive
+        NSApp.setActivationPolicy(policy)
+        if wasActive { DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) } }
+    }
+
+    static func dockPolicy(show: Bool) -> NSApplication.ActivationPolicy { show ? .regular : .accessory }
+
     /// Settings > General > Run onboarding again: a fresh flow from the welcome.
     /// The consent already given stays; the disclosure page asks again only for a new company.
     func rerunOnboarding() {
@@ -133,18 +156,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Opening Freefall again (Dock, Finder, Spotlight) opens the command box,
     /// so it is reachable even when the menu-bar icon hides behind the notch.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !state.onboarded { show("onboarding") } else { openCommandBox() }
+        if !state.onboarded { show("onboarding") } else { orb?.openBar() }
         return false
     }
 
-    /// The command box: the popover under the menu-bar icon when the icon is
-    /// on screen and clear of the notch, else a floating window (CommandBox).
-    func openCommandBox() {
-        NSApp.activate(ignoringOtherApps: true)
-        showCommandBox()
-    }
-
-    /// The menu-bar click and the open shortcut both come here. The popover
+    /// The menu-bar click, and More in the bar: recent work, mode and Live. The popover
     /// is sized for the screen of the icon before it is shown, and checked
     /// once shown: if any of it is outside that screen's visible frame
     /// (under the menu bar, behind the notch, past an edge), the floating
@@ -221,6 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// content grows (an NSWindow grows up from its bottom edge); removed
     /// when the window closes.
     private var panelWatch: [NSObjectProtocol] = []
+    private var boxSizer: BoxSizer?  // the window holds its delegate weakly
 
     /// The floating command box, on `screen` or else the screen the pointer
     /// is on, sized for it and placed inside its visible frame. Freefall is
@@ -242,7 +259,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         host.sizingOptions = [.preferredContentSize]
         host.view.setFrameSize(host.preferredContentSize)  // placed from its real size, as the popover
         let p = NSPanel(contentViewController: host)
-        p.styleMask = [.titled, .closable, .fullSizeContentView]
+        p.styleMask = [.titled, .closable, .fullSizeContentView, .resizable]
+        let sizer = boxSizer ?? MainActor.assumeIsolated { BoxSizer(state: state) }
+        boxSizer = sizer
+        p.delegate = sizer  // width only: the height follows what the box shows
         p.title = "Freefall"
         p.titleVisibility = .hidden
         p.titlebarAppearsTransparent = true
@@ -279,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panelWatch = []
     }
 
-    /// Talk (hold), open the command box, and the optional extra stop
+    /// Talk (hold), open the bar, and the optional extra stop
     /// shortcut, from Settings. Esc twice is separate (the input tap) and always on.
     func registerShortcuts() {
         hotkey = nil
@@ -304,7 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                                                          systemHeld: c.open.map(systemHolds) ?? false)
         if let open = c.open, openProblem == nil {
             let o = Hotkey(id: 3, keyCode: UInt32(open.keyCode), modifiers: open.carbonModifiers,
-                           down: { [weak self] in self?.openCommandBox() }, up: {})
+                           down: { [weak self] in MainActor.assumeIsolated { self?.orb?.toggleBar() } }, up: {})
             if o.registered {
                 openHotkey = o
             } else {
@@ -411,9 +431,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         w.isReleasedWhenClosed = false
         w.center()
+        // The size and place the user left it at, from then on.
+        if name == "settings" || name == "history" { w.setFrameAutosaveName("freefall.\(name)") }
         windows[name] = w
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+/// Stretching the command box sideways; the new width is remembered.
+@MainActor final class BoxSizer: NSObject, NSWindowDelegate {
+    let state: AppState
+    init(state: AppState) { self.state = state }
+    func windowWillResize(_ w: NSWindow, to size: NSSize) -> NSSize {
+        guard w.inLiveResize else { return size }
+        let width = CommandBox.width(Double(size.width))
+        if state.boxWidth != width { state.boxWidth = width }
+        return NSSize(width: width, height: w.frame.height)
     }
 }
 
@@ -447,7 +481,10 @@ enum AppWindows {
             view = AnyView(PopoverView(state: state).background(.regularMaterial))
         }
         let host = NSHostingController(rootView: view)
+        // The consent window cannot be resized, so it follows its content.
+        if name == "disclosure" { host.sizingOptions = [.preferredContentSize] }
         let w = NSWindow(contentViewController: host)
+        if name != "disclosure" { style.insert(.resizable) }
         w.styleMask = style
         w.title = title
         if name == "onboarding" {
@@ -458,6 +495,7 @@ enum AppWindows {
             // Quiet chrome like the mock: no visible title, content runs under the bar.
             w.titleVisibility = .hidden
             w.titlebarAppearsTransparent = true
+            w.setContentSize(name == "settings" ? NSSize(width: 700, height: 520) : NSSize(width: 780, height: 520))
         }
         return w
     }
@@ -477,10 +515,10 @@ enum StatusIcon {
                         endAngle: atan2(18.43 - 16, 7.34 - 16) * 180 / .pi, clockwise: false)
             p.close()
             p.lineWidth = 1.4
-            NSColor.black.setStroke()
+            P.menuBarInk.setStroke()
             p.stroke()
             if running {
-                NSColor(srgbRed: 1, green: 0.384, blue: 0.2, alpha: 1).setFill()
+                P.runningDot.setFill()
                 NSBezierPath(ovalIn: NSRect(x: 13, y: 13, width: 4, height: 4)).fill()
             }
             return true
@@ -535,11 +573,15 @@ let argv = CommandLine.arguments
 let app = NSApplication.shared
 if let i = argv.firstIndex(of: "--render-onboarding"), i + 1 < argv.count {
     exit(MainActor.assumeIsolated { OnboardingRender.run(to: argv[i + 1]) } ? 0 : 1)
+} else if let i = argv.firstIndex(of: "--render-pages"), i + 1 < argv.count {
+    let n = (i + 2 < argv.count ? argv[i + 2] : "").split(separator: "x").compactMap { Double($0) }
+    exit(MainActor.assumeIsolated { PageRender.run(to: argv[i + 1], size: n.count == 2 ? NSSize(width: n[0], height: n[1]) : nil) } ? 0 : 1)
 } else if let i = argv.firstIndex(of: "--shot"), i + 1 < argv.count {
     Shots.run(name: argv[i + 1], argv: argv)
 } else if let i = argv.firstIndex(of: "--self-test"), i + 1 < argv.count {
     SelfTest.run(outDir: argv[i + 1])
 } else {
+    AppState.useRealHistoryAndMemory()
     let delegate = AppDelegate()
     app.delegate = delegate
     app.setActivationPolicy(.accessory)

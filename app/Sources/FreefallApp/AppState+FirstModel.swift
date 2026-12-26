@@ -100,6 +100,7 @@ struct ModelPicksNote: View {
         let p = BrainLaunch.provider(named: provider)
         guard !p.scripted, provider != "Local" || picks.providers["ollama"] != nil else { return [] }
         return picks.lines(vendor: p.vendor, providerName: p.name, model: model ?? p.defaultModel)
+            .filter { !$0.contains("not measured yet") }  // says nothing the user can act on
     }
 
     var body: some View {
@@ -107,7 +108,7 @@ struct ModelPicksNote: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(lines, id: \.self) { Text($0) }
             }
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .font(T.caption).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
         }
     }

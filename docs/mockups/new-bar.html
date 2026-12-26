@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freefall new bar: mockup for approval</title>
+<style>
+  :root{
+    --bg:#eef0f4; --ink:#14161a; --muted:#656c78; --line:#d8dce3; --card:#ffffff;
+    --accent:#2f6bff; --accent-ink:#fff; --ok:#1d8a52; --warn:#b26a00; --bad:#c23a3a;
+    --bar:#15171c; --bar-ink:#f2f4f8; --bar-muted:#9aa2b1; --bar-line:#2a2e38; --chip:#242833;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{--bg:#0f1115;--ink:#eceff4;--muted:#9aa2b1;--line:#262a33;--card:#171a20}
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+  header{padding:20px 28px 6px}
+  h1{font-size:20px;margin:0 0 4px}
+  p.sub{margin:0;color:var(--muted);max-width:760px}
+  nav{display:flex;gap:8px;padding:14px 28px;flex-wrap:wrap}
+  nav button{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:7px 14px;border-radius:999px;font:inherit;cursor:pointer}
+  nav button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+  main{padding:0 28px 40px;display:grid;gap:22px;max-width:1100px}
+  .stage{position:relative;background:linear-gradient(135deg,#c9d4e8,#e9d9ef);border-radius:18px;min-height:230px;display:flex;align-items:flex-end;justify-content:center;padding:28px}
+  @media (prefers-color-scheme: dark){.stage{background:linear-gradient(135deg,#2a3550,#3b2c4a)}}
+  .note{color:var(--muted);font-size:13px;margin-top:8px;max-width:760px}
+  /* The pill and the bar */
+  .pill{display:inline-flex;align-items:center;gap:9px;background:var(--bar);color:var(--bar-ink);padding:9px 16px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,.28);font-weight:550}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--accent)}
+  .bar{width:min(720px,100%);background:var(--bar);color:var(--bar-ink);border-radius:22px;padding:12px 14px;box-shadow:0 14px 36px rgba(0,0,0,.34);display:grid;gap:10px}
+  .row{display:flex;align-items:center;gap:8px}
+  .grow{flex:1}
+  .field{flex:1;background:transparent;border:0;color:var(--bar-ink);font:inherit;font-size:16px;outline:none;padding:6px 4px}
+  .field::placeholder{color:var(--bar-muted)}
+  .chip{white-space:nowrap;background:var(--chip);color:var(--bar-ink);border:1px solid var(--bar-line);border-radius:999px;padding:5px 11px;font-size:13px;display:inline-flex;gap:6px;align-items:center}
+  .chip.safety::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok)}
+  .chip.yolo::before{background:var(--warn)}
+  .icon{width:36px;height:36px;border-radius:50%;border:0;background:var(--chip);color:var(--bar-ink);display:grid;place-items:center;font-size:16px}
+  .icon.send{background:var(--accent);color:var(--accent-ink)}
+  .icon.stop{background:var(--bad);color:#fff}
+  .muted{color:var(--bar-muted);font-size:13px}
+  .wave{display:flex;gap:3px;align-items:center;height:28px}
+  .wave i{display:block;width:4px;border-radius:2px;background:var(--accent);animation:w 1s ease-in-out infinite}
+  .wave i:nth-child(2n){animation-delay:.15s}.wave i:nth-child(3n){animation-delay:.3s}
+  @keyframes w{0%,100%{height:6px}50%{height:24px}}
+  @media (prefers-reduced-motion: reduce){.wave i{animation:none;height:14px}}
+  .steps{display:flex;gap:6px;align-items:center}
+  .steps b{width:22px;height:5px;border-radius:3px;background:var(--bar-line)}
+  .steps b.done{background:var(--ok)}.steps b.now{background:var(--accent)}
+  .tag{font-size:12px;background:#1b3a2a;color:#7fe0ab;border-radius:6px;padding:2px 7px}
+  .ask{background:#20242d;border:1px solid #39404f;border-radius:14px;padding:12px 14px;display:grid;gap:8px}
+  .ask strong{font-size:15px}
+  .hints{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .hint{border:1px dashed var(--bar-line);color:var(--bar-muted);border-radius:8px;padding:3px 9px;font-size:13px;background:transparent}
+  .count{height:3px;background:var(--bar-line);border-radius:2px;overflow:hidden}.count i{display:block;height:100%;width:62%;background:var(--warn)}
+  .good{color:#7fe0ab}.bad{color:#ff9a9a}
+  /* Console */
+  .console{display:grid;grid-template-columns:200px 1fr;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;min-height:340px}
+  .side{border-right:1px solid var(--line);padding:14px 10px;display:grid;gap:4px;align-content:start}
+  .side a{padding:8px 10px;border-radius:8px;color:var(--ink);text-decoration:none}
+  .side a[aria-current="page"]{background:var(--bg);font-weight:600}
+  .pane{padding:18px 22px}
+  .pane h2{margin:0 0 10px;font-size:17px}
+  table{border-collapse:collapse;width:100%}
+  td,th{padding:9px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:14px}
+  th{color:var(--muted);font-weight:500}
+  .switch{display:inline-block;width:34px;height:20px;border-radius:12px;background:var(--ok);position:relative;vertical-align:middle}
+  .switch::after{content:"";position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff}
+  .switch.off{background:var(--line)}.switch.off::after{right:auto;left:3px}
+  .perm{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+  .badge{font-size:12px;border-radius:6px;padding:2px 8px}
+  .badge.on{background:#dff3e8;color:#17653c}.badge.off{background:#fde5e5;color:#8d2626}
+  [hidden]{display:none!important}
+  .legend{display:grid;gap:6px;margin:0;padding-left:18px;color:var(--muted);font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Freefall: the new bar (mockup, nothing is built yet)</h1>
+  <p class="sub">One small bar replaces the Dry-run / Background / Drive / Guide main view. Pick a state below to see it. This is for your approval before any interface code is written. It sits behind a setting called "New bar", so the current interface stays until you switch.</p>
+</header>
+<nav aria-label="Mockup views" id="tabs">
+  <button data-v="resting" aria-pressed="true">1 Resting</button>
+  <button data-v="composing" aria-pressed="false">2 Typing</button>
+  <button data-v="listening" aria-pressed="false">3 Listening</button>
+  <button data-v="working" aria-pressed="false">4 Working</button>
+  <button data-v="asking" aria-pressed="false">5 Asking you</button>
+  <button data-v="answered" aria-pressed="false">6 Done</button>
+  <button data-v="error" aria-pressed="false">7 Problem</button>
+  <button data-v="console" aria-pressed="false">Console window</button>
+</nav>
+<main>
+  <section class="stage" id="stage" aria-live="polite"></section>
+  <div class="note" id="note"></div>
+  <section id="console" hidden>
+    <div class="console">
+      <div class="side" role="navigation" aria-label="Console">
+        <a href="#" aria-current="page" data-p="tasks">Tasks</a><a href="#" data-p="skills">Skills</a><a href="#" data-p="history">History</a><a href="#" data-p="settings">Settings</a>
+      </div>
+      <div class="pane" id="pane"></div>
+    </div>
+    <div class="note">The console is a normal window you open from the bar. Tasks shows what is running and what ran. Skills lists what Freefall learned and lets you switch each one off. Settings holds the model, the mode, the wake word and the permission checklist.</div>
+  </section>
+  <ul class="legend">
+    <li><b>Answering a question:</b> say "yes" or "no", or type it. The two small buttons are only a fallback and never the main way. Silence counts as no.</li>
+    <li><b>Asks only when it matters:</b> sending, deleting, paying, passwords, installing. "Close the window" just closes it.</li>
+    <li><b>Safety or YOLO:</b> Safety asks about anything unusual. YOLO runs everything except those critical actions.</li>
+  </ul>
+</main>
+<script>
+const bar = (inner) => `<div class="bar">${inner}</div>`;
+const chips = `<span class="chip">Sonnet 5.5 ▾</span><span class="chip safety">Safety ▾</span>`;
+const V = {
+  resting: {html:`<div class="pill"><span class="dot"></span>Control computer</div>`,
+    note:"Resting: a small pill at the bottom of the screen. Click it, press the hotkey, or say the wake word. Nothing else is shown."},
+  composing: {html:bar(`<div class="row"><input class="field" placeholder="Ask anything" aria-label="Ask anything" value="make a new note saying buy milk"><button class="icon" aria-label="Microphone">🎙</button><button class="icon send" aria-label="Send">↑</button></div><div class="row">${chips}<span class="grow"></span><span class="muted">Return to send · Esc to close</span></div>`),
+    note:"Typing: the command bar, with the model and the mode as small chips. A request that matches a saved skill says so before it runs."},
+  listening: {html:bar(`<div class="row"><div class="wave" aria-hidden="true">${"<i></i>".repeat(14)}</div><span class="grow muted">“make a new note saying buy milk…”</span><button class="icon stop" aria-label="Stop listening">■</button></div><div class="row">${chips}<span class="grow"></span><span class="muted">Listening · it sends when you stop talking</span></div>`),
+    note:"Listening: you see your own words appear live. Stopping talking sends it. Esc cancels."},
+  working: {html:bar(`<div class="row"><strong>Making a note in Notes</strong><span class="tag">using skill: new note</span><span class="grow"></span><span class="muted">2.1 s</span></div><div class="row"><div class="steps"><b class="done"></b><b class="now"></b><b></b><b></b></div><span class="muted">Step 2 of 4: typing your text</span><span class="grow"></span><button class="icon stop" aria-label="Stop">■</button></div>`),
+    note:"Working: one line of what it is doing, a step bar, a timer, and Stop. A skill that matched shows as a tag. Esc twice also stops."},
+  asking: {html:bar(`<div class="ask"><strong>Delete “Report 12”? This cannot be undone.</strong><div class="count" aria-hidden="true"><i></i></div><div class="hints"><span class="muted">🎙 Listening: say “yes” or “no”, or type it</span><input class="field" style="max-width:160px;border-bottom:1px solid #39404f" placeholder="yes / no" aria-label="Type yes or no"><span class="hint">Yes</span><span class="hint">No</span></div></div><div class="row">${chips}<span class="grow"></span><span class="muted">No answer in 45 s counts as no</span></div>`),
+    note:"Asking: only for critical actions. You answer by voice or by typing. The two small hint buttons exist but are the last resort."},
+  answered: {html:bar(`<div class="row"><strong class="good">Done</strong><span>Note “buy milk” created in Notes.</span><span class="grow"></span><span class="muted">6.2 s · skill · 0 model calls</span></div><div class="ask"><strong>Save this as a skill?</strong><span class="muted">You have done this twice. Say “yes” or “no”.</span></div>`),
+    note:"Done: what happened, how long it took and whether a skill or the planner did it. After the second success it offers to save a skill, answered in words."},
+  error: {html:bar(`<div class="row"><strong class="bad">Stopped</strong><span>The Notes window did not open. Nothing was typed.</span><span class="grow"></span><span class="hint">Try again</span></div><div class="row">${chips}<span class="grow"></span><span class="muted">Details in Console › History</span></div>`),
+    note:"Problem: one plain sentence, what was and was not done, and a way to retry."},
+};
+const panes = {
+  tasks:`<h2>Tasks</h2><table><tr><th>Request</th><th>How</th><th>Time</th><th>Result</th></tr><tr><td>make a new note saying buy milk</td><td>skill</td><td>6.2 s</td><td class="good">done</td></tr><tr><td>scroll down</td><td>instant</td><td>0.3 s</td><td class="good">done</td></tr><tr><td>add 12 and 8 in Calculator</td><td>planner</td><td>20.5 s</td><td class="good">done</td></tr></table>`,
+  skills:`<h2>Skills</h2><table><tr><th>Name</th><th>App</th><th>Runs</th><th>On</th></tr><tr><td>new note</td><td>Notes</td><td>5 ok · 0 failed</td><td><span class="switch" aria-label="on"></span></td></tr><tr><td>export weekly report</td><td>Numbers</td><td>2 ok · 1 failed</td><td><span class="switch off" aria-label="off"></span></td></tr></table><p class="muted" style="color:var(--muted)">A skill switches itself off after two failures in a row. It never stores what you typed.</p>`,
+  history:`<h2>History</h2><table><tr><th>When</th><th>Request</th><th>Outcome</th></tr><tr><td>today 10:42</td><td>close the window</td><td>done, no prompt</td></tr><tr><td>today 10:31</td><td>send the report to Dana</td><td>asked, you said yes</td></tr></table>`,
+  settings:`<h2>Settings</h2><div class="perm"><span>Model</span><span>Sonnet 5.5 ▾ · local fast checker: qwen3-vl 4b</span></div><div class="perm"><span>Mode</span><span>Safety ▾ (YOLO still asks for critical actions)</span></div><div class="perm"><span>Wake word</span><span>“Hey Freefall” · on</span></div><h2 style="margin-top:16px">Permissions</h2><div class="perm"><span>Accessibility</span><span class="badge on">on</span></div><div class="perm"><span>Screen Recording</span><span class="badge on">on</span></div><div class="perm"><span>Microphone</span><span class="badge off">off · Open System Settings</span></div><p class="muted" style="color:var(--muted)">Freefall can open the right System Settings page. You switch each permission on yourself.</p>`,
+};
+const stage = document.getElementById('stage'), note = document.getElementById('note'), consoleEl = document.getElementById('console'), pane = document.getElementById('pane');
+function show(v){
+  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.v===v));
+  const isConsole = v==='console';
+  stage.hidden = isConsole; note.hidden = isConsole; consoleEl.hidden = !isConsole;
+  if(!isConsole){ stage.innerHTML = V[v].html; note.textContent = V[v].note; } else { setPane('tasks'); }
+}
+function setPane(p){
+  pane.innerHTML = panes[p];
+  document.querySelectorAll('.side a').forEach(a=>a.toggleAttribute('aria-current', a.dataset.p===p) || (a.dataset.p!==p && a.removeAttribute('aria-current')));
+  document.querySelectorAll('.side a').forEach(a=>{ if(a.dataset.p===p) a.setAttribute('aria-current','page'); });
+}
+document.getElementById('tabs').addEventListener('click', e=>{ const b=e.target.closest('button'); if(b) show(b.dataset.v); });
+document.querySelector('.side').addEventListener('click', e=>{ const a=e.target.closest('a'); if(a){ e.preventDefault(); setPane(a.dataset.p);} });
+show('resting');
+</script>
+</body>
+</html>

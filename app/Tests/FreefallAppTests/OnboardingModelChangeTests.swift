@@ -140,6 +140,26 @@ import Testing
     #expect(state.model == "custom-legacy-model")
 }
 
+@MainActor
+@Test func chatGPTPlanSwitchPreservesBothCustomModelsAcrossRelaunch() {
+    let suite = "ai.freefall.app.plan-model-tests"
+    guard let store = UserDefaults(suiteName: suite) else { return }
+    store.removePersistentDomain(forName: suite)
+    defer { store.removePersistentDomain(forName: suite) }
+    store.set("OpenAI", forKey: "provider")
+    store.set("openai-custom", forKey: "model")
+    let state = AppState(store: store)
+    state.setUseChatGPTPlan(true)
+    #expect(state.model == "gpt-6.1-terra")
+    state.model = "chatgpt-custom"
+    state.setUseChatGPTPlan(false)
+    #expect(state.provider == "OpenAI" && state.model == "openai-custom")
+    state.setUseChatGPTPlan(true)
+    #expect(state.model == "chatgpt-custom")
+    let relaunched = AppState(store: store)
+    #expect(relaunched.provider == ChatGPTPlan.providerName && relaunched.model == "chatgpt-custom")
+}
+
 @Test func demoLineDoesNotPromiseNothingLeavesTheMac() {
     #expect(OnboardingView.demoLine.hasPrefix("Demo runs on this Mac and never acts."))
     #expect(!OnboardingView.demoLine.contains("Nothing leaves"))

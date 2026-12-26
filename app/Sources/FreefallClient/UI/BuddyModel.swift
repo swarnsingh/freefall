@@ -45,17 +45,14 @@ public final class BuddyModel: ObservableObject {
             guard style == .transcript, !busy else { return false }
             return time > max(start + Self.transcriptMin, (lastBusyEnd ?? 0) + Self.transcriptLinger)
         }
+        /// A reply stays long enough to read: about 15 characters a second, 4 to 30 s.
+        var fadeStart: Double { start + min(0.9, 0.022 * Double(text.count)) + min(30, max(4, Double(text.count) / 15)) }
         public func expired(at time: Double) -> Bool {
             guard style == .say else { return false }
-            let typed = min(0.9, 0.022 * Double(text.count))
-            let words = Double(text.split(separator: " ").count)
-            return time > start + typed + 3 + 0.04 * words + Theme.Duration.slow
+            return time > fadeStart + Theme.Duration.slow
         }
         public func opacity(at time: Double) -> Double {
             guard style == .say else { return 1 }
-            let typed = min(0.9, 0.022 * Double(text.count))
-            let words = Double(text.split(separator: " ").count)
-            let fadeStart = start + typed + 3 + 0.04 * words
             return time < fadeStart ? 1 : max(0, 1 - (time - fadeStart) / Theme.Duration.slow)
         }
     }
@@ -67,6 +64,9 @@ public final class BuddyModel: ObservableObject {
         public var start: Double
         public var pausedFor: Double = 0
         public var hoverStart: Double?
+        public var card = ReviewCard.make(line: nil, summary: "")
+        /// Where the step lands (Quartz global), for placing the card.
+        public var near: CGRect?
         public func remaining(at time: Double) -> Double {
             let paused = pausedFor + (hoverStart.map { time - $0 } ?? 0)
             return max(0, total - (time - start - paused))
@@ -113,6 +113,12 @@ public final class BuddyModel: ObservableObject {
     }
 
     public var followPointer = true
+    /// Where the orb is (Quartz global). When set, the Drop lives in the orb:
+    /// it is drawn only while it is out doing something, takes off from here,
+    /// and comes back when the work is over. nil: it rests by the pointer.
+    public var home: CGPoint?
+    /// The Drop is out of the orb.
+    @Published public private(set) var away = false
     /// Global frame of the visible pill (for click routing), set by the view.
     public var pillRect: CGRect?
     public var onStop: (() -> Void)?
@@ -170,6 +176,9 @@ public final class BuddyModel: ObservableObject {
     public func showError(_ text: String) { set(state: .error, text: CompanionNotice.fit(text)) }
 
     public func say(_ text: String) { bubble = Bubble(text: text, style: .say, start: Self.now) }
+    /// The user's own words were heard. They are not shown back (the pill says
+    /// Thinking); the last thing Freefall said goes, so what comes next is the answer.
+    public func heard() { bubble = nil }
     public func transcript(_ text: String) { bubble = Bubble(text: text, style: .transcript, start: Self.now) }
 
     /// Who answered the confirmation pill; logged with every approval.
@@ -203,10 +212,14 @@ public final class BuddyModel: ObservableObject {
         return injected
     }
 
-    public func requestConfirm(id: String, summary: String, countdown: Double) {
-        confirm = Confirm(id: id, summary: summary, total: max(1, countdown), start: clock())
+    /// The last question of this job was answered no, or not at all.
+    public var saidNo = false
+
+    public func requestConfirm(id: String, summary: String, countdown: Double, card: ReviewCard? = nil, near: CGRect? = nil) {
+        let card = card ?? ReviewCard.make(line: nil, summary: summary)
+        confirm = Confirm(id: id, summary: summary, total: max(1, countdown), start: clock(), card: card, near: near)
         set(state: .waiting, text: "Waiting for you")
-        Announcer.shared.announce("Freefall wants to \(summary.lowercased()) in \(Int(countdown)) seconds", high: true)
+        Announcer.shared.announce("\(card.spoken) Cancel is chosen. It cancels itself in \(Int(countdown)) seconds.", high: true)
     }
 
     /// A "no" always counts. A "yes" counts only from the user: never in the
@@ -221,6 +234,7 @@ public final class BuddyModel: ObservableObject {
             onLog?("confirmation \(c.id) approved (\(source.rawValue))")
         }
         confirm = nil
+        saidNo = !approved
         if !approved { cancelPreview() }  // declined or timed out: the previewed line will not run
         onConfirm?(c.id, approved)
         set(state: approved ? .working : .idle)
@@ -281,7 +295,7 @@ public final class BuddyModel: ObservableObject {
         guard previewing else { return }
         previewing = false
         holdUntil = nil
-        let home = CGPoint(x: pointer.x + Theme.Buddy.restOffset.width, y: pointer.y + Theme.Buddy.restOffset.height)
+        let home = home ?? CGPoint(x: pointer.x + Theme.Buddy.restOffset.width, y: pointer.y + Theme.Buddy.restOffset.height)
         var p = pose
         p.trail = []
         p.tilt = 0
@@ -302,6 +316,7 @@ public final class BuddyModel: ObservableObject {
         holdUntil = nil
         previewing = false
         flightRipples = true
+        leaveOrb()
         if Theme.Motion.reduce {
             pose.tip = target
             flight = nil
@@ -310,6 +325,24 @@ public final class BuddyModel: ObservableObject {
         }
         flight = Flight.plan(from: pose.tip, to: target, at: t)
         if let then, let f = flight { landing.append((f.startTime + f.duration + 0.05, then)) }
+    }
+
+    private func leaveOrb() {
+        guard let home, !away else { return }
+        pose.tip = home
+        away = true
+    }
+
+    /// Back into the orb once nothing holds the Drop where it is.
+    private func returnToOrb(_ p: inout Pose, _ home: CGPoint, now t: Double) {
+        guard away else { return }
+        if hypot(p.tip.x - home.x, p.tip.y - home.y) < 2 || Theme.Motion.reduce {
+            p.tip = home
+            away = false
+        } else {
+            flight = Flight.plan(from: p.tip, to: home, at: t)
+            flightRipples = false
+        }
     }
 
     /// Ink: fly to the start of `points`, then move along them for `duration`
@@ -370,6 +403,8 @@ public final class BuddyModel: ObservableObject {
                 p.scale = 1
                 if flightRipples { clickRipple(at: f.end) }
             }
+        } else if let home {
+            if state != .working && state != .waiting && !(holdUntil.map { t < $0 } ?? false) { returnToOrb(&p, home, now: t) }
         } else if followPointer && state != .working && state != .waiting && !(holdUntil.map { t < $0 } ?? false) {
             // Critically-damped-ish spring toward pointer + rest offset.
             let target = CGPoint(x: pointer.x + Theme.Buddy.restOffset.width, y: pointer.y + Theme.Buddy.restOffset.height)

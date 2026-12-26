@@ -136,10 +136,12 @@ def test_dangerous_shell_text_still_wins(monkeypatch):
     assert verdict(monkeypatch, typed("freefall run --live --text hi; rm -rf ~")) == "deny"
 
 
-def test_confirmations_off_still_refuses_but_lets_a_plain_run_through(monkeypatch):
-    # With confirmations off every confirm runs; the deny holds.
+def test_confirmations_off_still_refuses_and_still_asks_about_a_plain_run(monkeypatch):
+    # Confirmations off changes nothing: a confirm asks, and the deny holds.
     assert verdict(monkeypatch, typed("freefall run --live --yes-live --text hi"), confirmations=False) == "deny"
-    assert verdict(monkeypatch, typed("freefall run --live --text hi"), confirmations=False) == "allow"
+    assert verdict(monkeypatch, typed("freefall run --live --text hi"), confirmations=False) == "confirm"
+    # Live with nobody to answer: refused.
+    assert verdict(monkeypatch, typed("freefall run --live --text hi"), confirmations=False, live=True) == "deny"
 
 
 @pytest.mark.parametrize("brk", sorted(LINE_BREAKS), ids=lambda ch: f"U+{ord(ch):04X}")

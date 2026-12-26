@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Sequence
 
 from .. import __version__
+from . import plan_usage
 from .base import Delta, Frame, Message, ProviderError, StreamTiming, ToolSpec
 
 TOOL_NAME = "freefall_commands"
@@ -584,6 +585,8 @@ class CodexClient:
         try:
             while (msg := await self.t.recv()) is not None:
                 if "method" in msg:
+                    if msg["method"] == "account/rateLimits/updated" and isinstance(msg.get("params"), dict):
+                        plan_usage.note_codex(msg["params"])
                     tid = (msg.get("params") or {}).get("threadId") if isinstance(msg.get("params"), dict) else None
                     q = self._threads.get(tid) if tid else None
                     if q is not None:

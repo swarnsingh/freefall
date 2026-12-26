@@ -157,3 +157,19 @@ def test_window_keys_and_searches_are_mac_only():
 def test_switch_to_is_left_to_the_planner_in_background_mode(monkeypatch):
     monkeypatch.setattr(instant, "_installed_app", lambda name: True)
     assert instant.match("switch to Safari", background=True, **MAC) is None
+
+
+@pytest.mark.parametrize("text", [
+    # Live: all three steps went into Google as one query.
+    "Search Google for trains to Agra, then open another tab and search for hotels in Agra",
+    "search google for trains to Agra and tell me the cheapest", "google blue shoes and open the first result",
+    "search youtube for lofi music and play the first one", "search google for cats. Open the first one",
+    "search for lofi music then play it on youtube",
+])
+def test_a_search_with_a_second_step_goes_to_the_planner(text):
+    assert instant.search_link(text) is None
+
+
+@pytest.mark.parametrize("text", ["search google for rock and roll", "search google for trains to Agra, India", "google salt and pepper"])
+def test_a_plain_and_or_comma_stays_one_search(text):
+    assert instant.search_link(text)

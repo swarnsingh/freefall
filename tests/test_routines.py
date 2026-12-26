@@ -67,6 +67,11 @@ class App:
         self.session.media(HEADER.pack(1, 0.1, seq) + jpeg())
         self.session.elements.put(table(*elements, seq=seq))
 
+    def moved(self):
+        """A new picture: the last command showed on screen."""
+        self.session.media(HEADER.pack(1, 0.6, self.session.ring.seq + 1) + jpeg(color="black"))
+        self.session.ring.newest().meta["captured"] = 0.6  # after the command, on the client clock
+
     def data(self, kind):
         return [e["data"] for e in self.events if e["type"] == kind]
 
@@ -93,8 +98,9 @@ async def app(tmp_path, monkeypatch, *, mode="dry-run", enabled=True):
     monkeypatch.setattr("freefall.server.session.get_decider", lambda *_: FakeDecider({"step_done": 1.0}))
     client = App(tmp_path)
     try:
+        capabilities = ["confirm.bind", *(["routines"] if enabled else [])]
         await client.session.create(
-            dict(mode=mode, modes=[mode], target_app="FixtureApp", capabilities=["routines"] if enabled else [])
+            dict(mode=mode, modes=[mode], target_app="FixtureApp", capabilities=capabilities)
         )
         client.frame(FIELD, BUTTON, SEND)
         yield client
@@ -126,7 +132,8 @@ def test_save_then_replay_uses_the_current_elements_and_zero_planner_requests(tm
             assert all(c["mode"] == "dry-run" for c in second.commands)
             assert len(second.data("computer.safety.finished")) == len(second.data("clock.report")) == 2
             events = read_run(second.session.telemetry.path)
-            assert [e["type"] for e in events] == ["task_start", "run_done"]
+            assert [e["type"] for e in events if e["type"] not in ("route", "effect")] == ["task_start", "run_done"]  # route: the ladder's decision
+            assert len([e for e in events if e["type"] == "effect"]) == 2  # what became of each of the two commands
             assert events[-1]["turns"] == 0 and events[-1]["commands"] == 2
             assert len(planner.calls) == 1
 

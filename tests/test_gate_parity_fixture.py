@@ -101,14 +101,15 @@ OFF_REASON = "risk 0.90 >= 0.5"  # the generator's confirm verdict
 
 
 def _confirmations_off(p: str, gate_held: list[str], cmd: dict, held: list[str]) -> str | None:
-    """A confirm with confirmations off: the reason when it still asks (a
-    quit or close shortcut), None when it runs."""
+    """The fixture's "x": the closing reason of a quit or close shortcut,
+    None otherwise. Also checks that a confirm stays a confirm with
+    confirmations off, whether or not the line closes anything."""
     gate = g.SafetyGate(platform=p, confirmations=False)
     gate.held = set(gate_held) | set(held)
+    closes = gate.closes(_command(cmd))
     v = gate.ordered_verdict(_command(cmd), g.Verdict("confirm", OFF_REASON))
-    if v.action == "allow" and v.reason == OFF_REASON + " (confirmations off)":
-        return None
-    return v.reason if v.action == "confirm" else f"{v.action}: {v.reason}"
+    assert v.action in ("confirm", "deny"), (cmd, v.action, v.reason)  # never allowed
+    return closes
 
 
 def test_reported_held_names_are_unchanged(monkeypatch):

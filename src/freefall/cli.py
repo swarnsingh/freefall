@@ -981,7 +981,8 @@ async def _run_async(args, cfg: Config) -> int:
         decider,
         threshold=cfg.risk_threshold,
         timeout_s=cfg.risk_timeout_s,
-        mode=cfg.risk_check,
+        # risk_check = "off" only applies to dry runs, as in the app.
+        mode=cfg.risk_check if not live else "mutating",
         confirm=terminal_confirm,
         live=live,
         confirmations=cfg.confirmations and not getattr(args, "no_confirm", False),
@@ -1520,7 +1521,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--runs-dir")
     r.add_argument("--no-tap", action="store_true", help="disable the input monitor (dry-run only on Windows)")
     r.add_argument(
-        "--no-confirm", action="store_true", help="never ask before sending, deleting, paying or entering credentials"
+        "--no-confirm", action="store_true", help="no effect any more: risky steps always ask"
     )
     r.add_argument("--quiet", action="store_true", help="hide mapped OS events")
     r.set_defaults(func=cmd_run)
@@ -1631,7 +1632,9 @@ def build_parser() -> argparse.ArgumentParser:
     na.add_argument("text")
     nr = nsub.add_parser("remove", help="forget every note for an app")
     nr.add_argument("app")
-    nsub.add_parser("clear", help="forget all notes for all apps")
+    ni = nsub.add_parser("instructions", help='standing instructions for every task; "" removes them')
+    ni.add_argument("text")
+    nsub.add_parser("clear", help="forget all notes for all apps, and the standing instructions")
     notes.set_defaults(func=cmd_notes)
     return p
 
@@ -1685,11 +1688,15 @@ def cmd_notes(args) -> int:
                     print(f"no notes for {args.app.strip()}")
                     return 1
                 print(f"removed the notes for {app}")
+            case "instructions":
+                print("saved your instructions" if store.set_instructions(args.text) else "removed your instructions")
             case "clear":
                 store.clear()
                 print("removed all app notes")
             case _:
                 notes = store.all()
+                if standing := store.instructions():
+                    print(f"Every app: {standing}")
                 if not notes:
                     print('no app notes yet: freefall notes add <App> "<note>"')
                 for app, lines in notes.items():
@@ -1715,7 +1722,7 @@ def _notes_json(args, cfg, store) -> int:
     which Swift decodes): the output survives any locale's stdout encoding."""
     from .app_notes import AppNotesError
 
-    out = {"ok": True, "error": None, "app": None, "apps": {}, "enabled": bool(cfg.app_notes)}
+    out = {"ok": True, "error": None, "app": None, "apps": {}, "enabled": bool(cfg.app_notes), "instructions": ""}
     try:
         match args.notes_cmd or "list":
             case "add":
@@ -1724,12 +1731,15 @@ def _notes_json(args, cfg, store) -> int:
                 out["app"] = store.remove(args.app)
                 if out["app"] is None:
                     out.update(ok=False, error=f"no notes for {args.app.strip()}")
+            case "instructions":
+                store.set_instructions(args.text)
             case "clear":
                 store.clear()
     except AppNotesError as exc:
         out.update(ok=False, error=str(exc))
     try:
         out["apps"] = store.all()  # what is stored now, also after a refused change
+        out["instructions"] = store.instructions()
     except AppNotesError as exc:
         out.update(ok=False, error=out["error"] or str(exc))
     print(json.dumps(out, ensure_ascii=True))

@@ -78,6 +78,9 @@ def test_no_target_app_in_background_is_feedback_and_the_planner_recovers(monkey
     # The app client's prompt offers open "Name" and no longer sends the model to Spotlight.
     assert 'open "Name"' in system and "cmd+space opens Spotlight" not in system
     assert BACKGROUND_HINT in context
+    # Live in Chrome: Return in a background address bar did nothing, and the search never ran.
+    assert "ignores Return in its address bar" in BACKGROUND_HINT
+    assert 'open "https://www.google.com/search?q=' in BACKGROUND_HINT
     # The second turn was told what happened and what to do instead.
     feedback = seen[1][1]
     assert "press cmd+l did not run (no_target_app)" in feedback and 'open "App name"' in feedback
@@ -97,6 +100,7 @@ def test_background_focus_refusal_reaches_the_planner_with_its_reason(monkeypatc
     async def run():
         async with client("background", platform="windows") as (ws, s):
             s.cfg.provider = "openrouter:test/planner"
+            s.cfg.max_turns = 2
             await send(ws, "input.text.append", text="type Ada into the name field")
             first = (await until(ws, "computer.commands"))["cmds"][0]
             assert first["line"] == "click 10 10"
@@ -104,8 +108,8 @@ def test_background_focus_refusal_reaches_the_planner_with_its_reason(monkeypatc
             last = (await until(ws, "computer.commands"))["cmds"][0]
             assert last["line"] == 'done "typed"'
             await ack(ws, last)
-            await until(ws, "task.updated", state="done")
-            assert not s.stopped
+            await until(ws, "task.updated", state="stopped")
+            assert s.stopped  # the refused click never typed Ada; a done claim cannot pass
 
     asyncio.run(run())
     feedback = seen[1][1]

@@ -121,17 +121,15 @@ struct SpeechRecognitionSection: View {
     @StateObject private var models = SpeechModels()
 
     var body: some View {
-        Section(header: FormHeader("Speech recognition")) {
-            Picker("Understand speech with", selection: $state.speechModel) {
-                Text("Cloud").tag("")
-                ForEach(LocalSpeechModel.all.filter { models.state($0.id) == .ready || $0.id == state.speechModel }) {
-                    Text($0.name + " (on this Mac)").tag($0.id)
-                }
+        Card("Speech recognition") {
+            SettingRow(title: "Understand speech with", detail: note) {
+                DropDown(label: "Understand speech with", options: [("", "Cloud")] + LocalSpeechModel.all
+                    .filter { models.state($0.id) == .ready || $0.id == state.speechModel }.map { ($0.id, $0.name + " (on this Mac)") },
+                    selection: $state.speechModel)
             }
-            Text(note).font(T.callout).foregroundStyle(P.ink2)
         }
         .onAppear { models.refresh() }
-        Section(header: FormHeader("Models on this Mac")) {
+        Card("Models on this Mac") {
             if models.available {
                 if models.needsRuntime {
                     Text("On-device speech is not part of this brain. Freefall.dmg includes it; for a source install with Python 3.12 or 3.13, run in the Freefall folder: make app")
@@ -148,7 +146,7 @@ struct SpeechRecognitionSection: View {
     func row(_ m: LocalSpeechModel) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                Text(m.name)
+                Text(m.name).font(T.headline).foregroundStyle(P.ink)
                 Text(m.size).font(T.caption).foregroundStyle(P.ink3)
                 Spacer()
                 switch models.state(m.id) {
@@ -170,8 +168,8 @@ struct SpeechRecognitionSection: View {
                 }
             }
             Text(m.note).font(T.callout).foregroundStyle(P.ink2)
-            if case .failed(let why) = models.state(m.id) { Text(why).font(T.callout).foregroundStyle(.red) }
-            if let why = models.removalErrors[m.id] { Text(why).font(T.callout).foregroundStyle(.red) }
+            if case .failed(let why) = models.state(m.id) { Text(why).font(T.callout).foregroundStyle(P.cutaway) }
+            if let why = models.removalErrors[m.id] { Text(why).font(T.callout).foregroundStyle(P.cutaway) }
         }
     }
 

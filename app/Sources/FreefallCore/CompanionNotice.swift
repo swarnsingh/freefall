@@ -72,6 +72,7 @@ public struct CompanionNotice: Equatable, Sendable {
     /// The next step for each model failure, in the words the brain uses
     /// (providers/base.py `next_step`).
     static let keyStep = "Re-enter the key in Settings > Models."
+    static let signInStep = "Sign in to your plan again, then say continue."
     static let quotaStep = "Wait a minute or pick another model."
     static let slowStep = "Try again, or pick a faster model."
     static let networkStep = "Check your connection or proxy, then try again."
@@ -80,6 +81,8 @@ public struct CompanionNotice: Equatable, Sendable {
     static func modelProblem(_ lower: String) -> (short: String, step: String)? {
         if lower.contains("out of usage") || lower.contains("usage limit") || lower.contains("plan limit") {
             return ("Out of model usage for now", usageStep)
+        } else if lower.contains("is not signed in") {
+            return ("Your plan needs a new sign-in", signInStep)
         } else if lower.contains("401") || lower.contains("403") || lower.contains("api key") || lower.contains("unauthorized") {
             return ("The model refused the key", keyStep)
         } else if lower.contains("429") || lower.contains("quota") || lower.contains("rate limit") {
@@ -98,7 +101,7 @@ public struct CompanionNotice: Equatable, Sendable {
         let named = ["timeout", "stuck", "max_turns", "unverified", "instant", "insert", "agent_acting", "acting_lock",
                      "audio", "audio_busy", "audio_empty", "capture_start"]
         guard !named.contains(code), let step = modelProblem(full.lowercased())?.step else { return full }
-        let known = [keyStep, quotaStep, slowStep, networkStep, "Re-enter the key", "Wait a minute",
+        let known = [keyStep, signInStep, quotaStep, slowStep, networkStep, "Re-enter the key", "Wait a minute",
                      "Try again in a minute", "Check your connection", "Try again after", "Try again later"]
         if known.contains(where: { full.contains($0) }) { return full }
         return full + (full.hasSuffix(".") ? " " : ". ") + step

@@ -32,6 +32,7 @@ from coarse_clock import as_windows_clock
 from freefall.providers.fake import FakeProvider
 from freefall.safety.gate import AX_FOCUS_FAILED, SafetyGate
 from freefall.safety.killswitch import KillSwitch
+from freefall.server.effects import EffectLog
 from freefall.types import Frame
 
 from brain_host import as_brain_host
@@ -157,7 +158,7 @@ def test_the_recheck_gets_the_same_plan_keywords():
     first, again = gate.calls
     assert again.pop("allow_fast") is False
     assert len(planned) == 1 and first == again == planned[0]
-    assert set(first) == {"targets", "held", "app"}
+    assert set(first) == {"targets", "held", "app", "table"}
 
 
 # ------------------------------------------------ the normal path
@@ -443,7 +444,7 @@ def test_a_skipped_click_does_not_move_the_click_time(clock, monkeypatch):
     assert brain._last_mutating_cmd.raw == "click 10 10" and brain._changes_at_mutation == changes
 
 
-def test_a_run_whose_only_click_was_skipped_finishes_on_a_later_done():
+def test_a_run_whose_only_click_was_skipped_rejects_a_later_false_done():
     from test_brain import make
 
     brain, provider, backend, _ = make(
@@ -463,7 +464,8 @@ def test_a_run_whose_only_click_was_skipped_finishes_on_a_later_done():
     brain.gate.live, brain.gate.confirm = True, confirm
     result = asyncio.run(brain.run("open the video"))
     assert not any(e.kind == "mouse_down" for e in backend.posted)
-    assert result.status == "done" and len(provider.calls) == 2
+    # No click was sent. The later model claim cannot count as completion.
+    assert result.status == "unverified" and "without running one" in (result.error or "")
     assert "No visible screen change" not in provider.calls[1]["messages"][1].content
 
 
@@ -479,6 +481,8 @@ class LabelSession:
         self.posted: list[dict] = []
         self.acted: list = []
         self.action_times: list = []
+        self.review = None
+        self.effects = EffectLog()
 
     def validate_mode(self, mode):
         pass

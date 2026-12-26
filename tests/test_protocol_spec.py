@@ -264,7 +264,9 @@ def test_every_frame_of_a_fake_dry_run_session_validates(brain_os, monkeypatch):
         ws = FakeWS()
         s = Session(Config(provider="fake:demo", decider="fake", stt="fake:search"), ws)
         sent: list = []
-        create = DEFS["SessionCreate"]["examples"][0]
+        create = dict(DEFS["SessionCreate"]["examples"][0])
+        # Without confirm.bind a live confirm fails closed and nothing is asked.
+        create["capabilities"] = sorted({*create.get("capabilities", []), "confirm.bind"})
         assert not errors(envelope("session.create", create))
         await s.create(create)
         s.media(HEADER.pack(1, 0.5, 17) + jpeg())

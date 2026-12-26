@@ -93,6 +93,15 @@ _SEARCH = re.compile(
     r"|(?P<site3>google|youtube)\s+(?P<q3>.+))$",
     re.I,
 )
+# A second step after the query ("..., then open another tab", "... and tell me
+# the price") is the planner's. Unsure is planner too: slower, never wrong.
+_VERBS = (
+    r"(?:open|close|click|press|select|pick|choose|tell|give|show|read|say|summari[sz]e|compare|find|look|search|google|go|"
+    r"play|watch|book|buy|order|add|copy|save|write|type|send|download|share|scroll|check|make|create|put|list)\b"
+)
+_SECOND_STEP = re.compile(
+    rf"\bthen\b|(?:[,;:.!?]\s*(?:and\s+|also\s+)?|\band\s+(?:also\s+)?)(?:please\s+)?{_VERBS}", re.I
+)
 # Window keys every Mac app shares. Only on macOS; the model handles the rest.
 _MAC_WINDOW_KEYS = {
     "minimize": ("cmd", "m"), "minimise": ("cmd", "m"),
@@ -116,7 +125,7 @@ def search_link(text: str) -> str | None:
         return None
     site = (m["site"] or m["site2"] or m["site3"]).lower()
     q = (m["q"] or m["q2"] or m["q3"]).strip()
-    if not q or len(q) > 200 or not q.isprintable():
+    if not q or len(q) > 200 or not q.isprintable() or _SECOND_STEP.search(text):
         return None
     return _SEARCH_URLS[site] + quote_plus(q)
 
@@ -307,7 +316,7 @@ class InstantError(ValueError):
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # open | scroll | press | click | type | repeat
+    kind: str  # open | links | scroll | press | click | type | repeat
     text: str = ""  # open: the name; type: the text
     keys: tuple[str, ...] = ()
     dx: int = 0
@@ -318,11 +327,11 @@ class Intent:
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
     element: tuple[str, int] | None = None  # table id and element number, never a bare ordinal
     expected_app: str = ""  # recheck this shortcut target after the gate, before sending
-    # The user said "close Notes" / "close the tab" themselves: that is the
-    # confirmation, so the close shortcut runs without asking. If the app
-    # has unsaved work it shows its own "Save changes?" sheet, which is read
-    # out and answered by voice (session.watch_close_sheet).
+    # Used to verify that an explicitly requested close changed the screen.
+    # The safety gate still asks before the shortcut, even with ordinary
+    # confirmations off; the request text is not a gate approval.
     user_close: bool = False
+    links: tuple[str, ...] = ()  # links: web addresses to open one after another, each checked
 
 
 _NAMED_CLICK = re.compile(r"(?:click|tap)\s+(?:on\s+)?(?:the\s+)?(.{1,80}?)(?:\s+button)?", re.I)
@@ -567,6 +576,9 @@ def match(
             or _TASKY.search(name)
             or (rest.lower().startswith("the ") and name.lower().endswith(" tab"))
             or name.lower() in {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab"}
+            # These refer to an item on the current screen. Treating them as
+            # app names turns ambiguity into an instant open_not_found error.
+            or (re.search(r"\b(?:result|link|page|item)\b", name, re.I) and not _installed_app(name))
         ):
             return None
         # "open YouTube" means the website when no app has that name.
@@ -686,6 +698,149 @@ def split_first(text: str, **kw) -> tuple[Intent, str, str] | None:
     return it, first, rest
 
 
+# The steps after the first, one at a time, each only once the one before it is
+# proved on screen (session.direct_step). A condition or a limit anywhere in
+# what is left ("but do not book anything") needs a reader: the planner's.
+_LIMITED = re.compile(
+    r"\b(?:if|unless|only|except|without|instead|until|when|while|before|after|once|but|don'?t|do\s+not|never|not)\b", re.I
+)
+_QUOTED_TYPE = re.compile(
+    r"^(?P<first>type\s+(?:\"[^\"]+\"|“[^”]+”))(?:\s*[,;]\s*(?:and\s+)?(?:then\s+)?|\s+and\s+(?:then\s+)?|\s+then\s+)(?P<rest>\S.+)$",
+    re.I,
+)
+# Keys whose result shows on screen. Copy shows nothing, paste and undo depend
+# on what came before, and Return, Delete or a chord the user spelled out can
+# send or remove something: those stay with the planner, which looks first.
+_SHOWN_KEYS = frozenset(
+    {("cmd", "n"), ("cmd", "t"), ("cmd", "["), ("cmd", "]"), ("cmd", "r"), ("cmd", "f"), ("cmd", "="), ("cmd", "-"),
+     ("control", "tab"), ("control", "shift", "tab")}
+)
+# After these the app puts the keyboard in a new, empty place to type.
+FRESH_FIELD_KEYS = frozenset({("cmd", "n"), ("cmd", "t"), ("cmd", "f")})
+
+
+def next_step(rest: str, *, can_type: bool = False, **kw) -> tuple[Intent, str, str] | None:
+    """(intent, step, what is left) for the next step of a request whose
+    earlier steps ran and were seen to work, or None (the planner's).
+    can_type: the step before made a new, empty place to type."""
+    if not isinstance(rest, str) or not rest.strip() or len(rest) > 400 or "\n" in rest.strip():
+        return None
+    rest = rest.strip()
+    m = _QUOTED_TYPE.match(rest)
+    # Limits are looked for outside quoted text, which is only typed.
+    if _LIMITED.search(re.sub(r"\"[^\"]*\"|“[^”]*”", " ", rest).replace("’", "'")) or "?" in rest:
+        return None
+    if m:
+        step, left = m["first"], m["rest"].strip()
+    elif re.match(r"type\s", rest, re.I):
+        step, left = rest, ""
+        if _quoted(rest[4:].strip().rstrip(".!")) is None:
+            return None  # where unquoted text ends is a guess
+    elif it := match(rest, **kw):
+        step, left = rest, ""
+    elif split := _SPLIT.match(rest):
+        step, left = split["first"].strip(), split["rest"].strip()
+    else:
+        return None
+    it = match(step, **kw)
+    if it is None or it.user_close:
+        return None
+    if it.kind == "open":
+        ok = it.text.startswith("https://") or _installed_app(it.text)
+    elif it.kind == "press":
+        ok = tuple(it.keys) in _SHOWN_KEYS
+    elif it.kind == "type":
+        ok = can_type
+    else:
+        ok = it.kind == "scroll"
+    return (it, step, left) if ok else None
+
+
+# ------------------------------------------------- several pages in one request
+# "search Google for A, then open another tab and search for B": every step
+# only opens a web address, so no model has to plan or check it. Anything that
+# is not plainly such a step is the planner's, as the rest of the request.
+MAX_LINK_STEPS = 6
+_NEXT = rf"(?=(?:please\s+)?(?:{_VERBS}|visit\b|in\s+(?:a|another)(?:\s+new)?\s+tab\b))"
+_STEP_BREAK = re.compile(
+    r"\s*(?:[,;.]\s*)?(?:\band\s+)?\b(?:after\s+that|then)\b,?\s*(?:also\s+)?"
+    rf"|\s*[,;.]\s+(?:and\s+)?(?:also\s+)?{_NEXT}"
+    rf"|\s+and\s+(?:also\s+)?{_NEXT}",
+    re.I,
+)
+# "life back then", "every now and then": without a comma before it and a step
+# after it, "then" may be part of what is searched for. The planner reads it.
+_LOOSE_THEN = re.compile(
+    rf"(?<![,;.])\s(?:and\s+)?(?:after\s+that|then)\b(?!,?\s*(?:also\s+)?{_NEXT})|\b(?:after\s+that|then)\W*$", re.I
+)
+_TAB_ONLY = re.compile(r"^(?:open|start|create|use|in)?\s*(?:up\s+)?(?:a|an|another|one\s+more)\s*(?:new\s+|other\s+)?tab$", re.I)
+_TAB_PREFIX = re.compile(r"^in\s+(?:a|another)(?:\s+new)?\s+tab[\s,]+", re.I)
+_TAB_SUFFIX = re.compile(r"\s+in\s+(?:a|another)(?:\s+new)?\s+tab$", re.I)
+_WEB_SEARCH = re.compile(r"^(?:search(?:\s+(?:the\s+web|the\s+internet|online))?\s+for|look\s+up)\s+(?P<q>.+)$", re.I)
+_VISIT = re.compile(r"^(?:open|go\s+to|visit)\s+(?P<name>.+)$", re.I)
+# Words that point at something on screen, name a browser, or need a reader.
+_NOT_A_QUERY = re.compile(
+    r"\b(?:it|this|that|these|those|them|here|there|same|above|below|safari|chrome|firefox|edge|brave|browser|tab|tabs|"
+    r"window|page|results?|cheapest\s+one|first\s+one)\b",
+    re.I,
+)
+
+
+def _step_link(step: str, web: bool) -> str | None:
+    """The address one step opens, or None. web: the steps before it already
+    went to the browser, so a plain "search for X" means the web."""
+    from urllib.parse import quote_plus
+
+    if any(q in step for q in "\"'“”‘’«»"):
+        return None
+    if link := search_link(step):
+        return None if _NOT_A_QUERY.search(step) else link
+    if web and (m := _WEB_SEARCH.match(step)):
+        q = m["q"].strip()
+        if not q or len(q) > 200 or not q.isprintable() or _NOT_A_QUERY.search(q) or _SECOND_STEP.search(q):
+            return None
+        return _SEARCH_URLS["google"] + quote_plus(q)
+    if m := _VISIT.match(step):
+        name = m["name"].strip()
+        link = _SITES.get(name.lower()) or (None if " " in name else instant_link(name))
+        return link if link and link.startswith("https://") and link_error(link) is None else None
+    return None
+
+
+def link_steps(text: str) -> tuple[Intent, str, str] | None:
+    """(intent, the part it covers, the rest) when `text` starts with steps
+    that only open web pages. The rest is "" when that is all of it. None
+    when the first step is anything else, or it is one plain step that
+    `match` already knows."""
+    if not isinstance(text, str) or len(text) > 600 or "\n" in text.strip():
+        return None
+    request = _POLITE.sub("", text.strip()).rstrip(" .!")
+    if "?" in request or _LOOSE_THEN.search(request):
+        return None
+    links: list[str] = []
+    end, start, web, tabs = 0, 0, False, 0
+    breaks = [(m.start(), m.end()) for m in _STEP_BREAK.finditer(request)] + [(len(request), len(request))]
+    for stop, following in breaks:
+        step = _drop_filler(re.sub(r"^please\s+", "", request[start:stop].strip(), flags=re.I))
+        start = following
+        if _TAB_ONLY.match(step):
+            web, tabs = True, tabs + 1
+            if stop == len(request):
+                break  # it ends with an empty tab: the planner's
+            continue
+        inner = _TAB_SUFFIX.sub("", _TAB_PREFIX.sub("", step))
+        tabs += inner != step
+        link = _step_link(inner, web or inner != step)
+        if link is None or len(links) == MAX_LINK_STEPS:
+            break
+        links.append(link)
+        web, end = True, stop
+    if not links or (len(links) == 1 and not tabs and end == len(request)):
+        return None
+    rest = _STEP_BREAK.sub("", request[end:], count=1).strip() if end < len(request) else ""
+    return Intent("links", links=tuple(links)), request[:end].strip(), rest
+
+
 def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | None = None) -> list[str]:
     """Command lines for `intent` on a frame of `width` x `height` pixels.
 
@@ -728,6 +883,8 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         if intent.count == 2:
             return [f"double {x} {y}"]
         return [f"click {x} {y}" + (" right" if intent.button == "right" else "")]
+    if k == "links":
+        return [line for link in intent.links for line in plan(Intent("open", text=link), width, height)]
     raise InstantError(f"unknown instant command {k!r}")
 
 

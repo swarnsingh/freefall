@@ -12,8 +12,11 @@ public enum AppNotes {
         public var app: String?
         public var apps: [String: [String]]
         public var enabled: Bool
+        /// The standing instructions for every task; nil or "": none.
+        public var instructions: String?
 
-        public init(ok: Bool, error: String?, app: String?, apps: [String: [String]], enabled: Bool) {
+        public init(ok: Bool, error: String?, app: String?, apps: [String: [String]], enabled: Bool, instructions: String? = nil) {
+            self.instructions = instructions
             self.ok = ok
             self.error = error
             self.app = app
@@ -41,6 +44,13 @@ public enum AppNotes {
     // still read as the app or the note, never as an option.
     public static func addArguments(app: String, note: String) -> [String] { module + ["add", "--", app, note] }
     public static func removeArguments(app: String) -> [String] { module + ["remove", "--", app] }
+    public static func instructionsArguments(_ text: String) -> [String] { module + ["instructions", "--", text] }
+
+    public static let maxInstructions = 1000
+    /// Counted as the brain counts: line breaks and runs of spaces are one space.
+    public static func instructionsLength(_ text: String) -> Int {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ").unicodeScalars.count
+    }
 
     /// The apps Settings offers: the names of the running apps exactly as
     /// macOS reports them, which is also the name the client reports as the

@@ -126,6 +126,26 @@ public enum InputReadiness {
         problems(p, for: input, controlName: controlName).first
     }
 
+    /// A typed question the brain can answer in words with no picture of the
+    /// screen ("What is the capital of Japan?", "Can you hear me?"). Anything
+    /// that asks for something to be done ("Can you close this tab?") is not:
+    /// it stays blocked until the permissions are on.
+    public static func isPlainQuestion(_ text: String) -> Bool {
+        var words = text.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'" || $0 == "\u{2019}") }.map(String.init)
+        while let w = words.first, ["hey", "hi", "hello", "ok", "okay", "so", "and", "please", "freefall"].contains(w) {
+            words.removeFirst()
+        }
+        guard let first = words.first else { return false }
+        if first == "tell" { return words.dropFirst().first == "me" }
+        if ["can", "could", "will", "would"].contains(first), words.dropFirst().first == "you" {
+            let verb = words.dropFirst(2).first { $0 != "please" && $0 != "even" && $0 != "also" }
+            return ["answer", "explain", "hear", "respond", "see", "tell"].contains(verb ?? "")
+        }
+        return ["what", "what's", "what\u{2019}s", "who", "who's", "who\u{2019}s", "whom", "whose", "when", "where", "why",
+                "which", "how", "is", "are", "am", "was", "were", "do", "does", "did", "can", "could", "will", "would",
+                "should", "has", "have", "explain"].contains(first)
+    }
+
     // MARK: - Status file for `freefall-client doctor`
 
     /// What the app found, written to Application Support so `freefall-client doctor`

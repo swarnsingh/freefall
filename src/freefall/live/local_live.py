@@ -87,6 +87,38 @@ def _norm(t: str) -> str:
     return " ".join(re.findall(r"[\w']+", t))
 
 
+_ORDINALS = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "fourth": 3, "4th": 3, "last": -1}
+_ORDINAL_FILLER = {"the", "one", "button", "option", "choice", "please", "a", "number", "item"}
+
+
+def pick_ordinal(text: str, names: list[str]) -> str | None:
+    """The button said by its place ("the first one", "second", "last"), only
+    when the whole reply is that and the place exists. Anything else, such as
+    "the first one but not now", is not an answer."""
+    words = _norm(text).split()
+    places = [w for w in words if w in _ORDINALS]
+    if len(places) != 1 or any(w not in _ORDINALS and w not in _ORDINAL_FILLER for w in words):
+        return None
+    try:
+        return names[_ORDINALS[places[0]]]
+    except IndexError:
+        return None
+
+
+_CHOICE_STOP = {"the", "button", "one", "please", "a", "an", "i", "choose", "pick", "press", "click", "select"}
+
+
+def ambiguous_choice(text: str, names: list[str]) -> list[str]:
+    """Two or more buttons the reply fits equally ("save" with "Save to iCloud"
+    and "Save to Mac"): the names to ask about, else []. A reply that is only a
+    negation or no word of any button is not ambiguous, just not an answer."""
+    words = [w for w in _norm(text).split() if w not in _CHOICE_STOP]
+    if not words or "don't" in words:
+        return []
+    fits = [n for n in names if set(words) <= set(_norm(n).split())]
+    return fits if len(fits) >= 2 else []
+
+
 def pick_choice(text: str, names: list[str]) -> str | None:
     """The button among `names` the user named ("don't save", "cancel"),
     or None. The longest name said wins, so "don't save" is not "save"."""
@@ -391,6 +423,8 @@ class LocalLiveAgent:
                 return
             await s.emit("live.transcript", role="user", text=request)
             s.request_pointer = sentence.pointer
+            if hasattr(s, "mark_spoken"):
+                s.mark_spoken()
             await s.start(request, user=True)
             self.requests.append(request)
             del self.requests[:-20]
@@ -423,6 +457,8 @@ class LocalLiveAgent:
             ):
                 # "keep the chart, but move the legend right": an update to
                 # the running task, planned with what already ran.
+                if hasattr(s, "mark_spoken"):
+                    s.mark_spoken()
                 if await steer(request):
                     self._committed = None
                     self._last_request_t = time.monotonic()
@@ -442,6 +478,8 @@ class LocalLiveAgent:
         if self._closed or generation != self._generation or s.guard_tripped():
             return
         s.request_pointer = sentence.pointer
+        if hasattr(s, "mark_spoken"):
+            s.mark_spoken()
         await s.start(request, user=True)
         self._last_request_t = time.monotonic()
         if sentence.early_commit:

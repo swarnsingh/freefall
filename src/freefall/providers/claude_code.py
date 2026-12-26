@@ -29,6 +29,7 @@ import tempfile
 from pathlib import Path
 from typing import AsyncIterator, Sequence
 
+from . import plan_usage
 from .base import ClaudePlanLimit, Frame, Message, ProviderError, StreamTiming, ToolSpec
 
 MODELS = ("haiku", "sonnet", "opus")
@@ -39,7 +40,7 @@ CLI_SYSTEM = (
     "You are the planner inside Freefall, a desktop agent. The user message starts with your full "
     "instructions between <instructions> tags: follow them exactly. Reply with plain text only."
 )
-SIGN_IN_HINT = "Open Terminal, run `claude`, and sign in with your Claude plan."
+SIGN_IN_HINT = "Open Terminal, run `claude auth login`, and sign in with your Claude plan."
 INSTALL_HINT = "Install Claude Code (https://claude.com/claude-code), then run `claude` once and sign in."
 # Never let these reach the CLI: with them it would bill an API account
 # instead of using the plan.
@@ -67,6 +68,12 @@ def cli_env() -> dict[str, str]:
     env.setdefault("PATH", "/usr/bin:/bin")
     if "/opt/homebrew/bin" not in env["PATH"]:
         env["PATH"] += ":/opt/homebrew/bin:/usr/local/bin"  # node, for an npm-installed CLI
+    # One step at a time, with a new screenshot each. At the usual level Sonnet
+    # thought 20-40 s about a full table and then only scrolled; without
+    # thinking it wrote the same comparison down, right, in under 8 s.
+    # Variables, since an older CLI ignores the ones it does not know.
+    env["CLAUDE_CODE_EFFORT_LEVEL"] = "low"
+    env["MAX_THINKING_TOKENS"] = "0"
     return env
 
 
@@ -225,6 +232,9 @@ class ClaudeCodeProvider:
         # No command by then: the planner drops this reply and plans the turn
         # once more (brain/loop.py PlannerStalled) instead of sitting there.
         self.first_command_timeout_s = 25.0
+        # Called when the model shows that it is at work (thinking) before its
+        # first word; the loop then waits on, up to its own hard limit.
+        self.on_working = None
         self._binary: str | None = None
 
     def _bin(self) -> str:
@@ -288,6 +298,8 @@ class ClaudeCodeProvider:
                 if kind == "stream_event":
                     event = ev.get("event") or {}
                     delta = event.get("delta") or {}
+                    if not got_text and self.on_working is not None:
+                        self.on_working()
                     if event.get("type") == "content_block_delta" and delta.get("type") == "text_delta":
                         text = delta.get("text")
                         if isinstance(text, str) and text:
@@ -298,6 +310,8 @@ class ClaudeCodeProvider:
                         "stop_reason"
                     ) == "max_tokens":
                         self.timing.truncated = True
+                elif kind == "rate_limit_event":
+                    plan_usage.note_claude(ev)
                 elif kind == "result":
                     usage = ev.get("usage") or {}
                     self.timing.input_tokens = sum(

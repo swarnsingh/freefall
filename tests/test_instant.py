@@ -16,9 +16,15 @@ from PIL import Image
 from freefall import instant
 from freefall.commands import Command, Rejected, parse_line
 from freefall.config import Config
+from freefall.elements import ElementTable
 from freefall.safety.gate import SafetyGate
 from freefall.server import Hub
 from freefall.server.session import HEADER
+
+
+def test_screen_references_are_not_treated_as_app_names():
+    assert instant.match("Open the travel result") is None
+    assert instant.match("open the first search result") is None
 from brain_host import as_brain_host
 from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connection
 
@@ -323,6 +329,7 @@ async def client(mode="dry-run", **cfg):
                 mode=mode,
                 modes=["dry-run", "background", "drive"],
                 drive_consent=True,
+                capabilities=["confirm.bind"],
                 **owner_fields(),
                 displays=[dict(id=7, width_pt=64, height_pt=48, scale=2, origin=[100, 50])],
             )
@@ -415,6 +422,7 @@ def test_instant_runs_through_gate_and_mode(monkeypatch):
             c = (await until(ws, "computer.commands"))["cmds"][0]
             assert c["line"] == "press control+tab" and c["mode"] == "background"
             await ack(ws, c)
+            await page_moved(ws, s, "gray")  # a key is done only when the screen changed
             done = await until(ws, "task.updated", state="done")
             assert done["title"] == "next tab"
             await asyncio.wait_for(s.job, 1)
@@ -510,6 +518,9 @@ def test_again_repeats_the_last_scroll_and_click_uses_the_pointer(monkeypatch):
             c = (await until(ws, "computer.commands"))["cmds"][0]
             assert c["line"] == "click 20 20" and c["target"] == dict(x=20, y=20, display=7)
             await ack(ws, c)
+            await page_moved(ws, s, "white")
+            # Not s.stopped: that still names the click without a pointer above.
+            await until(ws, "task.updated", title="click", state="done")
             await asyncio.wait_for(s.job, 1)
             # Outside the frame: no click, a plain-words error.
             await send(ws, "input.text.append", text="click", pointer=dict(x=10, y=10))
@@ -606,6 +617,51 @@ def test_open_refusals_stay_instant_and_never_call_planner(
             await until(ws, "computer.label.updated", label="Listening")
             await asyncio.wait_for(s.job, 3)
             assert s.stopped
+
+    asyncio.run(run())
+    assert net.calls == []
+
+
+@pytest.mark.parametrize("changed,address,success", [
+    (False, "example.com", False),
+    (True, "example.com", True),
+    (True, "other.example", False),  # wrong active tab after a visible change
+    (True, None, False),  # stale page text is not address evidence
+])
+def test_open_url_requires_visible_change_before_instant_completion(monkeypatch, changed, address, success):
+    """A command acknowledgement alone cannot verify a new browser page."""
+    as_brain_host(monkeypatch, "macos")
+    net = NoNetwork(monkeypatch)
+
+    async def run():
+        async with client("background", decider="fake", app_response_timeout_s=0.15) as (ws, s):
+            # An address field alone proves an open only when the browser was
+            # read before the request, at another address.
+            latest = s.ring.newest()
+            s.elements.put(ElementTable("earlier", latest.seq, latest.width, latest.height, {
+                1: {"role": "AXTextField", "label": "Address and search bar", "value": "start.example"}
+            }))
+            await send(ws, "input.text.append", text="open example.com")
+            c = (await until(ws, "computer.commands"))["cmds"][0]
+            assert c["line"] == 'open "https://example.com"'
+            await ack(ws, c)
+            if address:
+                latest = s.ring.newest()
+                s.elements.put(ElementTable("browser", latest.seq + 1, latest.width, latest.height, {
+                    1: {"role": "AXTextField", "label": "Address and search bar", "value": address}
+                }))
+            await page_moved(ws, s, "black" if changed else "white")
+            if changed:
+                for _ in range(50):
+                    if s.ring.seq > 17:
+                        break
+                    await asyncio.sleep(0.01)
+                assert s.ring.seq > 17
+            if not success:
+                error = await until(ws, "error", code="instant")
+                assert "cannot confirm" in error["message"]
+            await asyncio.wait_for(s.job, 3)
+            assert bool(s.stopped) is not success, s.tasks.notes(limit=5)
 
     asyncio.run(run())
     assert net.calls == []

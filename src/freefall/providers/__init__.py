@@ -57,14 +57,18 @@ def instantiate(module: Any, suffix: str, rest: str, config: Config, **extra: An
     raise ValueError(f"{module.__name__} has no create() or *{suffix} class")
 
 
+# Where a task may go when a plan runs out. Only after the user says yes to
+# that destination (Brain.ask_provider), and nothing is sent there before.
+TERRA_FALLBACK = "chatgpt:gpt-6.1-terra"
 LOCAL_FALLBACK = "ollama:qwen3-vl:4b-instruct"  # free, on this Mac: the last step
 
 
 def _terra_then_local(config: Config | None) -> Provider:
     """The Terra fallback (Codex), which falls back to local Ollama when its
     own allowance is used up. No API key or paid model is used."""
-    terra = get_provider("chatgpt:gpt-6.1-terra", config)
+    terra = get_provider(TERRA_FALLBACK, config)
     terra.plan_limit_fallback = lambda: get_provider(LOCAL_FALLBACK, config)
+    terra.plan_limit_next = LOCAL_FALLBACK
     return terra
 
 
@@ -76,6 +80,7 @@ def get_provider(spec: str, config: Config | None = None) -> Provider:
 
         primary = ClaudeCodeProvider(model or "sonnet")
         primary.plan_limit_fallback = lambda: _terra_then_local(config)
+        primary.plan_limit_next = TERRA_FALLBACK
         return primary
     mod_name = VENDORS.get(vendor)
     if mod_name is None:

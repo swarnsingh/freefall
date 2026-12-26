@@ -61,4 +61,11 @@ import Testing
         #expect(AppNotes.parse(Data("Traceback (most recent call last):\n".utf8)) == nil)
         #expect(AppNotes.parse(Data()) == nil)
     }
+
+    @Test func standingInstructionsTravelWithTheNotes() {
+        #expect(AppNotes.instructionsArguments("-x").suffix(3) == ["instructions", "--", "-x"])
+        #expect(AppNotes.instructionsLength(" metric \n\n units ") == 12)
+        let out = Data(#"{"ok":true,"error":null,"app":null,"apps":{},"enabled":true,"instructions":"Use metric"}"#.utf8)
+        #expect(AppNotes.parse(out)?.instructions == "Use metric")
+    }
 }

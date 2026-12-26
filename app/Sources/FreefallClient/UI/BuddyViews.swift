@@ -28,18 +28,18 @@ struct BuddyGlyph: View {
             switch state {
             case .paused, .waiting:
                 HStack(spacing: 2.2) {
-                    RoundedRectangle(cornerRadius: 0.8).frame(width: 2.2, height: 7)
-                    RoundedRectangle(cornerRadius: 0.8).frame(width: 2.2, height: 7)
+                    RoundedRectangle(cornerRadius: Theme.Radius.bar).frame(width: 2.2, height: 7)
+                    RoundedRectangle(cornerRadius: Theme.Radius.bar).frame(width: 2.2, height: 7)
                 }
             case .error:
-                Text("!").font(.system(size: 10, weight: .heavy))
+                Text("!").font(Theme.Typography.mark(10))
             case .done:
-                Image(systemName: "checkmark").font(.system(size: 7.5, weight: .heavy))
+                Image(systemName: "checkmark").font(Theme.Typography.icon(7.5, .heavy))
             default:
                 EmptyView()
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.Palette.onMark)
         .position(x: 16, y: 16)
         .transition(.scale.combined(with: .opacity))
     }
@@ -63,7 +63,7 @@ public struct BuddyView: View {
 
     var glow: (Color, CGFloat, CGFloat) {
         switch state {
-        case .waiting, .paused: return (Theme.Palette.hold.opacity(0.45), 7, 4)
+        case .waiting, .paused: return (Theme.Palette.holdBright.opacity(0.45), 7, 4)
         case .error: return (Theme.Palette.cutaway.opacity(0.4), 6, 4)
         case .working: return (Theme.Palette.canopy.opacity(0.55), 10, 6)
         default: return (Theme.Palette.canopy.opacity(0.40), 6, 4)
@@ -101,12 +101,12 @@ public struct BuddyView: View {
             if state == .thinking {
                 ShimmerBand(time: time).frame(width: 28, height: 28).clipped().mask(DropShape())
             }
-            Ellipse().fill(.white.opacity(0.35)).frame(width: 9, height: 6)
+            Ellipse().fill(Theme.Palette.onMark.opacity(0.35)).frame(width: 9, height: 6)
                 .rotationEffect(.degrees(-45)).position(x: 12.5, y: 12.5)
             if Theme.Accessibility.increaseContrast {
                 DropShape().stroke(Theme.Palette.ink.opacity(0.6), lineWidth: 2.6)
             }
-            DropShape().stroke(.white.opacity(0.95), lineWidth: 1.6)
+            DropShape().stroke(Theme.Palette.onMark.opacity(0.95), lineWidth: 1.6)
             BuddyGlyph(state: state)
         }
         .frame(width: 28, height: 28)
@@ -114,7 +114,7 @@ public struct BuddyView: View {
         .shadow(color: glow.0, radius: glow.1, y: glow.2)
         .scaleEffect(1 + 0.035 * breath, anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
         .offset(y: -1.5 * breath)
-        .animation(.easeInOut(duration: Theme.Duration.fast), value: state)
+        .animation(Theme.Motion.reduce ? nil : .easeInOut(duration: Theme.Duration.fast), value: state)
         .accessibilityHidden(true)
     }
 }
@@ -128,7 +128,7 @@ struct ShimmerBand: View {
     let time: Double
     var body: some View {
         let phase: Double = time.truncatingRemainder(dividingBy: 1.1) / 1.1
-        let colors: [Color] = [Color.clear, Color.white.opacity(0.8), Theme.Palette.sky.opacity(0.5), Color.clear]
+        let colors: [Color] = [Color.clear, Theme.Palette.onMark.opacity(0.8), Theme.Palette.sky.opacity(0.5), Color.clear]
         let x: CGFloat = -24 + 48 * CGFloat(phase)
         return LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
             .frame(width: 14, height: 48)
@@ -160,7 +160,7 @@ public struct LabelPill: View {
             Button(action: onStop) {
                 ZStack {
                     Circle().fill(Theme.Palette.ink.opacity(0.10))
-                    RoundedRectangle(cornerRadius: 1.5).fill(Theme.Palette.ink).frame(width: 7, height: 7)
+                    RoundedRectangle(cornerRadius: Theme.Radius.bar).fill(Theme.Palette.ink).frame(width: 7, height: 7)
                 }
                 .frame(width: 18, height: 18)
             }
@@ -217,9 +217,9 @@ public struct ConfirmPill: View {
         let secs = Int(remaining.rounded(.up))
         HStack(spacing: 8) {
             ZStack {
-                Circle().stroke(hovering ? Theme.Palette.hold.opacity(0.2) : Theme.Palette.ink.opacity(0.12), lineWidth: 2.2)
+                Circle().stroke(hovering ? Theme.Palette.holdBright.opacity(0.2) : Theme.Palette.ink.opacity(0.12), lineWidth: 2.2)
                 Circle().trim(from: 0, to: total > 0 ? remaining / total : 0)
-                    .stroke(Theme.Palette.hold, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                    .stroke(Theme.Palette.holdBright, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text("\(secs)").font(Theme.Typography.monoStrong).foregroundStyle(Theme.Palette.ink)
             }
@@ -306,7 +306,7 @@ public struct SpeechBubble: View {
                     .opacity(time.truncatingRemainder(dividingBy: 1) < 0.5 ? 1 : 0)
             }
         }
-        .lineLimit(4)
+        .lineLimit(12)
         .frame(maxWidth: 240 - 24, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 9)

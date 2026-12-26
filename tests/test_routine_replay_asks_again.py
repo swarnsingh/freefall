@@ -13,7 +13,7 @@ import pytest
 
 from freefall.providers.fake import FakeProvider
 from freefall.tasks.routines import Routine
-from test_routine_steps import BUTTON, FIELD
+from test_routine_steps import BUTTON, FIELD, table
 from test_routines import app
 
 RISKY_BUTTONS = ["Send", "Delete", "Buy now", "Purchase", "Pay", "Place order", "Sign in", "Log in"]
@@ -50,6 +50,12 @@ def test_a_yes_given_while_recording_is_not_saved_and_replay_asks_again(tmp_path
             planner = FakeProvider(script=['press #3\ndone "sent"\n'])
             monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
             first.approve = True
+
+            def leaves(a):  # the message leaves: the picture and the app's controls change
+                a.moved()
+                a.session.elements.put(table(seq=a.session.ring.seq))
+
+            first.after = leaves
             done = await first.ask("Send the weekly report")
             assert len(first.data("confirm.request")) == 1
             saved = done["routine"]
@@ -138,5 +144,21 @@ def test_a_step_stopped_before_it_was_sent_ends_the_replay(tmp_path, monkeypatch
             assert [e["code"] for e in client.data("error")] == ["stopped"]
             assert [c.raw for c in stopped] == ['type #1 "Jev"']
             assert client.lines == []  # the press never ran after the unsent type
+
+    asyncio.run(run())
+
+
+def test_an_approved_send_that_shows_nothing_is_never_tried_again(tmp_path, monkeypatch):
+    """It may have gone out. Asking again would invite a second yes, and a
+    second message."""
+    async def run():
+        async with app(tmp_path, monkeypatch, mode="background") as client:
+            planner = FakeProvider(script=['press #3\ndone "sent"\n'])
+            monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+            client.session.cfg.app_response_timeout_s = 0.05
+            client.approve = True
+            assert (await client.ask("Send the weekly report"))["state"] == "stopped"
+            assert len(client.data("confirm.request")) == 1
+            assert client.lines.count("press #3") == 1 and len(planner.calls) == 1
 
     asyncio.run(run())

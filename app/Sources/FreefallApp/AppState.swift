@@ -154,8 +154,17 @@ final class AppState: ObservableObject {
     /// `init(store:)` instead: tests run in parallel, and one that swapped this
     /// global changed the settings another test's AppState read.
     static var store = UserDefaults.standard
-    /// Where task memory lives; `--self-test` points it at its own folder.
-    static var memoryDirectory = MemoryStore.defaultDirectory
+    /// Where task memory lives. Only the running app points it at the user's
+    /// own folder (`useRealHistoryAndMemory`): tests and pictures never touch it.
+    static var memoryDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("freefall-memory-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+
+    /// Called once, by the app itself, before it reads anything.
+    static func useRealHistoryAndMemory() {
+        memoryDirectory = MemoryStore.defaultDirectory
+        HistoryStore.enabled = true
+    }
+
     static let shared = AppState(memory: MemoryStore(directory: memoryDirectory))
 
     @Published var mode: InputMode {
@@ -197,24 +206,29 @@ final class AppState: ObservableObject {
     }
     var pickingFirstModel = false
     @Published var driveConsent: Bool { didSet { defaults.set(driveConsent, forKey: "driveConsent"); if !driveConsent && mode == .drive { mode = .background } } }
-    /// Ask before sending, deleting, paying or entering credentials (default
-    /// on). Off: Freefall asks only before quitting an app or closing a window
-    /// or tab. Sent to the brain in session.create.
     @Published var actionSpeed: ActionSpeed { didSet { defaults.set(actionSpeed.rawValue, forKey: "actionSpeed"); captureChanged(oldValue != actionSpeed) } }
-    @Published var confirmRisky: Bool { didSet { defaults.set(confirmRisky, forKey: "confirmRisky"); captureChanged(oldValue != confirmRisky) } }
     @Published var countdown: Int {
         didSet {
-            let clamped = min(10, max(1, countdown))
+            let clamped = min(50, max(10, countdown))
             if clamped != countdown {
                 countdown = clamped
                 return
             }
-            defaults.set(countdown, forKey: "countdown")
+            defaults.set(countdown, forKey: "reviewSeconds")
             session?.confirmCountdown = Double(countdown)
         }
     }
+    /// The new bar (docs/mockups/new-bar.html) instead of the popover's main view. Off until chosen.
+    /// The command box's width, as the user last stretched it.
+    @Published var boxWidth: CGFloat = CommandBox.defaultWidth { didSet { defaults.set(Double(boxWidth), forKey: "boxWidth") } }
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
-    @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
+    @Published var orbPlace: OrbPlace { didSet { defaults.set(orbPlace.rawValue, forKey: "orbPlace") } }
+    /// A Dock icon as well as the menu-bar one. Off unless turned on.
+    @Published var showInDock: Bool {
+        didSet { defaults.set(showInDock, forKey: "showInDock"); if showInDock != oldValue { dockChanged() } }
+    }
+    /// Set by the app delegate, which owns the activation policy.
+    var dockChanged: () -> Void = {}
     @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
     @Published var letModelSeeFreefall: Bool { didSet { defaults.set(letModelSeeFreefall, forKey: "seeFreefall") } }
     /// Drawings (Settings > General): the model may draw on screen, sees its
@@ -320,6 +334,9 @@ final class AppState: ObservableObject {
 
     /// Opens onboarding again (Settings > General). Set by the app delegate.
     var runOnboarding: () -> Void = {}
+    /// Puts words in the bar under the orb; the user sends them.
+    var putInBar: (String) -> Void = { _ in }
+    var checkForUpdates: () -> Void = {}
 
     /// Shortcuts, microphone and memory (one JSON value in UserDefaults).
     @Published var companion: CompanionSettings {
@@ -486,7 +503,7 @@ final class AppState: ObservableObject {
     var brainSession: String?
 
     /// `store`: where settings persist (default: `AppState.store`, read once here).
-    init(store: UserDefaults = AppState.store, memory: MemoryStore = MemoryStore(),
+    init(store: UserDefaults = AppState.store, memory: MemoryStore = MemoryStore(directory: AppState.memoryDirectory),
          loginItem: LaunchAtLogin = LaunchAtLogin(), microphones: AudioInputListing = CoreAudioInputs(),
          mic: any MicrophoneStreaming = MicStreamer()) {
         self.defaults = store
@@ -544,12 +561,13 @@ final class AppState: ObservableObject {
             d.set(true, forKey: "providerPickedForMe")
         }
         driveConsent = d.bool(forKey: "driveConsent")
-        confirmRisky = d.object(forKey: "confirmRisky") as? Bool ?? true
         actionSpeed = (d.string(forKey: "actionSpeed")).flatMap(ActionSpeed.init(rawValue:)) ?? .balanced
-        let storedCountdown = d.object(forKey: "countdown") as? Int ?? 3
-        countdown = min(10, max(1, storedCountdown))
+        let storedCountdown = d.object(forKey: "reviewSeconds") as? Int ?? 40
+        countdown = min(50, max(10, storedCountdown))
+        boxWidth = CommandBox.width(d.object(forKey: "boxWidth") as? Double)
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
-        followCursor = d.object(forKey: "followCursor") as? Bool ?? true
+        orbPlace = OrbPlace(rawValue: d.string(forKey: "orbPlace") ?? "") ?? .center
+        showInDock = d.bool(forKey: "showInDock")
         speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeFreefall = d.bool(forKey: "seeFreefall")
         drawingOn = d.object(forKey: "drawingOn") as? Bool ?? true
@@ -982,7 +1000,7 @@ final class AppState: ObservableObject {
         cfg.driveConsent = driveConsent
         cfg.captureMode = captureMode
         cfg.targetApp = captureMode == .app ? sharedApp : nil  // Private mode: input and capture stay in that app
-        cfg.confirmations = confirmRisky
+        cfg.confirmations = true  // risky steps always ask; there is no switch
         cfg.actionSpeed = actionSpeed
         cfg.confirmCountdown = Double(countdown)
         cfg.captureEnabled = disclosureAccepted
@@ -1083,6 +1101,19 @@ final class AppState: ObservableObject {
             self.liveDetail = l.error ?? l.provider.map { "\($0.split(separator: ":").last ?? "") · \(Int((l.fps ?? 1).rounded())) fps" }
             if !l.on && self.live { self.endLive(notify: false) }
         }
+        s.events.stopped = { [weak self] in
+            self?.retireAnswer()
+            self?.abortListening()
+            self?.end(.stopped)
+        }
+        s.events.guide = { [weak self] mark in
+            // The new answer is a card on the screen: the bar must not keep
+            // showing the one before it.
+            guard let self, mark.kind == DrawShape.answer.rawValue else { return }
+            self.answer = nil
+            self.answerNote = nil
+            self.answerIsProblem = false
+        }
         s.events.say = { [weak self] text in
             self?.demoSaid = text
             self?.showAnswer(text)
@@ -1097,11 +1128,15 @@ final class AppState: ObservableObject {
             self?.commandDone(c, out)
         }
         s.events.error = { [weak self] e in
-            if e.code == "insert" || e.code == "bad_event" { self?.insertFinished(ok: false, dryRun: false) }
+            if e.code == "insert" || e.code == "bad_event" { self?.insertFinished(ok: false, dryRun: false) } else if e.code != "accessibility" { self?.jobProblem = e.code }
             // The overlay shows the short line (ClientSession); when that
             // line could not say it all, the card has the whole reason.
             let n = CompanionNotice.error(code: e.code, message: e.message)
             if n.full != n.short { self?.showProblem(n.full) }
+        }
+        s.events.reviewRefused = { [weak self] why, _ in
+            self?.changedReview = why
+            Announcer.shared.announce("Freefall: \(why)", high: true)
         }
         s.events.clock = { [weak self] c in self?.clock(c) }
         s.events.log = { NSLog("Freefall: %@", $0) }
@@ -1110,19 +1145,21 @@ final class AppState: ObservableObject {
     /// `replay`: History's "Replay in Dry-run". The title may have been written
     /// by the model or the Live model, so the brain starts it as a model task
     /// (origin "model") and it never becomes a remembered task or preference.
-    func ask(_ text: String, replay: Bool = false) {
+    /// Returns whether the request was taken (sent, or waiting for the brain).
+    @discardableResult
+    func ask(_ text: String, replay: Bool = false) -> Bool {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
+        guard !t.isEmpty else { return false }
         // Name a missing permission now, instead of sending a request no frame can follow.
-        if let problem = checkReadiness(for: .typed) {
+        // A plain question still goes: the brain answers it in words, without the screen.
+        if let problem = checkReadiness(for: .typed), replay || !InputReadiness.isPlainQuestion(t) {
             notify(CompanionNotice(short: problem.short, full: problem.full), state: .error)
-            return  // the draft stays, so the request can be sent again once it is fixed
+            return false  // the draft stays, so the request can be sent again once it is fixed
         }
         // A completed answer belongs to the previous request. Remove it only
         // after this request passes readiness and is actually accepted.
-        answer = nil
-        answerNote = nil
-        answerIsProblem = false
+        retireAnswer()
+        lastRequest = replay ? nil : t
         // Opening the command box activates Freefall; yield focus back before
         // Drive-mode HID input runs (the transient popover closes and the
         // floating panel stays visible with `hidesOnDeactivate = false`).
@@ -1138,6 +1175,7 @@ final class AppState: ObservableObject {
             if status != .connecting { connect() }
             if shouldYield, status == .connecting || status == .connected { deactivateApp() }
         }
+        return true
     }
 
     // MARK: - First-run dry run
@@ -1266,7 +1304,18 @@ final class AppState: ObservableObject {
         connect()
     }
 
+    /// The Stop beside the orb, always there while anything runs. It ends the
+    /// job; with Live on and no job, it ends Live.
+    func stopFromOrb() {
+        let onlyLive = live && current == nil && overlay.model.confirm == nil && pendingText.isEmpty
+        stop()
+        if onlyLive { setLive(false) }
+    }
+
     func stop() {
+        abortListening()  // words still being said are not sent
+        overlay.model.answerConfirm(false)  // a question still open is a no, also without a session
+        end(.stopped)
         pendingText.removeAll()  // a request still waiting for the brain is dropped too
         session?.userStop()
         // A record of a session userStop cannot reach is stopped here too,
@@ -1472,6 +1521,8 @@ final class AppState: ObservableObject {
         endAudioCapture()
         listening = false
         session?.endAudio()
+        retireAnswer()  // a spoken request is a new one too
+        lastRequest = nil
         overlay.model.set(state: .thinking)
     }
 
@@ -1493,6 +1544,18 @@ final class AppState: ObservableObject {
     var chosenMicrophone: UInt32? {
         guard companion.microphoneUID != nil else { return nil }
         return MicrophoneChoice.resolve(uid: companion.microphoneUID, in: microphones.inputDevices())?.id
+    }
+
+    /// The answer on screen belongs to an earlier request: take it away
+    /// everywhere (the card in the bar, the bubble, the cards drawn on screen).
+    func retireAnswer() {
+        changedReview = nil
+        failure = nil
+        answer = nil
+        answerNote = nil
+        answerIsProblem = false
+        overlay.drawing.store.removeAnswers()
+        overlay.model.bubble = nil
     }
 
     func showAnswer(_ text: String) {
@@ -1604,7 +1667,65 @@ final class AppState: ObservableObject {
 
     // MARK: - Task bookkeeping
 
+    /// How the last job ended, under the orb for a few seconds.
+    @Published var ending: OrbLabel.Ending?
+    private var stoppedByUser = false
+    /// The error code the brain sent for the job that is running.
+    private var jobProblem: String?
+    private var endingTimer: DispatchWorkItem?
+
+    /// What was different after a yes, so the yes was not used.
+    @Published var changedReview: String?
+    /// The last job did not work out; the card offers what to do next.
+    @Published var failure: OrbLabel.Ending?
+    /// The user's own words for the last job; nil when it was spoken or made
+    /// by the model, so nothing else is ever sent again in the user's name.
+    private(set) var lastRequest: String?
+    var canRetry: Bool { lastRequest != nil }
+
+    func tryAgain() {
+        guard let r = lastRequest else { return }
+        ask(r + Self.carryOn)
+        lastRequest = r
+    }
+
+    /// The step the changed window stopped, from the window as it is now. The
+    /// question before it is asked anew.
+    func reviewAgain() {
+        let r = lastRequest
+        ask((r ?? "Finish the last step in the window in front.") + Self.carryOn)
+        lastRequest = r
+    }
+
+    static let carryOn = "\n\nPart of this may already be done. Look at the screen first, and do only what is still missing."
+
+    private func end(_ e: OrbLabel.Ending) {
+        failure = e == .failed || e == .unconfirmed ? e : nil
+        if e == .stopped { stoppedByUser = true }
+        ending = e
+        endingTimer?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.ending = nil }
+        endingTimer = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + OrbLabel.endingSeconds, execute: w)
+    }
+
+    private func newJob() {
+        overlay.model.saidNo = false
+        stoppedByUser = false
+        jobProblem = nil
+        ending = nil
+        failure = nil
+        changedReview = nil
+        endingTimer?.cancel()
+    }
+
     func taskUpdated(_ t: TaskUpdated) {
+        let before = tasks.first { $0.run == TaskBook.run(session: brainSession, task: t.task_id) }?.state
+        if t.state == "active", before != "active" { newJob() }
+        if before == "active" || before == nil || before == "queued",
+           let e = OrbLabel.Ending.of(state: t.state, stoppedByUser: stoppedByUser || overlay.model.saidNo, problem: jobProblem) {
+            if !(e == .stopped && ending == .stopped) { end(e) }
+        }
         TaskBook.update(t, session: brainSession, mode: effectiveMode.rawValue, in: &tasks)
         // Task ids restart with each brain session; this set is cleared on connect.
         if MemoryPolicy.remembers(t, memoryOn: companion.memoryEnabled, firstRun: forcedMode != nil),
@@ -1662,8 +1783,9 @@ extension Step {
 }
 
 enum HistoryStore {
-    /// Off for `--self-test`: its dry run never reads or joins the user's history.
-    static var enabled = true
+    /// Off until the running app turns it on: a test once wrote its made-up
+    /// jobs into the user's own history.
+    static var enabled = false
     static var url: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Freefall")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

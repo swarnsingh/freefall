@@ -82,12 +82,12 @@ def test_ordinary_lines_do_not_change(monkeypatch, lines):
     assert not any(r.endswith(TYPED_LINE_NOTE) for _, r in out), out
 
 
-def test_deny_holds_with_confirmations_off_and_confirm_turns_into_allow(monkeypatch):
+def test_deny_holds_with_confirmations_off_and_confirm_still_asks(monkeypatch):
     as_brain_host(monkeypatch, "macos")
     _, out = run(['type "freefall run "', 'type "--yes-live"', "press return"], confirmations=False)
     assert out[-1][0] == "deny", out
     _, out = run(['type "freefall run "', 'type "--live"', "press return"], confirmations=False)
-    assert out[-1][0] == "allow" and "(confirmations off)" in out[-1][1], out
+    assert out[-1][0] == "confirm" and "(confirmations off)" not in out[-1][1], out
 
 
 def test_it_only_escalates(monkeypatch):

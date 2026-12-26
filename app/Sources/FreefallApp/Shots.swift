@@ -54,8 +54,21 @@ enum Shots {
             w.contentViewController = NSHostingController(rootView: OnboardingView(state: state, flow: .walked(to: step)))
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
+        case _ where name.hasPrefix("settings-"):  // settings-models, settings-privacy, ...
+            if let i = argv.firstIndex(of: "--provider"), i + 1 < argv.count {
+                state.provider = argv[i + 1]
+                state.model = BrainLaunch.provider(named: argv[i + 1]).defaultModel
+            }
+            w = AppWindows.make("settings", state: state)
+            let pane = SettingsView.Pane.allCases.first { $0.rawValue.lowercased() == name.dropFirst("settings-".count) }
+            w.contentViewController = NSHostingController(rootView: SettingsView(state: state, pane: pane))
+            w.setContentSize(NSSize(width: 700, height: 520))
         default:
             w = AppWindows.make(name, state: state)
+        }
+        if let i = argv.firstIndex(of: "--size"), i + 1 < argv.count {
+            let n = argv[i + 1].split(separator: "x").compactMap { Double($0) }
+            if n.count == 2 { w.setContentSize(NSSize(width: n[0], height: n[1])) }
         }
         w.level = .floating
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -112,6 +125,93 @@ enum Shots {
         let t4 = TaskRecord(id: "5", title: "Book Thursday 3 pm with Sam", state: "stopped", started: now.addingTimeInterval(-90000), ended: now.addingTimeInterval(-89991), mode: "background")
         s.tasks = [current, t1, t2, t3, t4]
         return s
+    }
+}
+
+/// `FreefallApp --render-pages DIR [WxH]`: every page to PNG in light and dark
+/// with sample data. The windows are never put on the screen; no brain, no
+/// microphone, no prompts, and the user's own settings are not touched.
+@MainActor
+enum PageRender {
+    /// The orb in each of its states, on a light and a dark desktop.
+    static func orb(_ state: AppState) -> some View {
+        let labels: [(OrbLabel?, Bool)] = [
+            (nil, false), (OrbLabel("Listening", .listening, canStop: true), false),
+            (OrbLabel("Plan the Agra trip", .working, canStop: true), false),
+            (OrbLabel("Waiting for your yes", .waiting, canStop: true), false),
+            (OrbLabel("Done", .done, canStop: false), false), (OrbLabel("Stopped", .stopped, canStop: false), false),
+            (OrbLabel("Could not finish", .problem, canStop: false), false), (nil, true),
+            (OrbLabel("Find every invoice from last year and put them in one folder by month", .working, canStop: true), false),
+        ]
+        return LazyVGrid(columns: [GridItem(.fixed(560)), GridItem(.fixed(560))], spacing: 18) {
+            ForEach(labels.indices, id: \.self) { i in
+                OrbHUD(model: OrbModel(sample: labels[i].0, open: labels[i].1, state: state))
+            }
+        }
+        .padding(24).background(P.surfaceSunken)
+    }
+
+    static func cards(_ state: AppState) -> some View {
+        func row(_ k: ReviewDetails.Kind, _ n: String, _ v: String) -> ReviewDetails.Row { .init(kind: k, name: n, value: v) }
+        let mail = ReviewCard(title: "Send this email?", rows: [
+            row(.to, "To", "Sam Rao <sam@example.com>"), row(.subject, "Subject", "Trip to Agra"),
+            row(.message, "Message", "Hi Sam, the train leaves at 8:10 on Saturday. I booked two seats and put the tickets in our folder."),
+        ], approve: "Send to Sam Rao", never: "sends")
+        let blind = ReviewCard(title: "Send this?", rows: [row(.message, "Message", "See you at eight")],
+                               warning: "I can't read who this goes to. Check it in the window first.", approve: "Send", never: "sends")
+        let all: [OrbCard] = [
+            .review(id: "1", card: mail, ends: 40), .review(id: "2", card: blind, ends: 40),
+            .changed("The recipient is now Ana Ruiz, not who you approved. Nothing was done."), .failed(.failed, why: nil), .failed(.unconfirmed, why: nil),
+            .answer("The next train to Agra is at 8:10 from platform 4.", choices: []),
+            .answer("Which seat do you want?", choices: ["Window", "Aisle", "Any seat"]),
+        ]
+        return LazyVGrid(columns: [GridItem(.fixed(430)), GridItem(.fixed(430))], spacing: 4) {
+            ForEach(all.indices, id: \.self) { i in OrbCardView(model: CardModel(sample: all[i], state: state), now: 0) }
+        }
+        .padding(12).background(P.surfaceSunken)
+    }
+
+    static let names = ["orb", "cards", "popover", "history"] + SettingsView.Pane.allCases.map { "settings-\($0.rawValue.lowercased())" }
+
+    static func page(_ name: String, _ state: AppState) -> AnyView {
+        switch name {
+        case "orb": return AnyView(orb(state))
+        case "cards": return AnyView(cards(state))
+        case "history": return AnyView(HistoryView(state: state))
+        case "popover": return AnyView(PopoverView(state: state).background(P.surface))
+        default:
+            let pane = SettingsView.Pane.allCases.first { "settings-\($0.rawValue.lowercased())" == name } ?? .general
+            return AnyView(SettingsView(state: state, pane: pane))
+        }
+    }
+
+    static func run(to dir: String, size: NSSize?) -> Bool {
+        KeychainStore.service = "ai.freefall.page-render"
+        Shots.isolateSettings()
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let state = Shots.sample()
+        let out = URL(fileURLWithPath: dir)
+        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        var ok = true
+        for name in names {
+            for dark in [false, true] {
+                app.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                let host = NSHostingView(rootView: page(name, state))
+                let s = ["popover", "orb", "cards"].contains(name) ? host.fittingSize : size ?? (name == "history" ? NSSize(width: 780, height: 520) : NSSize(width: 700, height: 520))
+                let w = NSWindow(contentRect: NSRect(origin: .zero, size: s), styleMask: [.borderless], backing: .buffered, defer: false)
+                w.isReleasedWhenClosed = false
+                w.contentView = host
+                w.setContentSize(s)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.35))  // lists fill on the next turns
+                host.layoutSubtreeIfNeeded()
+                let file = out.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png")
+                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { ok = false; continue }
+                host.cacheDisplay(in: host.bounds, to: rep)
+                if (try? rep.representation(using: .png, properties: [:])?.write(to: file)) == nil { ok = false }
+            }
+        }
+        return ok
     }
 }
 

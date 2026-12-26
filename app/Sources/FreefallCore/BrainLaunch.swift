@@ -54,9 +54,9 @@ public enum BrainLaunch {
         Provider(name: "Local", vendor: "ollama", keyAccount: nil,
                  defaultModel: "qwen3-vl:4b-instruct", keyHint: "Runs on this Mac with Ollama, no key needed"),
         Provider(name: ChatGPTPlan.providerName, vendor: "chatgpt", keyAccount: nil,
-                 defaultModel: "default", keyHint: "Uses your own Codex CLI (codex login), no API key"),
+                 defaultModel: "gpt-6.1-terra", keyHint: "Uses your own Codex CLI (codex login), no API key"),
         Provider(name: "Claude plan with Terra fallback", vendor: "claude-terra", keyAccount: nil,
-                 defaultModel: "sonnet", keyHint: "Uses Claude Code. OpenAI receives the task if Claude hits its plan limit."),
+                 defaultModel: "sonnet", keyHint: "Uses Claude Code. If Claude hits its plan limit, Freefall asks before anything goes to OpenAI."),
         Provider(name: "Demo", vendor: "fake", keyAccount: nil,
                  defaultModel: "demo", keyHint: "A scripted model for a first look: no key, no network"),
     ]
@@ -288,7 +288,8 @@ public enum BrainLaunch {
         "gemini": ["gemini-3.1-flash-lite"],
         "deepseek": ["deepseek-flash"],
         "ollama": ["qwen3-vl:4b-instruct"],
-        "chatgpt": ["default"],
+        // Terra first (the default). "default" leaves the choice to Codex and your plan.
+        "chatgpt": ["gpt-6.1-terra", "gpt-6.2-sol", "gpt-6-luna", "default"],
         "fake": ["demo"],
     ]
 
@@ -298,6 +299,30 @@ public enum BrainLaunch {
         var list = modelChoices[vendor] ?? []
         if !current.isEmpty && !list.contains(current) { list.insert(current, at: 0) }
         return list
+    }
+
+    /// A model ID as the drop-down shows it: "sonnet" is "Claude Sonnet",
+    /// "gpt-6.1-terra" is "GPT-6.1 Terra". An ID it does not know is shown as is.
+    public static func modelLabel(_ id: String) -> String {
+        if id == "default" { return "Let Codex choose" }
+        if ["sonnet", "opus", "haiku"].contains(id) { return "Claude \(id.capitalized)" }
+        guard modelChoices.values.contains(where: { $0.contains(id) }) else { return id }
+        let name = id.split(separator: "/").last.map(String.init) ?? id
+        var parts = name.split(separator: "-").map(String.init)
+        guard let first = parts.first else { return id }
+        if first == "gpt", parts.count > 2 { return "GPT-\(parts[1]) " + parts[2...].map(\.capitalized).joined(separator: " ") }
+        guard first == "claude" else { return id }
+        // claude-haiku-5-5 and claude-haiku-5.5 read the same.
+        parts.removeFirst()
+        let words = parts.filter { Double($0) == nil }.map(\.capitalized), version = parts.filter { Double($0) != nil }
+        return (["Claude"] + words + [version.joined(separator: ".")]).joined(separator: " ")
+    }
+
+    /// A custom model is explicit, never inferred from the preset list.
+    /// Keep provider-specific IDs (including Ollama's colon) intact.
+    public static func customModelID(_ draft: String) -> String? {
+        let id = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        return id.isEmpty || id.contains(where: { $0.isWhitespace || $0.isNewline }) ? nil : id
     }
 
     /// What to run once before the Local model works: the exact `ollama pull`

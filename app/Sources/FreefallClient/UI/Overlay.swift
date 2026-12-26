@@ -92,14 +92,15 @@ struct OverlayRootView: View {
                     .position(local(r.point))
                     .allowsHitTesting(false)
             }
-            if model.visible && onThisScreen {
+            let out = model.home == nil || model.away
+            if model.visible && onThisScreen && out {
                 BuddyView(state: model.state, micLevel: model.micLevel, time: pose.time, breath: pose.breath,
                           burst: model.burstStart.map { pose.time - $0 })
                     .scaleEffect(pose.scale, anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
                     .rotationEffect(.degrees(pose.tilt), anchor: UnitPoint(x: 16 / 28, y: 16 / 28))
                     .position(x: tip.x - 3 + 14 + pose.shake, y: tip.y - 3 + 14)
                     .allowsHitTesting(false)
-                if let b = model.bubble {
+                if let b = model.bubble, model.home == nil {  // with an orb, the words are under it
                     let flip = center.x + 24 + 240 > size.width
                     let w: CGFloat = 264, h: CGFloat = 140
                     // Tail tip sits 16 pt from the body centre (bubble edge 24 pt).
@@ -109,6 +110,9 @@ struct OverlayRootView: View {
                         .position(x: x, y: center.y)
                         .allowsHitTesting(false)
                 }
+            }
+            // With an orb, the label and the review card are windows of their own.
+            if onThisScreen && model.visible && model.home == nil {
                 // Pill: centred on the body centre, its centre 22 pt + half height below it.
                 PillContent(model: model, time: pose.time)
                     .background(GeometryReader { g in
@@ -150,7 +154,7 @@ struct InkLayer: View {
                 case "circle":
                     c.stroke(Path(ellipseIn: r), with: .color(ink.color), lineWidth: 3)
                 case "highlight":
-                    let p = Path(roundedRect: r.insetBy(dx: -3, dy: -3), cornerRadius: 6)
+                    let p = Path(roundedRect: r.insetBy(dx: -3, dy: -3), cornerRadius: Theme.Radius.small)
                     c.fill(p, with: .color(ink.color.opacity(0.14)))
                     c.stroke(p, with: .color(ink.color), lineWidth: 2.5)
                 case "arrow":
@@ -162,7 +166,7 @@ struct InkLayer: View {
                     c.draw(c.resolve(Text(ink.text ?? "").font(Theme.Typography.headline).foregroundColor(ink.color)),
                            at: CGPoint(x: r.midX, y: r.midY))
                 default:  // rect (inspect)
-                    c.stroke(Path(roundedRect: r, cornerRadius: 6), with: .color(ink.color),
+                    c.stroke(Path(roundedRect: r, cornerRadius: Theme.Radius.small), with: .color(ink.color),
                              style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                 }
             }
@@ -187,7 +191,7 @@ struct InkLayer: View {
     /// A bubble below the target (above it near the bottom edge), kept on screen.
     static func label(_ c: inout GraphicsContext, _ text: String, near r: CGRect, size: CGSize, color: Color) {
         guard !text.isEmpty else { return }
-        let t = c.resolve(Text(text).font(Theme.Typography.headline).foregroundColor(.white))
+        let t = c.resolve(Text(text).font(Theme.Typography.headline).foregroundColor(Theme.Palette.onMark))
         let m = t.measure(in: CGSize(width: 280, height: 60))
         let w = m.width + 20, h = m.height + 10
         let below = r.maxY + 10 + h < size.height

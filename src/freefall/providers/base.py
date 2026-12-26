@@ -151,6 +151,9 @@ def next_step(exc: BaseException) -> str | None:
     """What the user can do about a failed model call, in one sentence."""
     for e in _chain(exc):
         status = _status(e)
+        if "is not signed in" in str(e):
+            # A plan, not a key: the message already names the way to sign in.
+            return "Sign in to your plan again, then say continue."
         if status in (401, 403):
             return "Re-enter the key in Settings > Models (or check the key variable for the command line)."
         if status == 429:

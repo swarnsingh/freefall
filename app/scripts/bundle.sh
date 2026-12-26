@@ -111,6 +111,10 @@ make_app() {
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp "$BIN/$exe" "$app/Contents/MacOS/$name"
   cp "$plist" "$app/Contents/Info.plist"
+  # Which commit this is; "-changed" when the files were not all committed.
+  commit="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
+  [ -z "$(git status --porcelain --untracked-files=no -- . ../src 2>/dev/null)" ] || commit="$commit-changed"
+  plutil -replace FreefallCommit -string "$commit" "$app/Contents/Info.plist"
   if [ -n "$icon" ]; then
     cp "$icon" "$app/Contents/Resources/$(basename "$icon")"
   fi

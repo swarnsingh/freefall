@@ -346,6 +346,34 @@ import Testing
         #expect(wire?.ax_only == true)
     }
 
+    @Test func typingWaitsUntilTheFieldReallyHasTheFocus() {
+        // Seen in Chrome: a focus change is accepted at once and made later.
+        let e = Executor(mode: .background, targetApp: "FixtureApp", poster: RecordingPoster())
+        var waits = 0
+        e.axTypeSleep = { _ in waits += 1 }
+        #expect(e.settleFocus { waits < 8 ? .otherField : .here } && waits == 8)
+        waits = 0
+        #expect(!e.settleFocus { .otherField } && waits == e.focusPolls)  // it never moved: refuse
+        waits = 0
+        #expect(e.settleFocus { .unknown } && waits == e.focusPolls / 5)  // an app that does not say: as before
+    }
+
+    @Test(arguments: [InputMode.background, .drive])
+    func nothingIsTypedWhileAnotherFieldHasTheFocus(mode: InputMode) {
+        let poster = RecordingPoster()
+        let e = Executor(mode: mode, targetApp: "FixtureApp", poster: poster)
+        e.frontmostPID = { 42 }
+        // The focus was refused, and a click did not move it either.
+        var inserted = false
+        let out = e.typeIntoElement("Jev", pid: 42, mapping: nil, focus: { false }, axInsert: { inserted = true; return nil },
+                                    landed: { false }, clickCenter: { ExecOutcome(ok: true, via: "stub-click") })
+        #expect(!out.ok && out.error == "off_target_element" && !inserted && poster.log.isEmpty)
+        // It moved away between the focus and the keys.
+        let late = e.typeIntoElement("Jev", pid: 42, mapping: nil, focus: { true }, axInsert: { nil },
+                                     landed: { false }, clickCenter: { ExecOutcome(ok: true, via: "stub-click") })
+        #expect(!late.ok && late.error == "off_target_element" && poster.log.isEmpty)
+    }
+
     @Test func backgroundTypeIntoElementKeepsItsKeyFallback() {
         // Background mode posts keys to the target's pid, so frontmost does not matter.
         let poster = RecordingPoster()
@@ -973,6 +1001,22 @@ import Testing
         #expect(b.visible(at: 11.0) == b.text.count)
         #expect(b.opacity(at: 11.0) == 1)
         #expect(b.expired(at: 20))
+    }
+
+    @Test func aReplyStaysLongEnoughToRead() {
+        let long = BuddyModel.Bubble(text: String(repeating: "word ", count: 40), style: .say, start: 0)  // 200 characters
+        #expect(long.opacity(at: 13) == 1 && long.expired(at: 16))
+        #expect(BuddyModel.Bubble(text: "Yes.", style: .say, start: 0).opacity(at: 4) == 1)
+    }
+
+    /// Live: the bubble showed the user's own words back instead of an answer.
+    @Test @MainActor func theUsersOwnWordsAreNotShownBack() {
+        let m = BuddyModel()
+        m.say("The capital of Japan is Tokyo.")
+        m.heard()
+        #expect(m.bubble == nil)  // the old reply goes too: what comes next is the answer
+        m.say("Paris.")
+        #expect(m.bubble?.text == "Paris.")
     }
 
     @Test func whatTheUserSaidClearsOnceTheTaskIsOver() {

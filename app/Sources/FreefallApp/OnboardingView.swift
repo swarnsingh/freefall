@@ -31,8 +31,6 @@ struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.colorScheme) var scheme
     @Environment(\.onboardingStatic) var isStatic
-    @ScaledMetric(relativeTo: .largeTitle) var titleSize: CGFloat = 28
-    @ScaledMetric(relativeTo: .title3) var subtitleSize: CGFloat = 15
     /// Screenshots only: Accessibility, Screen Recording, Microphone as shown.
     var previewGrants: [Bool]?
     var finish: () -> Void
@@ -60,12 +58,13 @@ struct OnboardingView: View {
 
     var body: some View {
         ZStack {
-            OB.surface
+            P.surface
             stepPage
                 .id(flow.step)
                 .transition(pageTransition)
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(minWidth: Self.size.width, idealWidth: Self.size.width, maxWidth: .infinity,
+               minHeight: Self.size.height, idealHeight: Self.size.height, maxHeight: .infinity)
         .ignoresSafeArea()
         .onAppear {
             perms.poll()
@@ -180,7 +179,7 @@ struct OnboardingView: View {
                 .padding(.bottom, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Rectangle().fill(OB.line).frame(height: 1).accessibilityHidden(true)
+            Rectangle().fill(P.hairlineStrong).frame(height: 1).accessibilityHidden(true)
             footer.padding(.horizontal, 40).padding(.vertical, 14)
         }
     }
@@ -196,20 +195,20 @@ struct OnboardingView: View {
     }
 
     /// "Freefall" and the three steps, as pills. The step in progress is
-    /// filled; finished ones carry a check (never colour alone).
+    /// raised and bold; finished ones carry a check (never colour alone).
     var topBar: some View {
         HStack(spacing: 12) {
-            Text("Freefall").font(.system(.title3, weight: .bold)).foregroundStyle(OB.ink)
+            Text("Freefall").font(T.title).foregroundStyle(P.ink)
                 .accessibilityHidden(true)
             Spacer()
             HStack(spacing: 2) {
                 ForEach(OnboardingTab.allCases, id: \.self) { tab in tabPill(tab) }
             }
             .padding(3)
-            .background(Capsule().fill(OB.card))
-            .overlay(Capsule().stroke(OB.line, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.button).fill(P.surfaceSunken))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.button).stroke(P.hairline, lineWidth: 1))
             .accessibilityElement(children: .ignore)
-            .obLabel(progressLabel)
+            .voiceLabel(progressLabel)
         }
     }
 
@@ -218,15 +217,19 @@ struct OnboardingView: View {
         let done = flow.step.tab.map { tab.rawValue < $0.rawValue } ?? true
         return HStack(spacing: 5) {
             if done && !current {
-                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
+                Image(systemName: "checkmark").font(T.icon(10, .bold))
             } else {
-                Text("\(tab.number)").font(.system(.callout, weight: .bold)).monospacedDigit()
+                Text("\(tab.number)").font(T.label).monospacedDigit()
             }
-            Text(tab.name).font(.system(.callout, weight: current ? .semibold : .medium))
+            Text(tab.name).font(current ? T.label : T.callout)
         }
-        .foregroundStyle(current ? OB.actionText : OB.ink2)
+        .foregroundStyle(current ? P.ink : P.ink2)
         .padding(.horizontal, 12).frame(minHeight: 28)
-        .background(Capsule().fill(current ? OB.action : Color.clear))
+        .background {
+            if current {
+                RoundedRectangle(cornerRadius: Theme.Radius.segment).fill(P.raised).shadow(color: P.shadow.opacity(0.12), radius: 1.5, y: 1)
+            }
+        }
     }
 
     var progressLabel: String {
@@ -238,14 +241,14 @@ struct OnboardingView: View {
     var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(copy.title)
-                .font(.system(size: titleSize, weight: .bold)).tracking(-0.5)
-                .foregroundStyle(OB.ink)
+                .font(T.display).tracking(-0.4)
+                .foregroundStyle(P.ink)
                 .fixedSize(horizontal: false, vertical: true)
-                .obLabel(copy.title)
+                .voiceLabel(copy.title)
                 .accessibilityAddTraits(.isHeader)
             Text(copy.subtitle)
-                .font(.system(size: subtitleSize))
-                .foregroundStyle(OB.ink2)
+                .font(T.body)
+                .foregroundStyle(P.ink2)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -256,24 +259,24 @@ struct OnboardingView: View {
                 Button { move { $0.back() } } label: {
                     Label("Back", systemImage: "chevron.left").labelStyle(.titleAndIcon)
                 }
-                .buttonStyle(OBTextButton())
+                .buttonStyle(LinkButton(color: P.ink2))
                 .keyboardShortcut(.cancelAction)
-                .obControl("Back", hint: "Goes to the previous step. Esc also goes back.")
+                .voiceControl("Back", hint: "Goes to the previous step. Esc also goes back.")
             }
             Spacer()
             if let note = footerNote {
-                Text(note).font(.system(.callout, weight: .medium)).foregroundStyle(OB.ink2)
+                Text(note).font(T.label).foregroundStyle(P.ink2)
             }
             if flow.canSkip {
                 Button("Skip") { move { $0.skip(facts) } }
-                    .buttonStyle(OBTextButton())
-                    .obControl("Skip", hint: skipHint)
+                    .buttonStyle(LinkButton(color: P.ink2))
+                    .voiceControl("Skip", hint: skipHint)
             }
             Button(primaryTitle) { primary() }
-                .buttonStyle(OBPrimaryButton())
+                .buttonStyle(PrimaryButton())
                 .keyboardShortcut(.defaultAction)
                 .disabled(!primaryEnabled)
-                .obControl(primaryTitle, hint: primaryHint + ". Return also does this.")
+                .voiceControl(primaryTitle, hint: primaryHint + ". Return also does this.")
         }
     }
 
@@ -323,45 +326,45 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 14) {
             // The disclosure itself, word for word (Disclosure.firstRun).
             Text(state.disclosureText)
-                .font(.system(.title3, weight: .medium)).foregroundStyle(OB.ink)
+                .font(T.title).foregroundStyle(P.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-                .obLabel(state.disclosureText)
+                .voiceLabel(state.disclosureText)
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surfaceSunken))
                 .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 2).fill(OB.action).frame(width: 4).padding(.vertical, 14)
+                    RoundedRectangle(cornerRadius: Theme.Radius.bar).fill(P.action).frame(width: 4).padding(.vertical, 14)
                         .accessibilityHidden(true)
                 }
             Text(Disclosure.onDeviceSpeech)
-                .font(.callout).foregroundStyle(OB.ink2)
+                .font(T.callout).foregroundStyle(P.ink2)
                 .fixedSize(horizontal: false, vertical: true)
             if let new = state.disclosureNewLine {
                 Label(new, systemImage: "exclamationmark.circle.fill")
-                    .font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+                    .font(T.headline).foregroundStyle(P.ink)
             }
             HStack(spacing: 12) {
-                Text("Share").font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
-                OBSegments(label: "Share", options: [(CaptureMode.screen, "Whole screen"), (CaptureMode.app, "Private mode: one app")],
+                Text("Share").font(T.label).foregroundStyle(P.ink2)
+                Segments(label: "Share", options: [(CaptureMode.screen, "Whole screen"), (CaptureMode.app, "Private mode: one app")],
                            selection: $state.captureMode)
             }
             if state.captureMode == .app {
                 privateAppRow
-                Text(state.sendingText + ".").font(.callout).foregroundStyle(OB.ink2)
+                Text(state.sendingText + ".").font(T.callout).foregroundStyle(P.ink2)
             } else {
                 Text(Disclosure.privateModeHint + " Turn it on here or later in Settings > Privacy.")
-                    .font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                    .font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     var privateAppRow: some View {
         HStack(spacing: 10) {
-            Text("App to share").font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
+            Text("App to share").font(T.label).foregroundStyle(P.ink2)
             Group {
                 if isStatic {
-                    OBFieldLook(text: state.privateApp.isEmpty ? "Pick an app" : state.privateApp, placeholder: state.privateApp.isEmpty,
+                    FieldLook(text: state.privateApp.isEmpty ? "Pick an app" : state.privateApp, placeholder: state.privateApp.isEmpty,
                                 menu: true).frame(width: 220)
                 } else {
                     Picker("App to share", selection: $state.privateApp) {
@@ -371,7 +374,7 @@ struct OnboardingView: View {
                     .labelsHidden().frame(width: 220)
                 }
             }
-            .obControl("App to share in Private mode", hint: "Only this app's windows are sent. The rest is blacked out.")
+            .voiceControl("App to share in Private mode", hint: "Only this app's windows are sent. The rest is blacked out.")
         }
     }
 
@@ -409,24 +412,24 @@ struct OnboardingView: View {
         }
         if grantedCount < 3 {
             Text("Not now? Continue, and turn them on later in Settings > Privacy. If macOS asks to quit and reopen, setup comes back here.")
-                .font(.callout).foregroundStyle(OB.ink2).padding(.top, 12).fixedSize(horizontal: false, vertical: true)
+                .font(T.callout).foregroundStyle(P.ink2).padding(.top, 12).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     /// An allowed permission, folded to one line.
     func permissionDone(_ p: PermissionInfo) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: p.icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(OB.ink2)
+            Image(systemName: p.icon).font(T.icon(14, .semibold)).foregroundStyle(P.ink2)
                 .frame(width: 28).accessibilityHidden(true)
-            Text(p.name).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+            Text(p.name).font(T.headline).foregroundStyle(P.ink)
             Spacer()
-            OBStatusTag(on: true, onText: "Allowed")
+            StatusTag(on: true, onText: "Allowed")
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 12).fill(OB.card))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(OB.ok, lineWidth: 1.5))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surface))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(P.hairline, lineWidth: 1))
         .accessibilityElement(children: .ignore)
-        .obLabel("\(p.name): allowed")
+        .voiceLabel("\(p.name): allowed")
     }
 
     func permissionRow(_ i: Int, current: Bool) -> some View {
@@ -434,23 +437,23 @@ struct OnboardingView: View {
         let isMic = i == 2
         let button = isMic && mic.status == .notDetermined ? "Allow" : "Open Settings"
         return HStack(spacing: 14) {
-            Image(systemName: p.icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(OB.ink)
+            Image(systemName: p.icon).font(T.icon(17, .semibold)).foregroundStyle(P.ink)
                 .frame(width: 40, height: 40)
-                .background(RoundedRectangle(cornerRadius: 10).fill(OB.surface))
+                .background(RoundedRectangle(cornerRadius: Theme.Radius.button).fill(P.surface))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(p.name).font(.system(.title3, weight: .semibold)).foregroundStyle(OB.ink)
-                Text(p.why).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
-                if isMic, let note = micNote { Text(note).font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink) }
+                Text(p.name).font(T.title).foregroundStyle(P.ink)
+                Text(p.why).font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
+                if isMic, let note = micNote { Text(note).font(T.label).foregroundStyle(P.ink) }
                 if i == 0, let note = ControlPermission.note() {
-                    Text(note).font(.callout).foregroundStyle(OB.ink2).fixedSize(horizontal: false, vertical: true)
+                    Text(note).font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
-            OBStatusTag(on: false, onText: "Allowed", offText: current ? "Next" : "Not yet")
+            StatusTag(on: false, onText: "Allowed", offText: current ? "Next" : "Not yet")
                 .accessibilityElement(children: .ignore)
-                .obLabel("\(p.name): not allowed yet")
+                .voiceLabel("\(p.name): not allowed yet")
             Button(button) {
                 if isMic {
                     Task { await mic.resolve { PermissionsModel.open(p.pane) } }
@@ -458,14 +461,14 @@ struct OnboardingView: View {
                     PermissionsModel.open(p.pane)
                 }
             }
-            .buttonStyle(current ? AnyButtonStyle(OBPrimaryButton()) : AnyButtonStyle(OBSecondaryButton()))
+            .buttonStyle(current ? AnyButtonStyle(PrimaryButton()) : AnyButtonStyle(SecondaryButton()))
             .disabled(isMic && mic.requesting)
-            .obControl(button == "Allow" ? "Allow \(p.name)" : "Open System Settings for \(p.name)",
+            .voiceControl(button == "Allow" ? "Allow \(p.name)" : "Open System Settings for \(p.name)",
                        hint: button == "Allow" ? "macOS asks you once" : "Opens Privacy & Security > \(p.name). Turn on Freefall there.")
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14).fill(current ? OB.cardOn : OB.card))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(current ? OB.action : OB.line, lineWidth: current ? 2 : 1))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(P.surface))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(current ? P.action : P.hairline, lineWidth: current ? 1.5 : 1))
     }
 
     var micNote: String? {
@@ -484,50 +487,48 @@ struct OnboardingView: View {
                 Button { runGuide() } label: {
                     Label(guide == .idle ? "Show me" : "Run again", systemImage: "play.fill").labelStyle(.titleAndIcon)
                 }
-                .buttonStyle(OBSecondaryButton())
+                .buttonStyle(SecondaryButton())
                 .disabled(guide.running)
-                .obControl(guide == .idle ? "Show me" : "Run again",
+                .voiceControl(guide == .idle ? "Show me" : "Run again",
                            hint: "Freefall searches a practice directory in the picture above. Nothing on your Mac is touched.")
-                Text(guide.caption).font(.system(.body, weight: .medium)).foregroundStyle(OB.ink2)
-                    .obLabel("Practice: \(guide.caption)")
+                Text(guide.caption).font(T.headline).foregroundStyle(P.ink2)
+                    .voiceLabel("Practice: \(guide.caption)")
             }
             HStack(spacing: 10) {
                 Button(hasKey ? "Or try a dry run on your own screen" : "Or try \u{201C}\(AppState.instantDemoText)\u{201D} on your screen") {
                     hasKey ? state.runDemo() : state.runInstantDemo()
                 }
-                .buttonStyle(OBTextButton(accent: true))
+                .buttonStyle(LinkButton())
                 .disabled(!flow.maySend(facts) || state.demo == .running)
-                .obControl(hasKey ? "Try a dry run on your own screen" : "Try \(AppState.instantDemoText) on your screen",
+                .voiceControl(hasKey ? "Try a dry run on your own screen" : "Try \(AppState.instantDemoText) on your screen",
                            hint: "Dry run: Freefall looks and plans on your real screen, and clicks nothing. Uses the model you picked.")
-                if let line = demoLine { Text(line).font(.callout).foregroundStyle(OB.ink2).lineLimit(2) }
+                if let line = demoLine { Text(line).font(T.callout).foregroundStyle(P.ink2).lineLimit(2) }
             }
             HStack(spacing: 12) {
-                Text("Mode").font(.system(.callout, weight: .semibold)).foregroundStyle(OB.ink2)
-                OBSegments(label: "Mode", options: [(InputMode.background, "Background: acts for you"),
+                Text("Mode").font(T.label).foregroundStyle(P.ink2)
+                Segments(label: "Mode", options: [(InputMode.background, "Background: acts for you"),
                                                     (.guide, "Guide: points, you click")],
                            selection: $state.mode)
             }
             VStack(alignment: .leading, spacing: 6) {
-                safetyRow(lead: HStack(spacing: 4) { OBKeycap(text: "esc", small: true); OBKeycap(text: "esc", small: true) },
+                safetyRow(lead: HStack(spacing: 4) { Keycap(text: "esc"); Keycap(text: "esc") },
                           text: "Press Esc twice to stop everything, any time.",
                           spoken: "Press Escape twice to stop everything, any time.")
-                safetyRow(lead: Image(systemName: "hand.raised.fill").font(.system(size: 16, weight: .semibold)).foregroundStyle(OB.ink),
-                          text: state.confirmRisky
-                            ? "It asks first before sends, deletes, purchases, payments and passwords."
-                            : "Asking first is off. Turn it on in Settings > Safety.")
+                safetyRow(lead: Image(systemName: "hand.raised.fill").font(T.icon(16, .semibold)).foregroundStyle(P.ink),
+                          text: "It asks first before sends, deletes, purchases, payments and passwords.")
             }
             VStack(spacing: 10) {
-                OBSwitch(title: "Open Freefall at login", detail: launchNote,
+                SwitchRow(title: "Open Freefall at login", detail: launchNote,
                          isOn: Binding(get: { launchAtLogin }, set: { on in
                              state.loginItem.set(on)
                              launchAtLogin = state.loginItem.isOn
                              launchNote = state.loginItem.note
                          }), hint: "Starts Freefall when you log in")
-                OBSwitch(title: "Remember my recent tasks", detail: "Kept on this Mac. A short summary goes with each request.",
+                SwitchRow(title: "Remember my recent tasks", detail: "Kept on this Mac. A short summary goes with each request.",
                          isOn: $state.companion.memoryEnabled, hint: "Memory of your recent tasks and stated preferences")
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 14).fill(OB.card))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(P.hairline, lineWidth: 1))
             openLine
         }
     }
@@ -535,34 +536,34 @@ struct OnboardingView: View {
     func safetyRow<Lead: View>(lead: Lead, text: String, spoken: String? = nil) -> some View {
         HStack(spacing: 12) {
             lead.frame(width: 78, alignment: .leading).accessibilityHidden(true)
-            Text(text).font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+            Text(text).font(T.headline).foregroundStyle(P.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .ignore)
-        .obLabel(spoken ?? text)
+        .voiceLabel(spoken ?? text)
     }
 
-    /// How to open the command box later, also when the menu-bar icon hides behind the notch.
+    /// How to open the bar later, also when the menu-bar icon hides behind the notch.
     /// Only a shortcut that works on this Mac is offered; a clash is said plainly.
     var openLine: some View {
         let open = state.workingOpenShortcut
         let fallback = "Open Freefall any time from its menu-bar icon, or open the app again from Finder."
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                if let open { OBKeycap(text: open.display) }
+                if let open { Keycap(text: open.display, large: true) }
                 Text(open == nil ? fallback : "opens Freefall from any app, even when its menu-bar icon is hidden.")
-                    .font(.system(.body, weight: .semibold)).foregroundStyle(OB.ink)
+                    .font(T.headline).foregroundStyle(P.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let note = state.openShortcutNote {
                 Label(note, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(OB.ink)
+                    .font(T.callout).foregroundStyle(P.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .ignore)
-        .obLabel((open.map { "Press \($0.words) to open Freefall from any app, even when its menu-bar icon is hidden." }
+        .voiceLabel((open.map { "Press \($0.words) to open Freefall from any app, even when its menu-bar icon is hidden." }
                   ?? fallback) + (state.openShortcutNote.map { " " + $0 } ?? ""))
     }
 
@@ -591,7 +592,7 @@ struct OnboardingView: View {
 
     @ViewBuilder var hero: some View {
         ZStack {
-            OB.sky(scheme)
+            Theme.Gradient.sky(scheme)
             switch flow.step {
             case .agent, .voice: EmptyView()
             case .share: ShareArt(recipients: state.shownRecipients, privateApp: state.captureMode == .app ? (state.sharedApp ?? "One app") : nil)
@@ -646,7 +647,7 @@ extension EnvironmentValues {
 }
 
 /// A text field or menu drawn in SwiftUI (PNG renderer only).
-struct OBFieldLook: View {
+struct FieldLook: View {
     let text: String
     var placeholder = false
     var mono = false
@@ -654,12 +655,12 @@ struct OBFieldLook: View {
     var body: some View {
         HStack {
             Text(text).font(mono ? .system(.body, design: .monospaced) : .body)
-                .foregroundStyle(placeholder ? OB.ink2 : OB.ink).lineLimit(1)
+                .foregroundStyle(placeholder ? P.ink2 : P.ink).lineLimit(1)
             Spacer(minLength: 4)
-            if menu { Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(OB.ink2) }
+            if menu { Image(systemName: "chevron.up.chevron.down").font(T.icon(10, .semibold)).foregroundStyle(P.ink2) }
         }
         .padding(.horizontal, 8).frame(height: 26)
-        .background(RoundedRectangle(cornerRadius: 6).fill(OB.surface))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(OB.line, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.small).fill(P.surface))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small).stroke(P.hairlineStrong, lineWidth: 1))
     }
 }

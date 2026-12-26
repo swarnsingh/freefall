@@ -96,3 +96,33 @@ def test_a_refused_multiline_type_tells_the_planner_to_type_line_by_line():
 
     src = inspect.getsource(loop.Brain._dispatch)
     assert "type one line, press return" in src and "multiline_asked" in src
+
+
+# --- live finding: Delete / Backspace in a document is editing, not the destructive "delete" ---
+
+
+def press_assess(keys, targets, app):
+    """Scored by the offline checker the app uses without a key (it rated a plain Delete key 1.00)."""
+    from freefall.decide.local import LocalDecider
+
+    cmd = Command("press", {"keys": keys}, "press " + "+".join(keys), 0)
+    gate = SafetyGate(LocalDecider(), platform="macos")
+    return asyncio.run(gate.assess(cmd, targets=targets, app=app))
+
+
+@pytest.mark.parametrize("keys", [["delete"], ["backspace"]])
+def test_delete_key_in_a_textedit_document_does_not_ask(keys):
+    v = press_assess(keys, [{"role": "AXTextArea", "title": "Untitled"}], "com.apple.textedit")
+    assert v.action == "allow"
+
+
+def test_delete_key_still_asks_outside_an_editor_or_with_no_known_focus():
+    area = [{"role": "AXTextArea", "title": "Untitled"}]
+    assert press_assess(["delete"], area, "com.example.chat").action == "confirm"  # not a known editor
+    assert press_assess(["delete"], [], "com.apple.textedit").action == "confirm"  # focus unknown
+    assert press_assess(["delete"], [{"role": "AXButton", "title": "Remove"}], "com.apple.textedit").action == "confirm"
+
+
+def test_cmd_delete_and_a_delete_button_are_not_covered():
+    area = [{"role": "AXTextArea", "title": "Untitled"}]
+    assert press_assess(["cmd", "delete"], area, "com.apple.textedit").action == "confirm"

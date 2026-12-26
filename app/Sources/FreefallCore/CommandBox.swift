@@ -36,9 +36,9 @@ public enum CommandBox {
     public static func openShortcutProblem(open: Shortcut?, talk: Shortcut, stop: Shortcut?,
                                            systemHeld: Bool, registered: Bool = true) -> String? {
         guard let open else { return nil }
-        let fix = "Pick another in Settings > Shortcuts > Open the command box."
-        if open == talk { return "\(open.display) is your talk shortcut, so it cannot also open the command box. \(fix)" }
-        if open == stop { return "\(open.display) is your stop shortcut, so it cannot also open the command box. \(fix)" }
+        let fix = "Pick another in Settings > Shortcuts > Open the bar."
+        if open == talk { return "\(open.display) is your talk shortcut, so it cannot also open the bar. \(fix)" }
+        if open == stop { return "\(open.display) is your stop shortcut, so it cannot also open the bar. \(fix)" }
         if systemHeld { return "\(open.display) switches the keyboard input source on this Mac. \(fix)" }
         if !registered { return "\(open.display) is already used by another app. \(fix)" }
         return nil
@@ -49,6 +49,15 @@ public enum CommandBox {
     // it has y above its height). `visibleFrame` is NSScreen.visibleFrame:
     // the screen without the menu bar (and the notch strip beside it) and
     // without the Dock.
+
+    /// The box opens this wide and can be stretched between these.
+    public static let defaultWidth: CGFloat = 360
+    public static let widths: ClosedRange<CGFloat> = 340...720
+    /// A stored or dragged width, inside the limits; the default for none.
+    public static func width(_ w: Double?) -> CGFloat {
+        guard let w, w.isFinite else { return defaultWidth }
+        return min(max(CGFloat(w), widths.lowerBound), widths.upperBound)
+    }
 
     /// Points kept free of the box in the visible frame's height: the
     /// popover's arrow and border, or the floating window's 12-point gap

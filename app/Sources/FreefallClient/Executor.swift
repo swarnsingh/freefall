@@ -24,6 +24,9 @@ public struct ExecOutcome: Sendable {
     /// `point #N`: the element's frame now (global points), for the overlay.
     /// Local only, never sent.
     public var area: CGRect?
+    /// What became of it, as far as this Mac can tell. Sent with a failure
+    /// and with a stop.
+    public var effect: CommandEffect?
 
     public init(ok: Bool, error: String? = nil, via: String, postedAt: Double? = nil, observed: [String: String] = [:],
                 planned: [OSEvent] = [], cursor: CGPoint? = nil)
@@ -40,9 +43,22 @@ public struct ExecOutcome: Sendable {
     public var observedJSON: JSONValue {
         var o: [String: JSONValue] = ["via": .string(via)]
         for (k, v) in observed { o[k] = .string(v) }
+        if !ok, let effect { o["effect"] = .string(effect.rawValue) }
         return .object(o)
     }
 }
+
+/// Asked right before each effect of one command.
+struct EffectCheck {
+    /// False once the user stopped.
+    var isCurrent: () -> Bool
+    /// Only for a line the user was asked about: reads again what the yes
+    /// covered. False = something is different, so nothing is done.
+    var approval: (() -> Bool)?
+}
+
+/// The check said no; `Executor.refusal` says why.
+struct EffectRefused: Error {}
 
 /// Runs parsed commands in one of three modes.
 ///
@@ -68,7 +84,7 @@ public final class Executor {
     /// Our own pid, never targeted.
     let ownPID = ProcessInfo.processInfo.processIdentifier
     /// Where the last pid-targeted command went (keyboard follows the last click).
-    public private(set) var lastPID: pid_t?
+    public internal(set) var lastPID: pid_t?
     /// Background mode tries AX before events. Off = always CGEventPostToPid.
     public var preferAX = true
     /// OS events actually posted (not planned), for proofs and tests.
@@ -135,6 +151,8 @@ public final class Executor {
         for w in info {
             guard let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { continue }
             if let a = (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, a <= 0 { continue }
+            // The pointer is a window of its own; it never blocks a click.
+            if let l = (w[kCGWindowLayer as String] as? NSNumber)?.intValue, l >= Int(CGWindowLevelForKey(.cursorWindow)) { continue }
             let owner = (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
             if owner == own, let n = (w[kCGWindowNumber as String] as? NSNumber)?.intValue, ownClickThrough.contains(n) { continue }
             out.append(StackedWindow(x: Double(b["X"] ?? 0), y: Double(b["Y"] ?? 0), w: Double(b["Width"] ?? 0), h: Double(b["Height"] ?? 0),
@@ -160,6 +178,23 @@ public final class Executor {
     public var pointerLocation: () -> (x: Double, y: Double) = {
         let p = CGEvent(source: nil)?.location ?? .zero
         return (Double(p.x), Double(p.y))
+    }
+
+    /// Whole screen, Drive, before a key: take the keyboard from Freefall's own
+    /// bar or card. false: it still has it. Never set with a fake poster.
+    var yieldKeyboard: () -> Bool = { true }
+    var ownKeyboard: () -> Bool = { false }
+
+    /// Whole screen, Drive: the app whose window a click at this point needs
+    /// brought forward first (`Apps.behind`). Never set with a fake poster.
+    var behindClick: (CGPoint) -> pid_t? = { _ in nil }
+    /// Raise the window at the point and make its app the front one.
+    var raise: (pid_t, CGPoint) -> Void = { pid, p in
+        let app = AXNode.application(pid: pid)
+        var node = app.elementOrDeepest(at: p)
+        for _ in 0..<40 where node != nil && node?.role != "AXWindow" { node = node?.parent }
+        node?.perform(kAXRaiseAction)
+        app.set(kAXFrontmostAttribute, kCFBooleanTrue)
     }
 
     /// The frontmost app's pid: where drive-mode key events land.
@@ -229,6 +264,7 @@ public final class Executor {
     private(set) var keyPID: pid_t?
     static func isKey(_ e: OSEvent) -> Bool { e.kind == .keyDown || e.kind == .keyUp || e.kind == .unicode }
     static let keysOffTarget = "target_not_front: the shared app is not in front; keys would reach another app"
+    static let ownKeyboardError = "target_not_front: Freefall's own bar or card still has the keyboard, so no key was pressed"
     static let targetChanged = "target_changed: the shared app left the front while typing; stopped and released held keys"
     /// How long drive mode waits for the target to come forward after a click.
     public var frontmostWait: Double = 0.5
@@ -236,6 +272,7 @@ public final class Executor {
     /// asynchronous AX trees (Chromium/Electron `contenteditable`) settle before
     /// falling back to key events (which would otherwise insert a duplicate copy).
     public var axTypeSettleTimeout: Double = 0.2
+    var focusPolls = 50  // of 10 ms: how long a focus change may take
     var axTypeSleep: (useconds_t) -> Void = { usleep($0) }
 
     public init(mode: InputMode, targetApp: String? = nil, poster: EventPoster? = nil, clock: SessionClock = SessionClock()) {
@@ -244,6 +281,15 @@ public final class Executor {
         // Dry-run and Guide never get a poster that can reach the OS.
         self.poster = poster ?? (mode == .dryRun || mode == .guide ? RecordingPoster() : CGEventPoster())
         self.clock = clock
+        // Only an executor that posts real clicks moves real windows.
+        if mode == .drive, poster == nil {
+            yieldKeyboard = OwnWindows.giveBackKeyboard
+            ownKeyboard = { OwnWindows.hasKeyboard }
+        }
+        if mode == .drive, poster == nil { behindClick = { [unowned self] p in
+            guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+            return Apps.behind(info, at: p, front: self.frontmostPID(), own: self.ownPID, clickThrough: OwnWindows.snapshot().clickThrough)
+        } }
     }
 
     public var inputBackend: String {
@@ -283,11 +329,93 @@ public final class Executor {
         return nil
     }
 
+    /// The app a click at `p` reaches. A real click (Drive, whole screen)
+    /// lands on whatever is on top, a floating panel included; elsewhere it
+    /// goes to the app the command is for.
+    func clickRecipient(at p: CGPoint) -> (pid: pid_t, panel: Bool)? {
+        if mode == .drive, targetApp == nil { return Apps.clickOwner(at: p, own: ownPID) }
+        return targetPID(at: p, waitForLaunch: false).map { ($0, false) }
+    }
+
+    /// The app a key or typed text reaches now, for a yes that must be about
+    /// that app. A real key (Drive, whole screen) goes to the app in front,
+    /// whichever app was used last. nil: nobody a yes could be tied to.
+    func keyRecipient() -> pid_t? {
+        guard mode == .drive, targetApp == nil else { return targetPID(at: nil, waitForLaunch: false) }
+        return frontmostPID().flatMap { $0 == ownPID ? nil : $0 }
+    }
+
     // MARK: - Execute
 
     /// Marks the time this executor acts, so nothing it posts can approve
     /// the confirmation pill.
     var injected = InjectedInput.shared
+
+    // MARK: The last check before an effect
+
+    /// Set while `guarded` runs a command.
+    private var check: EffectCheck?
+    /// Why the check refused; nothing more of that command runs after it.
+    private(set) var refusal: String?
+    /// Something of this command may have reached an app or the system.
+    private var attempted = false
+    /// Runs right before each check, for tests that change the screen or
+    /// press Stop at the last moment.
+    var beforeEffect: () -> Void = {}
+    static let approvalChanged = "approval_changed"
+    static let approvalUnbound = "approval_unbound"
+    static let approvalPassword = "approval_password"
+
+    /// Run one command. `check` is asked right before everything it does to an
+    /// app, so a stop or a change since the user's yes is seen at the last
+    /// point this Mac allows, and the outcome says what became of it.
+    func guarded(_ check: EffectCheck, _ run: () -> ExecOutcome) -> ExecOutcome {
+        self.check = check
+        refusal = nil
+        attempted = false
+        defer { self.check = nil }
+        var out = run()
+        if let refusal {
+            out.ok = false
+            out.error = refusal
+        }
+        out.effect = effect(of: out)
+        return out
+    }
+
+    private func effect(of out: ExecOutcome) -> CommandEffect {
+        if mode == .dryRun || mode == .guide { return .cancelled }
+        // An app does not confirm the events it got.
+        if out.ok { return out.via.hasSuffix("-events") ? .unknown : .finished }
+        return attempted && out.error != "open_failed" ? .unknown : .cancelled
+    }
+
+    /// Ask before one effect. Once it said no, it says no for the rest of the
+    /// command. A line the user said yes to acts once: when that try reports
+    /// failure no second way is tried, because the first may have worked.
+    /// `preparing`: moving focus or the selection before the act itself.
+    func mayAct(preparing: Bool = false) -> Bool {
+        guard let check else { return true }
+        guard refusal == nil else { return false }
+        beforeEffect()
+        if !preparing, let approval = check.approval {
+            if attempted {
+                refusal = "failed: the one try did not report success"
+                return false
+            }
+            if !approval() {
+                refusal = check.isCurrent() ? Self.approvalChanged : "stopped"
+                return false
+            }
+        }
+        // Last: reading the screen again takes time in which Stop can come.
+        guard check.isCurrent() else {
+            refusal = "stopped"
+            return false
+        }
+        if !preparing { attempted = true }
+        return true
+    }
 
     public func execute(_ cmd: Command, mapping: Mapping?) -> ExecOutcome {
         injected.begin()
@@ -365,6 +493,26 @@ public final class Executor {
             // (screenshots) never get them. Clicks stay HID events.
             var keyGuard: (() -> Bool)?
             var keysTo: PostTarget?
+            // The first click on a window that is behind only brings it
+            // forward: do that first, or the click is lost and looks done.
+            // The yes, Stop and the user's own input are checked after this.
+            if targetApp == nil, check?.isCurrent() != false,
+               let down = planned.first(where: { $0.kind == .mouseDown }), let x = down.x, let y = down.y,
+               let pid = behindClick(CGPoint(x: x, y: y)) {
+                raise(pid, CGPoint(x: x, y: y))
+                if waitFrontmost(pid) { usleep(80_000) }
+                if behindClick(CGPoint(x: x, y: y)) != nil {
+                    return ExecOutcome(ok: false, error: "off_target_window: the window there could not be brought forward, so nothing was clicked",
+                                       via: "none", planned: planned, cursor: cursor)
+                }
+            }
+            if targetApp == nil, check?.isCurrent() != false, planned.contains(where: { $0.kind == .keyDown || $0.kind == .unicode }) {
+                guard yieldKeyboard() else {
+                    releaseAll()
+                    return ExecOutcome(ok: false, error: Self.ownKeyboardError, via: "none", planned: planned, cursor: cursor)
+                }
+                keyGuard = { [unowned self] in !self.ownKeyboard() }
+            }
             if targetApp != nil, restrictClicksToTarget {
                 if planned.contains(where: { $0.kind == .keyDown || $0.kind == .unicode }) {
                     guard let target = keyTarget() else {
@@ -410,7 +558,15 @@ public final class Executor {
     /// (Private Drive: the shared app's pid).
     func postAll(_ evs: [OSEvent], to target: PostTarget, keysTo: PostTarget? = nil, beforeKey: (() -> Bool)? = nil) throws {
         do {
+            // Letting go of a key or button is always allowed.
+            func letsGo(_ e: OSEvent) -> Bool { e.kind == .keyUp || e.kind == .mouseUp }
+            if evs.contains(where: { !letsGo($0) && $0.kind != .sleep }), !mayAct() { throw EffectRefused() }
             for e in evs {
+                // Stop also ends long typing or a drag that is under way.
+                if !letsGo(e), let check, !check.isCurrent() {
+                    refusal = "stopped"
+                    throw EffectRefused()
+                }
                 if let beforeKey, e.kind == .keyDown || e.kind == .unicode, !beforeKey() { throw TargetLeftFront() }
                 // Lock, log out and Force Quit chords reach loginwindow even when
                 // posted to one process: never, in any acting mode, however the
@@ -497,6 +653,7 @@ public final class Executor {
             if let out = axPress(keys[0], app: app, planned: planned) { return out }
         case .press(let keys):
             if let out = axMenuShortcut(keys, app: app, planned: planned) { return out }
+            if let out = axCloseWindow(keys, app: app, planned: planned) { return out }
         default:
             break
         }
@@ -522,7 +679,7 @@ public final class Executor {
             guard let n = node else { break }
             if n.isText {
                 let t = clock.now()
-                guard n.set(kAXFocusedAttribute, kCFBooleanTrue) else { return nil }
+                guard mayAct(), n.set(kAXFocusedAttribute, kCFBooleanTrue) else { return nil }
                 lastFocused = n
                 var obs = n.summary
                 obs["focused"] = String(AXNode.application(pid: n.pid).focused.map { CFEqual($0.element, n.element) } ?? false)
@@ -530,7 +687,7 @@ public final class Executor {
             }
             if AXNode.pressRoles.contains(n.role), n.actions.contains(kAXPressAction) {
                 let t = clock.now()
-                guard n.perform(kAXPressAction) else { return nil }
+                guard mayAct(), n.perform(kAXPressAction) else { return nil }
                 return ExecOutcome(ok: true, via: "ax-press", postedAt: t, observed: n.summary, planned: planned, cursor: cursor)
             }
             node = n.parent
@@ -599,7 +756,8 @@ public final class Executor {
             return ExecOutcome(ok: false, error: "stale_target", via: "none")
         }
         let range = NSRange(location: 0, length: value.utf16.count)
-        guard field.isSettable(kAXSelectedTextRangeAttribute), field.setRange(range), field.readRange() == range else {
+        guard field.isSettable(kAXSelectedTextRangeAttribute), mayAct(preparing: true), field.setRange(range),
+              field.readRange() == range else {
             return ExecOutcome(ok: false, error: "selection_unverified", via: "none")
         }
         selectedAll = SelectedAll(pid: pid, field: field, matchesFocus: matchesFocus, range: range, valueHash: value.hashValue)
@@ -617,7 +775,7 @@ public final class Executor {
         }
         let t = clock.now()
         let expected = Self.normalizeAXText(text)
-        guard let attribute = [kAXSelectedTextAttribute, kAXValueAttribute].first(where: field.isSettable),
+        guard let attribute = [kAXSelectedTextAttribute, kAXValueAttribute].first(where: field.isSettable), mayAct(),
               field.set(attribute, text), waitForAXValue(field, matching: { Self.normalizeAXText($0) == expected }) != nil else {
             // An ambiguous write must never be retried as an append.
             return ExecOutcome(ok: false, error: "replacement_unverified", via: "none")
@@ -684,7 +842,7 @@ public final class Executor {
         let before = field.isSecure ? "" : (field.readValue() ?? "")
         let t = clock.now()
         // 1) Replace the selection (inserts at the caret, like typing).
-        if field.isSettable(kAXSelectedTextAttribute), field.set(kAXSelectedTextAttribute, text) {
+        if field.isSettable(kAXSelectedTextAttribute), mayAct(), field.set(kAXSelectedTextAttribute, text) {
             if field.isSecure {
                 return ExecOutcome(ok: true, via: "ax-insert", postedAt: t, observed: field.summary(), planned: planned)
             }
@@ -698,7 +856,7 @@ public final class Executor {
         // fields report `"\n"` as their empty-block sentinel; drop it so we do
         // not prepend a stray leading newline/space before the dictated text.
         let nextValue = (before == "\n" || before == "\r\n") && !text.hasPrefix("\n") ? text : before + text
-        if field.isSettable(kAXValueAttribute), field.set(kAXValueAttribute, nextValue) {
+        if field.isSettable(kAXValueAttribute), mayAct(), field.set(kAXValueAttribute, nextValue) {
             if field.isSecure {
                 return ExecOutcome(ok: true, via: "ax-value", postedAt: clock.now(), observed: field.summary(), planned: planned)
             }
@@ -722,7 +880,7 @@ public final class Executor {
         }
         guard f.actions.contains(action) else { return nil }
         let t = clock.now()
-        guard f.perform(action) else { return nil }
+        guard mayAct(), f.perform(action) else { return nil }
         return ExecOutcome(ok: true, via: "ax-confirm", postedAt: t, observed: f.summary, planned: planned)
     }
 
@@ -748,8 +906,26 @@ public final class Executor {
                 && (n.attr("AXMenuItemCmdModifiers") as? Int) == mask
         }
         let t = clock.now()
-        guard let item = hit, item.perform(kAXPressAction) else { return nil }
+        guard let item = hit, mayAct(), item.perform(kAXPressAction) else { return nil }
         return ExecOutcome(ok: true, via: "ax-menu", postedAt: t, observed: ["menu_item": item.title], planned: planned)
+    }
+
+    /// Cmd+W for an app that is not in front. Its Close menu item is disabled until the app is
+    /// active and key equivalents posted to its process are ignored, so the shortcut was reported
+    /// sent and did nothing (live: TextEdit stayed open). Press the window's own close button
+    /// through Accessibility instead; an unsaved document then raises its Save sheet as usual.
+    func axCloseWindow(_ keys: [String], app: AXNode, planned: [OSEvent]) -> ExecOutcome? {
+        guard Set(keys.map { $0.lowercased() }) == ["cmd", "w"] else { return nil }
+        guard let window = app.node(kAXFocusedWindowAttribute) ?? app.node(kAXMainWindowAttribute) ?? app.windows.first
+        else { return nil }
+        // The window names its own close button; searching its children can miss the title bar.
+        let hit = window.node(kAXCloseButtonAttribute) ?? window.first(maxNodes: 400) { n in
+            n.role == "AXButton" && n.string("AXSubrole") == "AXCloseButton"
+        }
+        guard let button = hit, button.enabled else { return nil }
+        let t = clock.now()
+        guard mayAct(), button.perform(kAXPressAction) else { return nil }
+        return ExecOutcome(ok: true, via: "ax-close-button", postedAt: t, observed: ["window": window.title ?? ""], planned: planned)
     }
 
     // MARK: - open "name"
@@ -864,6 +1040,7 @@ public final class Executor {
             return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: ["open": kind])
         }
         let t = clock.now()
+        guard mayAct() else { return fail("stopped") }
         if let err = performOpen(target, mode == .drive) { return fail(err) }
         // Background opens without bringing the app forward, so nothing says
         // where the next keys go: a `press cmd+l` straight after `open
@@ -1033,16 +1210,27 @@ public final class Executor {
         let app = AXNode.application(pid: pid)
         let t = clock.now()
 
-        func focus() -> Bool {
-            guard node.set(kAXFocusedAttribute, kCFBooleanTrue) else { return false }
+        func focus(preparing: Bool = false) -> Bool {
+            guard mayAct(preparing: preparing), node.set(kAXFocusedAttribute, kCFBooleanTrue) else { return false }
             lastFocused = node
-            return true
+            return settleFocus { Self.focusPlace(node, focused: app.focused) }
         }
         // The pixel path at the element's centre, for elements without the AX action.
         func atCenter(_ c: Command) -> ExecOutcome {
             if axOnly { return Self.axFocusFailed }
             guard let p = center, let m = mapping, let shot = m.toShot(Double(p.x), Double(p.y)) else {
                 return fail("no_frame_mapping")
+            }
+            if let approval = check?.approval, mode == .drive {
+                // The yes was for this element, and a real click goes to
+                // whatever is on top at that point. So the last thing asked
+                // before the click is whether that is still this element.
+                // (Chrome offers no press of its own for a page's buttons.)
+                guard case .click = c, mayAct(preparing: true) else { return fail(Self.approvalUnbound) }
+                let bound = check
+                check?.approval = { approval() && self.clickPresses(node, at: p, pid: pid) }
+                defer { check = bound }
+                return execute(.click(x: shot.x, y: shot.y, button: .left, count: 1), mapping: m)
             }
             switch c {
             case .click: return execute(.click(x: shot.x, y: shot.y, button: .left, count: 1), mapping: m)
@@ -1054,7 +1242,7 @@ public final class Executor {
         case .pressElement:
             if node.isText {
                 if focus() { return ExecOutcome(ok: true, via: "ax-focus", postedAt: t, observed: node.summary, cursor: center) }
-            } else if node.actions.contains(kAXPressAction), node.perform(kAXPressAction) {
+            } else if node.actions.contains(kAXPressAction), mayAct(), node.perform(kAXPressAction) {
                 return ExecOutcome(ok: true, via: "ax-press", postedAt: t, observed: node.summary, cursor: center)
             }
             return atCenter(.click(x: 0, y: 0, button: .left, count: 1))
@@ -1067,14 +1255,28 @@ public final class Executor {
                 if out.ok { out.cursor = center }
                 return out
             }
-            var out = typeIntoElement(text, pid: pid, mapping: mapping, focus: focus, axOnly: axOnly,
-                                      axInsert: { self.axType(text, app: app, planned: []) },
-                                      clickCenter: { atCenter(.click(x: 0, y: 0, button: .left, count: 1)) })
+            var out = typeIntoElement(text, pid: pid, mapping: mapping, focus: { focus(preparing: true) }, axOnly: axOnly,
+                                      // The field named, never the one the app still calls focused.
+                                      axInsert: { node.isText ? self.axType(text, field: AXTextField(node), planned: [])
+                                          : self.axType(text, app: app, planned: []) },
+                                      landed: { self.settleFocus { Self.focusPlace(node, focused: app.focused) } },
+                                      clickCenter: {
+                                          // After a yes there is one act, the text: a click
+                                          // to get there first would use it up.
+                                          self.check?.approval != nil ? fail(Self.approvalUnbound)
+                                              : atCenter(.click(x: 0, y: 0, button: .left, count: 1))
+                                      })
             if out.ok { out.cursor = center }
             return out
         default:
             return fail("bad_command: not an element command")
         }
+    }
+
+    /// The app owns the top window at `p`, and the control there is `node`.
+    func clickPresses(_ node: AXNode, at p: CGPoint, pid: pid_t) -> Bool {
+        guard clickRecipient(at: p)?.pid == pid, Apps.pidAt(p, excluding: [ownPID]) == pid else { return false }
+        return ApprovalScope.pressing(AXNode.application(pid: pid).element(at: p), presses: node) { CFEqual($0.element, $1.element) }
     }
 
     /// `type #N`: focus the field (or click it), insert the text through AX,
@@ -1090,14 +1292,46 @@ public final class Executor {
     static let axFocusFailed = ExecOutcome(ok: false, error: "ax_focus_failed", via: "none",
                                            observed: ["detail": "the field refused AX focus; nothing was clicked or typed"])
 
+    static let otherFieldFocused = ExecOutcome(ok: false, error: "off_target_element", via: "none",
+                                               observed: ["detail": "another text field kept the focus; nothing was typed"])
+
+    /// Where the app's focus is, next to the element a line names.
+    enum FocusPlace { case here, otherField, unknown }
+
+    static func focusPlace(_ node: AXNode, focused: AXNode?) -> FocusPlace {
+        guard let focused else { return .unknown }
+        var at: AXNode? = focused
+        for _ in 0..<6 {  // a field's inner editor counts as the field
+            guard let n = at else { break }
+            if CFEqual(n.element, node.element) { return .here }
+            at = n.parent
+        }
+        return focused.isText ? .otherField : .unknown
+    }
+
+    /// Chrome says yes to a focus change and makes it a moment later. Until
+    /// then the old field still takes the text, so wait for the change. False
+    /// when another text field keeps the focus: typing now would go there.
+    /// An app that does not say where its focus is passes, as before.
+    func settleFocus(_ place: () -> FocusPlace) -> Bool {
+        for attempt in 0...focusPolls {
+            let now = place()
+            if now == .here || now == .unknown && attempt >= focusPolls / 5 { return true }
+            if attempt == focusPolls { return now != .otherField }
+            axTypeSleep(10_000)
+        }
+        return true
+    }
+
     func typeIntoElement(_ text: String, pid: pid_t, mapping: Mapping?, focus: () -> Bool, axOnly: Bool = false,
-                         axInsert: () -> ExecOutcome?, clickCenter: () -> ExecOutcome) -> ExecOutcome {
+                         axInsert: () -> ExecOutcome?, landed: () -> Bool = { true }, clickCenter: () -> ExecOutcome) -> ExecOutcome {
         var clicked = false
         if !focus() {
             if axOnly { return Self.axFocusFailed }
             let c = clickCenter()
             guard c.ok else { return c }
             clicked = true
+            guard landed() else { return Self.otherFieldFocused }
         }
         if let out = axInsert() { return out }
         if mode == .drive && frontmostPID() != pid {
@@ -1111,6 +1345,7 @@ public final class Executor {
                                    observed: ["detail": "target app is not frontmost; keys would reach another app"])
             }
         }
+        guard landed() else { return Self.otherFieldFocused }  // keys go to the focus, wherever it is now
         let prevPreferAX = preferAX
         preferAX = false
         defer { preferAX = prevPreferAX }

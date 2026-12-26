@@ -6,7 +6,7 @@ import Testing
     @Test func providerIsKeyFreeNotScriptedAndNotTheDefault() {
         let p = BrainLaunch.provider(named: ChatGPTPlan.providerName)
         #expect(p.vendor == "chatgpt" && p.keyAccount == nil && !p.scripted)
-        #expect(BrainLaunch.spec(provider: p.name, model: "") == "chatgpt:default")
+        #expect(BrainLaunch.spec(provider: p.name, model: "") == "chatgpt:gpt-6.1-terra")
         #expect(BrainLaunch.providers[0].name != ChatGPTPlan.providerName)  // off unless picked
         #expect(!BrainLaunch.keyAccounts.contains { $0.contains("CODEX") || $0.contains("CHATGPT") })
         // No Codex credential goes to the brain: only the usual accounts.

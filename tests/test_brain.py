@@ -10,7 +10,7 @@ from freefall.capture.ring import FrameRing
 from freefall.clock import SessionClock
 from freefall.decide.fake import FakeDecider
 from freefall.providers.fake import FakeProvider
-from freefall.safety.gate import SafetyGate
+from freefall.safety.gate import SafetyGate, Verdict
 from freefall.safety.killswitch import KillSwitch
 from freefall.types import DisplayGeometry, Frame
 
@@ -244,6 +244,7 @@ def test_early_step_done_ends_task_before_the_next_turn_acts():
     decider = FakeDecider({"risk": 0, "step_done": 0.9}, delay_s=0.05)
     brain, provider, backend, _ = make(scripts, decider=decider, app_response_timeout_s=0.05)
     brain.cfg.dry_run = False
+    _screen_moves_after_each_action(brain)  # the checker alone never proves a click that changed nothing
     result = asyncio.run(brain.run("t"))
     assert result.status == "done" and result.verified_p == 0.9 and result.turns == 1
     assert "step_done" in result.summary
@@ -374,6 +375,23 @@ def test_written_answer_then_done_without_actions_skips_step_done():
         assert not any("step_done" in c["questions"] for c in decider.calls)
 
 
+def test_desktop_request_cannot_finish_with_a_claim_and_no_action():
+    from freefall.brain.loop import requires_desktop_action
+
+    assert requires_desktop_action("In Chrome, open a new tab and search for Jaipur to Bangalore flights")
+    assert requires_desktop_action("Research Delhi to Jaipur travel options in Chrome")
+    assert not requires_desktop_action("What is the capital of Japan?")
+    brain, provider, backend, _ = make(
+        ['done "Opened a new tab and searched"\n', 'done "Opened a new tab and searched"\n'],
+        dry_run=False, max_turns=2, early_done_threshold=None,
+    )
+    result = asyncio.run(brain.run("In Chrome, open a new tab and search for flights"))
+    assert result.status == "unverified"
+    assert "without running one" in result.error
+    assert len(provider.calls) == 2
+    assert not backend.posted
+
+
 def test_written_answer_after_acting_still_verifies_step_done():
     decider = FakeDecider({"risk": 0, "step_done": 0.0})
     brain, _, _, _ = make(
@@ -384,6 +402,7 @@ def test_written_answer_after_acting_still_verifies_step_done():
         early_done_threshold=None,
         app_response_timeout_s=0.01,
     )
+    _screen_moves_after_each_action(brain)
     result = asyncio.run(brain.run("click the button"))
     assert result.status == "unverified"
     assert any("step_done" in c["questions"] for c in decider.calls)
@@ -417,12 +436,17 @@ def test_a_question_to_the_user_ends_the_run_instead_of_asking_again():
 
 def test_saying_while_acting_or_waiting_is_not_a_question():
     # Narration with an action, or with a wait for the page, keeps the run going.
-    for turn in ('say "Opening Chrome"\npress cmd+space\n', 'say "Waiting for the page"\nwait 100\n'):
+    for turn, expected in (
+        ('say "Opening Chrome"\npress cmd+space\n', "done"),
+        ('say "Waiting for the page"\nwait 100\n', "unverified"),
+    ):
         brain, provider, _, _ = make(
             [turn, 'done "ok"\n'], dry_run=False, app_response_timeout_s=0.01, early_done_threshold=None
         )
         result = asyncio.run(brain.run("open chrome"))
-        assert result.status == "done" and result.turns == 2, turn
+        assert result.status == expected, turn
+        if expected == "unverified":
+            assert "without running one" in result.error
 
 
 def test_saying_while_drawing_is_not_a_question():
@@ -481,7 +505,7 @@ def test_doing_something_different_after_the_warning_continues():
         scripts, decider=FakeDecider({"risk": 0, "step_done": 0.9}), early_done_threshold=None
     )
     result = asyncio.run(brain.run("open the video"))
-    assert result.status == "done" and result.turns == 4 and _clicks(backend) == 3
+    assert result.status == "unverified" and result.turns == 4 and _clicks(backend) == 3  # nothing ever changed on screen, so never "done"
 
 
 def test_a_repeated_line_is_skipped_but_the_rest_of_the_turn_runs():
@@ -490,7 +514,7 @@ def test_a_repeated_line_is_skipped_but_the_rest_of_the_turn_runs():
         scripts, decider=FakeDecider({"risk": 0, "step_done": 0.9}), early_done_threshold=None
     )
     result = asyncio.run(brain.run("search cats"))
-    assert result.status == "done" and _clicks(backend) == 2
+    assert result.status == "unverified" and _clicks(backend) == 2  # nothing ever changed on screen, so never "done"
     assert any(e.kind == "unicode" for e in backend.posted)
     assert "click 746 519 (skipped: the same action already ran" in provider.calls[3]["messages"][1].content
 
@@ -564,12 +588,32 @@ def test_press_return_with_no_screen_change_gives_actionable_feedback():
         app_response_timeout_s=0.01,
         early_done_threshold=None,
     )
-    brain.gate.confirmations = False
+    # A Return that runs without a question, as in a search field.
+    async def allow(*args, **kwargs):
+        return Verdict("allow", "a search field")
+
+    brain.gate.assess = allow
     result = asyncio.run(brain.run("submit the search form"))
-    assert result.status == "done" and len(provider.calls) == 2
+    assert result.status == "unverified" and len(provider.calls) == 2  # nothing ever changed on screen, so never "done"
     assert "No visible screen change after press return" in provider.calls[1]["messages"][1].content
     assert "Submit button" in provider.calls[1]["messages"][1].content
 
+
+
+def test_an_approved_return_that_shows_nothing_ends_the_run():
+    """The user said yes once. It may have worked, so it is never repeated."""
+    brain, provider, _, _ = make(
+        ["press return\n", 'done "clicked submit"\n'],
+        dry_run=False, app_response_timeout_s=0.01, early_done_threshold=None,
+    )
+
+    async def approve(cmd, verdict):
+        return True
+
+    brain.gate.confirm, brain.gate.live = approve, True
+    result = asyncio.run(brain.run("submit the search form"))
+    assert result.status == "unverified" and len(provider.calls) == 1
+    assert "check before trying again" in result.error
 
 def test_no_change_feedback_sends_no_extra_frames():
     """Public #624: the no-change note is text only; each turn still sends the
@@ -581,7 +625,7 @@ def test_no_change_feedback_sends_no_extra_frames():
     )
     seq0 = brain.ring.newest().seq
     result = asyncio.run(brain.run("open the video"))
-    assert result.status == "done" and len(provider.calls) == 3
+    assert result.status == "unverified" and len(provider.calls) == 3  # nothing ever changed on screen, so never "done"
     assert "No visible screen change after click 746 519" in provider.calls[1]["messages"][1].content
     assert "No visible screen change after click 100 200" in provider.calls[2]["messages"][1].content
     assert [c["images"] for c in provider.calls] == [1, 1, 1]
@@ -590,8 +634,9 @@ def test_no_change_feedback_sends_no_extra_frames():
 
 def test_an_action_that_changes_nothing_does_not_finish_the_run():
     """Public #624: `click; done` in one turn where the click changed nothing
-    is not done. The model is told and gets another turn; a done with no
-    action after it (the task was already complete) is accepted."""
+    is not done. The model is told and gets another turn. A done with no
+    action after it is not proof either: a step that never landed looks the
+    same as a task that was already complete, so it ends as unverified."""
     brain, provider, backend, _ = _live(
         ['click 746 519\ndone "submitted"\n', 'done "already submitted"\n'],
         decider=FakeDecider({"risk": 0, "step_done": 0.9}),
@@ -600,7 +645,8 @@ def test_an_action_that_changes_nothing_does_not_finish_the_run():
     result = asyncio.run(brain.run("submit the form"))
     assert len(provider.calls) == 2, result
     assert "No visible screen change after click 746 519" in provider.calls[1]["messages"][1].content
-    assert result.status == "done" and result.summary == "already submitted"
+    assert result.status == "unverified" and result.summary == "already submitted"
+    assert "could not confirm" in result.error
 
 
 def test_an_action_that_changes_nothing_does_not_finish_an_unverified_run():
@@ -634,17 +680,26 @@ def test_claude_plan_limit_falls_back_before_any_command():
     class Claude:
         name = "claude-code:sonnet"
         plan_limit_fallback = staticmethod(lambda: terra)
+        plan_limit_next = "chatgpt:gpt-6.1-terra"
 
         async def stream(self, *args, **kwargs):
             if False:
                 yield ""
             raise ClaudePlanLimit("Claude plan limit reached", status=429)
 
+    asked = []
+
+    async def yes(ran_out, nxt):
+        asked.append((ran_out, nxt))
+        return True
+
     brain.provider = Claude()
+    brain.ask_provider = yes
     result = asyncio.run(brain.run("test"))
     assert result.status == "done" and result.fell_back_from == "Claude"
     assert brain.provider is terra
     assert len(terra.calls) == 1
+    assert asked == [("Claude", "chatgpt:gpt-6.1-terra")]
 
 
 def test_terra_plan_limit_falls_back_to_local_ollama_before_any_command():
@@ -657,13 +712,18 @@ def test_terra_plan_limit_falls_back_to_local_ollama_before_any_command():
     class Terra:
         name = "chatgpt:gpt-6.1-terra"
         plan_limit_fallback = staticmethod(lambda: local)
+        plan_limit_next = "ollama:qwen3-vl:4b-instruct"
 
         async def stream(self, *args, **kwargs):
             if False:
                 yield ""
             raise ProviderError("You have hit your usage limit for this plan.", status=429)
 
+    async def yes(ran_out, nxt):
+        return True
+
     brain.provider = Terra()
+    brain.ask_provider = yes
     result = asyncio.run(brain.run("test"))
     assert result.status == "done" and brain.provider is local
     assert result.fell_back_from == "ChatGPT"  # the first plan that ran out

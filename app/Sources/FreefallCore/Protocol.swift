@@ -278,6 +278,8 @@ public struct LiveActivity: Codable, Equatable, Sendable {
 public struct AXQuery: Codable, Equatable, Sendable {
     public var query_id: String
     public var app: String?
+    /// [x, y] in frame pixels: answer only what a click there would hit.
+    public var point: [Int]?
 }
 
 /// One actionable element, frame in screenshot pixels of the latest frame.
@@ -304,10 +306,13 @@ public struct AXElementInfo: Codable, Equatable, Sendable {
     public var dialog: String?
     /// The open menu, popover, sheet or dialog it sits in (`ElementContext.layer`), on top of the app.
     public var layer: String?
+    /// "tab" or "window": pressing it closes that (`ElementContext.closes`).
+    public var closes: String?
     public init(role: String, title: String? = nil, label: String? = nil, placeholder: String? = nil, id: String? = nil, value: String? = nil,
                 x: Int, y: Int, w: Int, h: Int, n: Int? = nil, enabled: Bool? = nil,
-                help: String? = nil, ancestor: String? = nil, dialog: String? = nil, layer: String? = nil) {
+                help: String? = nil, ancestor: String? = nil, dialog: String? = nil, layer: String? = nil, closes: String? = nil) {
         self.n = n
+        self.closes = closes
         self.layer = layer
         self.enabled = enabled
         self.help = help
@@ -334,12 +339,43 @@ public struct AXResult: Codable, Equatable, Sendable {
     public var windows: [[Int]]?
     /// [width, height] of the frame these pixel coordinates belong to.
     public var frame: [Int]?
-    public init(queryID: String, app: String?, elements: [AXElementInfo], windows: [[Int]]? = nil, frame: [Int]? = nil) {
+    /// For a `point` query (`AXSearch.Hit`): "element" (the one listed),
+    /// "plain" (nothing to press there) or "unknown" (it could not be read).
+    public var at: String?
+    public init(queryID: String, app: String?, elements: [AXElementInfo], windows: [[Int]]? = nil, frame: [Int]? = nil, at: String? = nil) {
+        self.at = at
         query_id = queryID
         self.app = app
         self.elements = elements
         self.windows = windows
         self.frame = frame
+    }
+}
+
+/// What a browser's front window shows (`AXElements.page`). The brain uses it
+/// to check that a page or tab really opened; it never puts it in a prompt.
+public struct BrowserPageInfo: Codable, Equatable, Sendable {
+    /// Addresses longer than this are left out: a cut one could match the wrong page.
+    public static let maxURL = 2048
+    public var window: Int  // this client's number for the window
+    public var doc: Int  // its number for the loaded document; another tab or a new load gets another number
+    public var url: String?
+    public var title: String?
+    public var tabs: Int?  // tabs in the window, when the browser lists them
+    public var tab: Int?  // the selected one, from 1
+    /// The browser's name when the table was read from ANOTHER app (whole
+    /// screen: a browser behind the app being worked in); nil when it is that app.
+    public var app: String?
+
+    public init(window: Int, doc: Int, url: String? = nil, title: String? = nil, tabs: Int? = nil, tab: Int? = nil,
+                app: String? = nil) {
+        self.app = app.flatMap { $0.isEmpty ? nil : String($0.prefix(80)) }
+        self.window = window
+        self.doc = doc
+        self.url = url.flatMap { $0.isEmpty || $0.count > Self.maxURL ? nil : $0 }
+        self.title = title.flatMap { $0.isEmpty ? nil : String($0.prefix(200)) }
+        self.tabs = tabs
+        self.tab = tab
     }
 }
 
@@ -358,9 +394,15 @@ public struct AXElements: Codable, Equatable, Sendable {
     /// stopped at its node cap, so more may exist), "no_windows" (the app
     /// exposed no window to read), "no_access" (Accessibility not granted).
     public var scan: String?
+    /// The page the app's front window shows, when the app is a browser.
+    public var page: BrowserPageInfo?
+    /// Items past the bottom edge of the window: the page or list goes on.
+    public var below: Int?
     public init(table: String, frameSeq: UInt32, frame: [Int], elements: [AXElementInfo]?, truncated: Bool? = nil, unchanged: Bool? = nil,
-                app: String? = nil, scan: String? = nil) {
+                app: String? = nil, scan: String? = nil, page: BrowserPageInfo? = nil, below: Int? = nil) {
+        self.below = below
         self.scan = scan
+        self.page = page
         self.table = table
         frame_seq = frameSeq
         self.frame = frame
@@ -398,17 +440,32 @@ public enum NackScope: String, Codable, Sendable {
     case permission
 }
 
+/// What became of one command that a stop caught on its way.
+public struct StoppedCommand: Codable, Equatable, Sendable {
+    public var cmd_id: String
+    public var effect: CommandEffect
+    public init(cmdID: String, effect: CommandEffect) {
+        self.cmd_id = cmdID
+        self.effect = effect
+    }
+}
+
 public struct InputNack: Codable, Equatable, Sendable {
     public var scope: NackScope
     public var cmd_ids: [String]
     public var released: [String]
     /// Plain mouse motion: the brain keeps the task to resume when the pointer is still.
     public var pause: Bool? = nil
-    public init(scope: NackScope, cmdIDs: [String], released: [String], pause: Bool? = nil) {
+    /// What the commands in `cmd_ids` did before the stop: finished,
+    /// cancelled (nothing was posted) or unknown. Never "undone".
+    public var effects: [StoppedCommand]? = nil
+    public init(scope: NackScope, cmdIDs: [String], released: [String], pause: Bool? = nil,
+                effects: [StoppedCommand]? = nil) {
         self.scope = scope
         self.cmd_ids = cmdIDs
         self.released = released
         self.pause = pause
+        self.effects = effects
     }
 }
 
@@ -448,9 +505,13 @@ public struct DrawEvent: Codable, Equatable, Sendable {
 public struct ConfirmReply: Codable, Equatable, Sendable {
     public var confirm_id: String
     public var approved: Bool
-    public init(confirmID: String, approved: Bool) {
+    /// `approval_unbound`: the user was not asked, because this client cannot
+    /// tie a yes to exactly what is on screen.
+    public var reason: String?
+    public init(confirmID: String, approved: Bool, reason: String? = nil) {
         self.confirm_id = confirmID
         self.approved = approved
+        self.reason = reason
     }
 }
 
@@ -595,6 +656,9 @@ public struct WireCommand: Codable, Equatable, Sendable {
     /// refuse with `ax_focus_failed` rather than click or type at the
     /// element's centre when AX focus fails.
     public var ax_only: Bool?
+    /// The user said yes to this line under that question: compare what is on
+    /// screen with what it was then, right before acting. Works once.
+    public var confirm_id: String? = nil
     public init(cmdID: String, line: String, frameSeq: UInt32? = nil, mode: String? = nil, element: ElementRef? = nil,
                 axOnly: Bool? = nil) {
         self.cmd_id = cmdID
@@ -632,15 +696,31 @@ public struct SafetyEvent: Codable, Equatable, Sendable {
 }
 
 public struct ConfirmRequest: Codable, Equatable, Sendable {
+    /// The line the yes is for, as `computer.commands` will bring it.
+    public struct Action: Codable, Equatable, Sendable {
+        public var line: String
+        public var mode: String
+        public var frame_seq: UInt32?
+        public var element: WireCommand.ElementRef?
+        public init(line: String, mode: String, frameSeq: UInt32? = nil, element: WireCommand.ElementRef? = nil) {
+            self.line = line
+            self.mode = mode
+            self.frame_seq = frameSeq
+            self.element = element
+        }
+    }
     public var confirm_id: String
     public var cmd_id: String?
     public var summary: String
     public var countdown_s: Double
-    public init(confirmID: String, cmdID: String?, summary: String, countdown: Double) {
+    /// Absent: a question that is not about a line (changing the provider).
+    public var action: Action?
+    public init(confirmID: String, cmdID: String?, summary: String, countdown: Double, action: Action? = nil) {
         self.confirm_id = confirmID
         self.cmd_id = cmdID
         self.summary = summary
         self.countdown_s = countdown
+        self.action = action
     }
 }
 
@@ -657,19 +737,29 @@ public struct InkDraw: Codable, Equatable, Sendable {
     }
 }
 
-public struct SayEvent: Codable, Equatable, Sendable { public var text: String }
+public struct SayEvent: Codable, Equatable, Sendable {
+    public var text: String
+    /// The words of a confirmation: said aloud, while the review card shows it.
+    public var question: Bool?
+}
 
 public struct RoutineStep: Codable, Equatable, Sendable {
     public var action: String
     public var role: String?
     public var label: String?
     public var word: Int?
+    /// Schema v2: a typed step whose text comes from the request at replay.
+    public var slot: String?
+    /// Schema v2: one result check (`{"appears": {...}}`, `{"none": true}`, ...).
+    public var expect: JSONValue?
 }
 
 public struct RoutinePlan: Codable, Equatable, Sendable {
     public var request: String
     public var target: String
     public var steps: [RoutineStep]
+    /// Absent for a version 1 plan; 2 when a step carries a slot or an expectation.
+    public var version: Int?
 }
 
 public struct NamedRoutine: Codable, Equatable, Sendable {
@@ -755,7 +845,7 @@ public enum Freefall {
     /// listen-only tap can tell agent input from user input. Same as the Python core.
     public static let eventTag: Int64 = 0x05C7_D1FE
     public static let defaultBrainURL = "ws://127.0.0.1:8765/v1/session"
-    public static let capabilities = ["ax.query", "ax.elements", "live", "voice.out"]
+    public static let capabilities = ["ax.query", "ax.elements", "live", "voice.out", "confirm.bind", "ax.point"]
     /// Instant commands that need no model or key (src/freefall/instant.py).
     public static let instantExamples = ["scroll down", "next tab", "zoom in", "open Safari", "again"]
 }
