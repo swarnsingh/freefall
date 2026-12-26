@@ -27,3 +27,25 @@ def test_session_timeout_reports_a_stopped_task_with_a_timeout_reason():
             await session.close()
 
     asyncio.run(run())
+
+
+def test_a_job_the_model_failed_is_kept_for_continue():
+    from freefall.brain.loop import RunResult
+
+    async def run(model):
+        session = Session(Config())
+        session.emit = AsyncMock()
+        task = session.tasks.add("offline test", activate=True)
+        session.current = task.id
+        session.user_tasks.add(task.id)
+        result = RunResult(status="error", turns=1, error="Claude Code is not signed in.")
+        result.failed_model = model
+        try:
+            brain = SimpleNamespace(run=AsyncMock(return_value=result), cfg=SimpleNamespace(guide=False), said=[])
+            await session.plan(brain, task)
+            return session.kept is not None and session.kept.task == task.id
+        finally:
+            await session.close()
+
+    assert asyncio.run(run("claude-code:sonnet")) is True
+    assert asyncio.run(run("")) is False

@@ -30,6 +30,9 @@ import Testing
         let key = "Task failed: ProviderError: HTTP 401 from api.example.com: invalid api key provided [redacted]"
         let n = CompanionNotice.error(code: "task", message: key)
         #expect(n.short == "The model refused the key" && n.full == key + ". Re-enter the key in Settings > Models.")
+        let plan = "Task failed: Claude Code is not signed in. Open Terminal, run `claude`, and sign in (401)"
+        let signIn = CompanionNotice.error(code: "task", message: plan)
+        #expect(signIn.short == "Your plan needs a new sign-in" && !signIn.full.contains("Re-enter the key"))
         let slow = "Task failed: ProviderError: the Codex turn took longer than 120 s, so it was stopped by Freefall"
         #expect(CompanionNotice.error(code: "task", message: slow).short == "The model took too long")
     }

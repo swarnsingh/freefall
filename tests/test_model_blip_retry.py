@@ -163,6 +163,8 @@ def test_once_per_turn_a_later_turn_may_retry_too():
 
 def test_next_steps_by_cause():
     assert next_step(ProviderError("x", status=403)).startswith("Re-enter the key")
+    plan = ProviderError("Claude Code is not signed in. Open Terminal, run `claude`, and sign in.", status=401)
+    assert next_step(plan) == "Sign in to your plan again, then say continue."
     assert next_step(ProviderError("x", status=429)) == "Wait a minute or pick another model."
     assert next_step(ProviderError("HTTP 500 from x: boom")) == "Try again in a minute or pick another model."
     assert next_step(httpx.ConnectTimeout("slow", request=REQ)) == "Check your connection or proxy, then try again."

@@ -1961,7 +1961,9 @@ class Session:
                     message = with_hint(message, slow_local_hint(self.cfg, self.platform))
                 self.tasks.note(failure_note(result, message), t.id)
                 self.stopped.add(t.id)
-                if self.kept is None and t.id in self.user_tasks and result.status in ("stopped", "max_turns", "timeout", "stuck"):
+                if self.kept is None and t.id in self.user_tasks and (
+                    result.status in ("stopped", "max_turns", "timeout", "stuck") or getattr(result, "failed_model", "")
+                ):
                     self.kept = PausedTask(t.id, self.clock.now(), self.progress_note())  # "continue" goes on with it
                 log(f"task {t.id} {result.status}: {message}")
                 await self.emit("error", code=result.status, message=message)
